@@ -106,6 +106,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     public var isDisplayUpdateRunning: Bool { displayLink != nil }
     public override var isFlipped: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
+    /// Title of the built-in item that copies the clicked row.
+    public var copyLyricsMenuTitle = "Copy lyrics"
+    /// Host items appended to the context menu anywhere in the lyric column,
+    /// including whitespace between rows. Called each time the menu opens.
+    public var contextMenuItems: (() -> [NSMenuItem])?
     public var isFollowing: Bool { !interaction.suspended }
     public var diagnosticTimings: [LyricGroup] { prepared.map { LyricGroup(main:$0.main,background:$0.background) } }
     /// Internal rendering probe used by regression tests. The public frame
@@ -1527,9 +1532,17 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
     public override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
-        guard pointerRegionContains(point), let i = groupIndex(at: point) else { return nil }
-        let menu = NSMenu(); let item = menu.addItem(withTitle:"Copy lyrics",action:#selector(copyLyric(_:)),keyEquivalent:""); item.target = self; item.tag = i
-        return menu
+        guard lyricViewportContains(point) else { return nil }
+        let menu = NSMenu()
+        if pointerRegionContains(point), let i = groupIndex(at: point) {
+            let item = menu.addItem(withTitle:copyLyricsMenuTitle,action:#selector(copyLyric(_:)),keyEquivalent:""); item.target = self; item.tag = i
+        }
+        let hostItems = contextMenuItems?() ?? []
+        if !hostItems.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for item in hostItems { menu.addItem(item) }
+        }
+        return menu.items.isEmpty ? nil : menu
     }
     @objc private func copyLyric(_ sender: NSMenuItem) {
         guard prepared.indices.contains(sender.tag) else { return }
