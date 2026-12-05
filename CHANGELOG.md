@@ -4,9 +4,27 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
+这个版本重做了罗马音排版，并让宿主可以在歌词区域扩展右键菜单。
+
 ### 新增
 
 - 位置弹簧优先使用 `springDuration` 与 `springBounce`，默认 `0.55` 与 `0.75`；`positionSpring` 保留为底层覆盖。
+- `LyricsView.contextMenuItems`：宿主菜单项追加在右键菜单末尾，歌词列内任意位置都能打开，包括行间空白。
+- `LyricsView.copyLyricsMenuTitle`：设置内置“复制歌词”项的标题。
+- 切换翻译、罗马音或 Ruby 时，各词从原位置沿重排弹簧移到新位置；新出现的字形淡入，移除的字形原地淡出。
+
+### 变更
+
+- 罗马音音节与字逐个对齐：每个音节从自己那个字的左边起排，只在音节比字宽处拉开间距。换行只按歌词本身计算，开关罗马音保持原有换行；只有被音节撑出列宽的行才重新断行。
+- 逐行歌词的罗马音作为整行副行显示，位于翻译之上。
+
+### 修复
+
+- 罗马音在设置了时间偏移时错位到相邻词。
+- 跨多个字、或中间带空格的词丢失部分音节。
+- 换行后的行首不再残留空白。
 
 ## [0.3.0] - 2026-11-02
 
@@ -76,6 +94,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kmgcc/melismakit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kmgcc/melismakit/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kmgcc/melismakit/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/kmgcc/melismakit/compare/v0.2.0...v0.2.1

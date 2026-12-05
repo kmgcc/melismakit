@@ -38,7 +38,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.3.0")
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.4.0")
 ]
 ```
 
@@ -239,7 +239,7 @@ Xcode：**File → Packages → Update to Latest Package Versions**。
 
 - 标签使用 `vX.Y.Z`，从 `v0.2.0` 起为 annotated tag。
 - `0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。
-- 需要完全可复现的构建时，用 `.exact("0.3.0")` 或在 `Package.resolved` 中固定 revision。
+- 需要完全可复现的构建时，用 `.exact("0.4.0")` 或在 `Package.resolved` 中固定 revision。
 - 每个版本的变更记录见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/kmgcc/melismakit/releases)。
 
 ## 架构与贡献
