@@ -313,4 +313,44 @@ final class LayoutTests: XCTestCase {
             XCTAssertFalse(firstPieceText.hasPrefix(" "), "First glyph piece must not be or start with a space")
         }
     }
+
+    private func romanizationTTML(_ romanSpans: [(String, String, String)]) -> String {
+        let spans = romanSpans.map {
+            "<span begin=\"\($0.1)\" end=\"\($0.2)\" xmlns=\"http://www.w3.org/ns/ttml\">\($0.0)</span>"
+        }.joined(separator: " ")
+        return """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">\(spans)</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.600" itunes:key="L1"><span begin="1.000" end="1.300">好</span><span begin="1.300" end="1.900">險</span><span begin="2.100" end="2.600">這個</span></p></div></body></tt>
+        """
+    }
+
+    private func romanizationByWord(_ ttml: String, trackOffset: Double) throws -> [String: String] {
+        let document = try TTMLDecoder().decode(Data(ttml.utf8))
+        var config = LyricsConfiguration()
+        config.timing.trackOffset = trackOffset
+        let group = try XCTUnwrap(TimingPolicy.prepare(document, config).first)
+        let layout = TextLayoutEngine().group(group, width: 760, config: config, dynamic: true, hasDuet: false).main
+        var result: [String: String] = [:]
+        for placement in layout.words { result[placement.atom.word.text, default: ""] += placement.atom.word.romanization }
+        return result
+    }
+
+    func testRomanizationSyllablesStayOnTheirWordsUnderTimingOffset() throws {
+        let ttml = romanizationTTML([("hao", "1.000", "1.300"), ("xian", "1.300", "1.900"), ("zhe ge", "2.100", "2.600")])
+        for offset in [0, -0.3, 0.4] {
+            let roman = try romanizationByWord(ttml, trackOffset: offset)
+            XCTAssertEqual(roman["好"], "hao", "offset \(offset)")
+            XCTAssertEqual(roman["險"], "xian", "offset \(offset)")
+            XCTAssertEqual(roman["這個"], "zhe ge", "offset \(offset)")
+        }
+    }
+
+    func testTimeMatchedRomanizationFollowsTimingOffset() throws {
+        // Unequal span counts fall back to time pairing, which must use the
+        // same shifted clock as the main words.
+        let ttml = romanizationTTML([("hao", "1.000", "1.300"), ("xian", "1.300", "1.900")])
+        let roman = try romanizationByWord(ttml, trackOffset: -0.3)
+        XCTAssertEqual(roman["好"], "hao")
+        XCTAssertEqual(roman["險"], "xian")
+        XCTAssertEqual(roman["這個"] ?? "", "")
+    }
 }

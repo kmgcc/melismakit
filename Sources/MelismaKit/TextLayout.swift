@@ -264,9 +264,17 @@ final class TextLayoutEngine {
         subConfig.fontWeight = config.translationFontWeight
         let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.75 : fontSize*0.5))
         let roman = config.showRomanization ? select(line.romanizations,language:config.romanizationLanguage) : nil
-        if let roman, !roman.words.isEmpty {
+        let sungWordIndices = line.words.indices.filter {
+            !line.words[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if let roman, !roman.words.isEmpty, roman.words.count == sungWordIndices.count {
+            // Apple-style sidecars author one syllable span per main span.
+            // Pair them by order, which is immune to clock adjustments and to
+            // syllables whose timing differs slightly from the main span.
+            for (k, i) in sungWordIndices.enumerated() { line.words[i].romanization = roman.words[k].text }
+        } else if let roman, !roman.words.isEmpty {
             var cursor = 0
-            for i in line.words.indices {
+            for i in sungWordIndices {
                 let main = line.words[i].range
                 var best: (index:Int,score:Double)?
                 for j in cursor..<roman.words.count {
@@ -514,6 +522,9 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
             for text in split {
                 let count = space ? 0 : text.utf16.count
                 var w = word; w.text = text; w.id += "-\(atoms.count)"
+                // A space part carries no syllable; keeping the word's
+                // romanization would widen the gap by the whole romanization.
+                if space { w.romanization = "" }
                 w.range = LyricRange(word.range.start+word.range.duration*Double(offset)/Double(total),word.range.start+word.range.duration*Double(offset+count)/Double(total))
                 let latin = !space && !isCJK(text)
                 if !latin || !mergingLatin { chunk += 1 }

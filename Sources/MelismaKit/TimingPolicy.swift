@@ -36,15 +36,23 @@ enum TimingPolicy {
             // so extreme (but valid) per-track corrections are not silently
             // clipped back to the old ±15-second track-only limit.
             let offset = min(20,max(-20,timing.trackOffset-timing.globalAdvance))
+            func shift(_ range: inout LyricRange) {
+                range.start = max(0,range.start+offset); range.end = max(range.start,range.end+offset)
+            }
             func shifted(_ line: inout LyricLine) {
-                line.range.start = max(0,line.range.start+offset); line.range.end = max(line.range.start,line.range.end+offset)
+                shift(&line.range)
                 for i in line.words.indices {
-                    line.words[i].range.start = max(0,line.words[i].range.start+offset)
-                    line.words[i].range.end = max(line.words[i].range.start,line.words[i].range.end+offset)
-                    for j in line.words[i].ruby.indices {
-                        line.words[i].ruby[j].range.start = max(0,line.words[i].ruby[j].range.start+offset)
-                        line.words[i].ruby[j].range.end = max(line.words[i].ruby[j].range.start,line.words[i].ruby[j].range.end+offset)
-                    }
+                    shift(&line.words[i].range)
+                    for j in line.words[i].ruby.indices { shift(&line.words[i].ruby[j].range) }
+                }
+                // Timed translation/romanization syllables share the media clock
+                // with the main words; layout pairs them by time, so they must
+                // move together or every syllable lands one word off.
+                for i in line.translations.indices {
+                    for j in line.translations[i].words.indices { shift(&line.translations[i].words[j].range) }
+                }
+                for i in line.romanizations.indices {
+                    for j in line.romanizations[i].words.indices { shift(&line.romanizations[i].words[j].range) }
                 }
             }
             shifted(&main); if bg != nil { shifted(&bg!) }
