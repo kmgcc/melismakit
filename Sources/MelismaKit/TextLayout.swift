@@ -10,6 +10,11 @@ struct TextAtom {
     var chunk = 0
     var emphasis: EmphasisEnvelope?
     var characterOffset = 0
+    /// Index of the authored word this atom was cut from.
+    var source = 0
+    /// This character's own romanization syllable, when the word's
+    /// romanization has exactly one syllable per character.
+    var syllable: String?
 }
 
 struct GlyphPlacement {
@@ -267,12 +272,15 @@ final class TextLayoutEngine {
         let sungWordIndices = line.words.indices.filter {
             !line.words[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        if let roman, !roman.words.isEmpty, roman.words.count == sungWordIndices.count {
+        // Syllables sit under their words only when the line sweeps word by
+        // word; a line-timed row shows the whole romanization as one sub-line.
+        let romanUnderWords = dynamic && !(roman?.words.isEmpty ?? true)
+        if romanUnderWords, let roman, roman.words.count == sungWordIndices.count {
             // Apple-style sidecars author one syllable span per main span.
             // Pair them by order, which is immune to clock adjustments and to
             // syllables whose timing differs slightly from the main span.
             for (k, i) in sungWordIndices.enumerated() { line.words[i].romanization = roman.words[k].text }
-        } else if let roman, !roman.words.isEmpty {
+        } else if romanUnderWords, let roman {
             var cursor = 0
             for i in sungWordIndices {
                 let main = line.words[i].range
@@ -298,14 +306,55 @@ final class TextLayoutEngine {
             }.joined()
         }
         let hasRuby = atoms.contains { !$0.word.ruby.isEmpty }
-        let hasRoman = config.showRomanization && atoms.contains { !$0.word.romanization.isEmpty }
+        // Romanization follows Apple Music and AMLL: a word's syllables sit
+        // left-aligned under it, and the row opens up only where a syllable
+        // run is wider than its word.
+        let romanSize = max(10, fontSize*0.5)
+        let romanGap = romanSize*0.3
+        let hasRoman = romanUnderWords && line.words.contains { !$0.romanization.isEmpty }
+        var firstAtomOfSource: [Int: Int] = [:]
+        for i in atoms.indices where firstAtomOfSource[atoms[i].source] == nil { firstAtomOfSource[atoms[i].source] = i }
         var words: [WordPlacement] = []
         let rowHeight = fontSize*(product ? 1.42 : 1.2) + (hasRuby ? fontSize*0.5 : 0) + (hasRoman ? fontSize*0.5 : 0)
         var atomWidths = atoms.map { atom -> Double in
             let base = measuredWidth(atom.word.text, config: config, size: fontSize)
             let ruby = measuredWidth(atom.word.ruby.map(\.text).joined(), config: config, size: max(10, fontSize*0.5))
-            let roman = measuredWidth(atom.word.romanization, config: config, size: max(10, fontSize*0.5)) + (hasRoman ? fontSize*0.15 : 0)
-            return max(base,ruby,roman)
+            return max(base,ruby)
+        }
+        struct RomanRun { var first: Int; var last: Int; var text: String; var extra: Double }
+        /// A syllable paired with its character sits under that character.
+        /// Other romanization runs once per authored word within a row and
+        /// stays on the row holding the word's first glyph.
+        func romanRuns(_ row: [Int]) -> [RomanRun] {
+            guard hasRoman else { return [] }
+            var runs: [RomanRun] = []
+            var k = 0
+            while k < row.count {
+                if let syllable = atoms[row[k]].syllable {
+                    let gap = k+1 < row.count ? romanGap : 0
+                    let extra = max(0, measuredWidth(syllable, config: config, size: romanSize)+gap-atomWidths[row[k]])
+                    runs.append(.init(first: row[k], last: row[k], text: syllable, extra: extra))
+                    k += 1
+                    continue
+                }
+                let source = atoms[row[k]].source
+                let romanization = line.words.indices.contains(source) ? line.words[source].romanization : ""
+                guard !romanization.isEmpty, !atoms[row[k]].word.text.allSatisfy(\.isWhitespace) else { k += 1; continue }
+                var end = k
+                while end+1 < row.count, atoms[row[end+1]].source == source,
+                      !atoms[row[end+1]].word.text.allSatisfy(\.isWhitespace) { end += 1 }
+                let members = row[k...end]
+                let holdsWordStart = members.contains(where: { firstAtomOfSource[source] == $0 })
+                let text = holdsWordStart ? romanization : ""
+                if !text.isEmpty {
+                    let baseWidth = members.reduce(0) { $0+atomWidths[$1] }
+                    let gap = end+1 < row.count ? romanGap : 0
+                    let extra = max(0, measuredWidth(text, config: config, size: romanSize)+gap-baseWidth)
+                    runs.append(.init(first: row[k], last: row[end], text: text, extra: extra))
+                }
+                k = end+1
+            }
+            return runs
         }
         // Preserve AMLL wrapper boundaries, with a safe fallback for a single overlong word.
         var chunks: [[Int]] = []
@@ -313,30 +362,47 @@ final class TextLayoutEngine {
             if let last = chunks.last, atoms[last[0]].chunk == atoms[i].chunk { chunks[chunks.count-1].append(i) }
             else { chunks.append([i]) }
         }
-        let widths = chunks.map { $0.reduce(0) { $0+atomWidths[$1] } }
         let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
-        let breaks = balancedBreaks(widths:widths,texts:texts,width:width)
-        var rows: [[Int]] = [[]]
-        for i in chunks.indices {
-            if breaks.contains(i) && !rows[rows.count-1].isEmpty { rows.append([]) }
-            rows[rows.count-1].append(contentsOf:chunks[i])
+        func makeRows(_ widths: [Double]) -> [[Int]] {
+            let breaks = balancedBreaks(widths:widths,texts:texts,width:width)
+            var rows: [[Int]] = [[]]
+            for i in chunks.indices {
+                if breaks.contains(i) && !rows[rows.count-1].isEmpty { rows.append([]) }
+                rows[rows.count-1].append(contentsOf:chunks[i])
+            }
+            var trimmedRows: [[Int]] = []
+            for var row in rows {
+                while let first = row.first, atoms[first].word.text.allSatisfy(\.isWhitespace) {
+                    row.removeFirst()
+                }
+                while let last = row.last, atoms[last].word.text.allSatisfy(\.isWhitespace) {
+                    row.removeLast()
+                }
+                if !row.isEmpty {
+                    trimmedRows.append(row)
+                }
+            }
+            return trimmedRows.isEmpty ? [[]] : trimmedRows
         }
-        var trimmedRows: [[Int]] = []
-        for var row in rows {
-            while let first = row.first, atoms[first].word.text.allSatisfy(\.isWhitespace) {
-                row.removeFirst()
-            }
-            while let last = row.last, atoms[last].word.text.allSatisfy(\.isWhitespace) {
-                row.removeLast()
-            }
-            if !row.isEmpty {
-                trimmedRows.append(row)
-            }
+        // Rows wrap on the lyric alone, so turning romanization on keeps the
+        // same line breaks. Only a row the syllables push past the column is
+        // re-broken, with each word's syllable width counted.
+        var rows = makeRows(chunks.map { $0.reduce(0) { $0+atomWidths[$1] } })
+        var rowRuns = rows.map(romanRuns)
+        func widthOfRow(_ r: Int) -> Double {
+            rows[r].reduce(0) { $0+atomWidths[$1] } + rowRuns[r].reduce(0) { $0+$1.extra }
         }
-        rows = trimmedRows.isEmpty ? [[]] : trimmedRows
+        if hasRoman, rows.indices.contains(where: { widthOfRow($0) > width+0.5 }) {
+            var extra = Array(repeating: 0.0, count: atoms.count)
+            for run in romanRuns(Array(atoms.indices)) { extra[run.last] += run.extra }
+            rows = makeRows(chunks.map { $0.reduce(0) { $0+atomWidths[$1]+extra[$1] } })
+            rowRuns = rows.map(romanRuns)
+        }
         var y = 0.0
-        for row in rows {
-            let rowWidth = row.reduce(0) { $0+atomWidths[$1] }
+        for (r,row) in rows.enumerated() {
+            var extraAfter: [Int: Double] = [:], runAt: [Int: RomanRun] = [:]
+            for run in rowRuns[r] { extraAfter[run.last, default: 0] += run.extra; runAt[run.first] = run }
+            let rowWidth = widthOfRow(r)
             var x = line.isDuet ? max(0,width-rowWidth) : 0
             var hasPlacedContentInRow = false
             for i in row {
@@ -391,17 +457,17 @@ final class TextLayoutEngine {
                         }
                     }
                 }
-                if hasRoman, !atom.word.romanization.isEmpty {
-                    let text = atom.word.romanization
-                    let romanRuns = fontRuns(text, config: config, size: max(10, fontSize*0.5))
-                    let rw = measuredWidth(text, config: config, size: max(10, fontSize*0.5))
-                    var rx = (w-rw)/2
-                    for run in romanRuns {
-                        let runWidth = Self.width(run.text, font: run.font)
-                        pieces.append(.init(text:run.text,origin:CGPoint(x:rx,y:mainY+fontSize*1.2),width:runWidth,font:run.font))
+                // The run starts where its word's first glyph starts, so each
+                // row's syllables line up with the lyric's own left edge.
+                if let run = runAt[i] {
+                    var rx = baseX
+                    for piece in fontRuns(run.text, config: config, size: romanSize) {
+                        let runWidth = Self.width(piece.text, font: piece.font)
+                        pieces.append(.init(text:piece.text,origin:CGPoint(x:rx,y:mainY+fontSize*1.2),width:runWidth,font:piece.font))
                         rx += runWidth
                     }
                 }
+                let advance = w + (extraAfter[i] ?? 0)
                 if w > width {
                     // Keep glyph identity/time; split at grapheme boundaries without dropping content.
                     var cx = 0.0, cy = 0.0
@@ -420,9 +486,9 @@ final class TextLayoutEngine {
                     y += cy
                     atomWidths[i] = width
                 } else {
-                    words.append(.init(atom:atom,rect:CGRect(x:x,y:y,width:w,height:rowHeight),pieces:pieces,width:w,fontSize:fontSize,fadeHeight:rowHeight))
+                    words.append(.init(atom:atom,rect:CGRect(x:x,y:y,width:advance,height:rowHeight),pieces:pieces,width:advance,fontSize:fontSize,fadeHeight:rowHeight))
                 }
-                x += min(w,width)
+                x += min(advance,width)
             }
             y += rowHeight
         }
@@ -461,8 +527,9 @@ final class TextLayoutEngine {
                 offset += count; y += subSize*(product ? 1.42 : 1.5)
             }
         }
+        // Pronunciation reads directly under the lyric, ahead of the translation.
+        if let roman, !romanUnderWords { append(roman.text) }
         if config.showTranslation { append(select(line.translations,language:config.translationLanguage)?.text ?? "") }
-        if let roman, roman.words.isEmpty { append(roman.text) }
         return LineTextLayout(words:words,sublines:sublines,height:max(fontSize*1.2,y),width:width,fontSize:fontSize,isDynamic:dynamic)
     }
 }
@@ -491,7 +558,9 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
     // lines.  Every emphasis chunk in the line still receives this one shared
     // boundary.
     let emphasisLineEnd = line.words.map { $0.range.end }.max() ?? line.range.end
-    for word in line.words {
+    for (sourceIndex, word) in line.words.enumerated() {
+        let firstAtom = atoms.count
+        defer { for k in firstAtom..<atoms.count { atoms[k].source = sourceIndex } }
         if !dynamic {
             let tokenizer = sharedTokenizer ?? NLTokenizer(unit:.word); tokenizer.string = word.text
             // Include spaces/punctuation as independent nodes, matching the balancing policy.
@@ -515,20 +584,30 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
         }
         if !pending.isEmpty { parts.append(pending) }
         let total = max(1,word.text.filter { !$0.isWhitespace }.utf16.count)
+        // Pinyin-style romanization has one syllable per character. Keeping
+        // that pairing lets a long word wrap like plain text and still carry
+        // the right syllables onto each row.
+        let syllables = word.romanization.split(whereSeparator: \.isWhitespace).map(String.init)
+        let characters = word.text.filter { !$0.isWhitespace }
+        let perCharacter = !syllables.isEmpty
+            && characters.allSatisfy { isCJK(String($0)) }
+            && syllables.count == characters.count
+        var characterIndex = 0
         var offset = 0
         for part in parts {
             let space = part.allSatisfy(\.isWhitespace)
-            let split = isCJK(part) && word.romanization.isEmpty ? part.map(String.init) : [part]
+            // Romanization never changes how the lyric itself is cut, so the
+            // rows wrap the same way with or without it.
+            let split = isCJK(part) ? part.map(String.init) : [part]
             for text in split {
                 let count = space ? 0 : text.utf16.count
                 var w = word; w.text = text; w.id += "-\(atoms.count)"
-                // A space part carries no syllable; keeping the word's
-                // romanization would widen the gap by the whole romanization.
-                if space { w.romanization = "" }
                 w.range = LyricRange(word.range.start+word.range.duration*Double(offset)/Double(total),word.range.start+word.range.duration*Double(offset+count)/Double(total))
                 let latin = !space && !isCJK(text)
                 if !latin || !mergingLatin { chunk += 1 }
-                atoms.append(.init(word:w,chunk:chunk)); mergingLatin = latin; offset += count
+                var atom = TextAtom(word:w,chunk:chunk)
+                if perCharacter && !space { atom.syllable = syllables[characterIndex]; characterIndex += 1 }
+                atoms.append(atom); mergingLatin = latin; offset += count
                 if space { chunk += 1 }
             }
         }

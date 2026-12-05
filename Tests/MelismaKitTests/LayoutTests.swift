@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import XCTest
 @testable import MelismaKit
 
@@ -323,14 +324,25 @@ final class LayoutTests: XCTestCase {
         """
     }
 
-    private func romanizationByWord(_ ttml: String, trackOffset: Double) throws -> [String: String] {
+    /// Romanization pieces are the ones set in the half-size face.
+    private func romanText(_ placement: WordPlacement) -> String {
+        placement.pieces.filter { Double(CTFontGetSize($0.font)) < placement.fontSize*0.75 }.map(\.text).joined()
+    }
+
+    private func layoutLine(_ ttml: String, trackOffset: Double = 0, width: Double = 760, showRomanization: Bool = true) throws -> LineTextLayout {
         let document = try TTMLDecoder().decode(Data(ttml.utf8))
         var config = LyricsConfiguration()
         config.timing.trackOffset = trackOffset
+        config.showRomanization = showRomanization
         let group = try XCTUnwrap(TimingPolicy.prepare(document, config).first)
-        let layout = TextLayoutEngine().group(group, width: 760, config: config, dynamic: true, hasDuet: false).main
+        return TextLayoutEngine().group(group, width: width, config: config, dynamic: true, hasDuet: false).main
+    }
+
+    private func romanizationByWord(_ ttml: String, trackOffset: Double) throws -> [String: String] {
         var result: [String: String] = [:]
-        for placement in layout.words { result[placement.atom.word.text, default: ""] += placement.atom.word.romanization }
+        for placement in try layoutLine(ttml, trackOffset: trackOffset).words {
+            result[placement.atom.word.text, default: ""] += romanText(placement)
+        }
         return result
     }
 
@@ -340,7 +352,9 @@ final class LayoutTests: XCTestCase {
             let roman = try romanizationByWord(ttml, trackOffset: offset)
             XCTAssertEqual(roman["好"], "hao", "offset \(offset)")
             XCTAssertEqual(roman["險"], "xian", "offset \(offset)")
-            XCTAssertEqual(roman["這個"], "zhe ge", "offset \(offset)")
+            // Each syllable of a multi-character word sits under its own character.
+            XCTAssertEqual(roman["這"], "zhe", "offset \(offset)")
+            XCTAssertEqual(roman["個"], "ge", "offset \(offset)")
         }
     }
 
@@ -351,6 +365,61 @@ final class LayoutTests: XCTestCase {
         let roman = try romanizationByWord(ttml, trackOffset: -0.3)
         XCTAssertEqual(roman["好"], "hao")
         XCTAssertEqual(roman["險"], "xian")
-        XCTAssertEqual(roman["這個"] ?? "", "")
+        XCTAssertEqual(roman["這"] ?? "", "")
+    }
+
+    private let longWordTTML = """
+    <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1"><span begin="57.070" end="59.260" xmlns="http://www.w3.org/ns/ttml">duo shao de lei shui dou mei ban</span> <span begin="59.260" end="59.653" xmlns="http://www.w3.org/ns/ttml">fa</span> <span begin="59.891" end="62.038" xmlns="http://www.w3.org/ns/ttml">ba wo bian cheng</span> <span begin="62.038" end="63.627" xmlns="http://www.w3.org/ns/ttml">ni</span></text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="57.070" end="63.627" itunes:key="L1"><span begin="57.070" end="59.260">多少的淚水都沒辦</span><span begin="59.260" end="59.653">法</span><span begin="59.891" end="62.038">把我變成</span><span begin="62.038" end="63.627">你</span></p></div></body></tt>
+    """
+
+    func testLongRomanizedWordWrapsAndKeepsEverySyllable() throws {
+        // A narrow column forces the eight-character word to wrap. Every
+        // syllable must survive, in order, and each row must start flush left
+        // with its romanization starting under its first glyph.
+        let layout = try layoutLine(longWordTTML, width: 300)
+        let rows = Dictionary(grouping: layout.words) { ($0.rect.minY*10).rounded()/10 }
+        XCTAssertGreaterThan(rows.count, 1)
+        var syllables: [String] = []
+        for key in rows.keys.sorted() {
+            let row = rows[key]!.sorted { $0.rect.minX < $1.rect.minX }
+            XCTAssertEqual(row[0].rect.minX, 0, accuracy: 0.001)
+            let first = row[0]
+            if let roman = first.pieces.first(where: { Double(CTFontGetSize($0.font)) < first.fontSize*0.75 }) {
+                XCTAssertEqual(roman.origin.x, first.pieces[0].origin.x, accuracy: 0.001)
+            }
+            syllables += row.map(romanText).filter { !$0.isEmpty }
+        }
+        XCTAssertEqual(syllables.joined(separator: " "), "duo shao de lei shui dou mei ban fa ba wo bian cheng ni")
+    }
+
+    func testEachSyllableStartsUnderItsOwnCharacter() throws {
+        // Apple sidecars often author one span over several characters, and
+        // sometimes over a space ("歡 什麼都不"). Every syllable must still
+        // start under its own glyph, and no two syllables may touch.
+        let ttml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1"><span begin="1.000" end="1.600" xmlns="http://www.w3.org/ns/ttml">ni xi</span> <span begin="1.600" end="3.000" xmlns="http://www.w3.org/ns/ttml">huan shen me dou bu</span> <span begin="3.000" end="3.500" xmlns="http://www.w3.org/ns/ttml">shuo</span></text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="3.500" itunes:key="L1"><span begin="1.000" end="1.600">你喜</span><span begin="1.600" end="3.000">歡 什麼都不</span><span begin="3.000" end="3.500">說</span></p></div></body></tt>
+        """
+        let layout = try layoutLine(ttml)
+        var syllables: [String] = []
+        var previousEnd = -Double.infinity
+        for placement in layout.words.sorted(by: { $0.rect.minX < $1.rect.minX }) {
+            let small = placement.pieces.filter { Double(CTFontGetSize($0.font)) < placement.fontSize*0.75 }
+            guard let first = small.first else { continue }
+            let glyph = try XCTUnwrap(placement.pieces.first)
+            XCTAssertEqual(first.origin.x, glyph.origin.x, accuracy: 0.001, placement.atom.word.text)
+            let start = placement.rect.minX + first.origin.x
+            XCTAssertGreaterThan(start, previousEnd, placement.atom.word.text)
+            previousEnd = placement.rect.minX + (small.map { $0.origin.x+$0.width }.max() ?? 0)
+            syllables.append(small.map(\.text).joined())
+        }
+        XCTAssertEqual(syllables, ["ni", "xi", "huan", "shen", "me", "dou", "bu", "shuo"])
+    }
+
+    func testRomanizationKeepsTheLyricsOwnCharacters() throws {
+        // The lyric is cut the same way with or without romanization, so
+        // switching it can move words but never re-split them.
+        let on = try layoutLine(longWordTTML, showRomanization: true).words.map(\.atom.word.id)
+        let off = try layoutLine(longWordTTML, showRomanization: false).words.map(\.atom.word.id)
+        XCTAssertEqual(on, off)
     }
 }
