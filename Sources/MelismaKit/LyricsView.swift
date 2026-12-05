@@ -87,7 +87,13 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 || c.showRuby != o.showRuby || c.showRomanization != o.showRomanization
                 || c.translationLanguage != o.translationLanguage || c.romanizationLanguage != o.romanizationLanguage
                 || c.surface != o.surface || c.emphasis != o.emphasis || c.obscenity != o.obscenity
-                || c.maskCharacter != o.maskCharacter || c.wordFadeWidth != o.wordFadeWidth { layoutDirty = true }
+                || c.maskCharacter != o.maskCharacter || c.wordFadeWidth != o.wordFadeWidth {
+                layoutDirty = true
+                // Switching a sub-line on or off changes content, not geometry:
+                // the next reflow animates words to their new places.
+                contentToggleReflowPending = c.showTranslation != o.showTranslation
+                    || c.showRomanization != o.showRomanization || c.showRuby != o.showRuby
+            }
             wake()
         }
     }
@@ -147,6 +153,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var pendingReflowIndices: [Int] = []
     private var pendingReflowCursor = 0
     private var reflowInProgress = false
+    private var contentToggleReflowPending = false
+    /// The current reflow generation glides words instead of placing them.
+    private var reflowAnimatesContent = false
     private let reflowBatchLimit = 4
     private let reflowFrameBudget: Double = 0.004
     private var previousHost: Double?
@@ -511,6 +520,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // continuation frame keeps the resize spring's current velocity.
         var reflowed = false
         if needsReflow && !deferLiveResizeReflow {
+            reflowAnimatesContent = contentToggleReflowPending && configuration.spring
+                && groups.count == prepared.count && lastSize == bounds.size && scale == lastScale
+            contentToggleReflowPending = false
             if groups.count != prepared.count {
                 // Keep stable indices and entrance tracks for the whole song,
                 // but shape only the focus neighbourhood on this first frame.
@@ -1217,7 +1229,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             hasDuet: document.hasDuet
         )
         if index < groups.count {
-            groups[index].reflow(layout, cache: cache, scale: scale, config: configuration, now: now)
+            groups[index].reflow(layout, cache: cache, scale: scale, config: configuration, now: now, preserveWordMotion: reflowAnimatesContent)
         } else {
             let group = GroupLayers(
                 index: index,

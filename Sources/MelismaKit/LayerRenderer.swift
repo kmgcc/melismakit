@@ -112,10 +112,10 @@ final class GlyphLayers {
         root.compositingFilter = blendFilter(base)
     }
     var x: SpringTrack, y: SpringTrack
-    init?(_ placement: GlyphPlacement, cache: GlyphCache, scale: Double, previous: CGPoint?, now: Double) {
+    init?(_ placement: GlyphPlacement, cache: GlyphCache, scale: Double, previous: CGPoint?, now: Double, spring: SpringParameters = .init()) {
         guard let bitmap = cache.glyph(placement,scale:scale) else { return nil }
         self.placement = placement; padding = bitmap.padding
-        x = SpringTrack(Double(previous?.x ?? placement.origin.x)); y = SpringTrack(Double(previous?.y ?? placement.origin.y))
+        x = SpringTrack(Double(previous?.x ?? placement.origin.x),spring); y = SpringTrack(Double(previous?.y ?? placement.origin.y),spring)
         x.retarget(placement.origin.x,at:now); y.retarget(placement.origin.y,at:now)
         root.bounds = CGRect(origin:.zero,size:bitmap.size); root.anchorPoint = CGPoint(x:0.5,y:0.5)
         glow.frame = root.bounds; root.addSublayer(glow)
@@ -341,18 +341,23 @@ final class GlyphLayers {
 final class WordLayers {
     let root = CALayer()
     let placement: WordPlacement
-    let glyphs: [GlyphLayers]
+    private(set) var glyphs: [GlyphLayers]
     var x: SpringTrack, y: SpringTrack
     let logicalX: Double
     private var lastRootPosition = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
-    init(_ placement: WordPlacement, logicalX: Double, cache: GlyphCache, scale: Double, previous: WordLayers?, now: Double) {
+    /// `fadeInNewGlyphs` marks a content change inside a settled row (for
+    /// example a pronunciation line switched on): glyphs with no previous
+    /// counterpart fade in while the rest move from where they were.
+    init(_ placement: WordPlacement, logicalX: Double, cache: GlyphCache, scale: Double, previous: WordLayers?, now: Double, spring: SpringParameters = .init(), fadeInNewGlyphs: Bool = false) {
         self.placement = placement; self.logicalX = logicalX
-        x = SpringTrack(previous.map { $0.x.value(now) } ?? placement.rect.minX)
-        y = SpringTrack(previous.map { $0.y.value(now) } ?? placement.rect.minY)
+        x = SpringTrack(previous.map { $0.x.value(now) } ?? placement.rect.minX,spring)
+        y = SpringTrack(previous.map { $0.y.value(now) } ?? placement.rect.minY,spring)
         x.retarget(placement.rect.minX,at:now); y.retarget(placement.rect.minY,at:now)
         glyphs = placement.pieces.enumerated().compactMap { i,piece in
-            let old = previous.flatMap { i<$0.glyphs.count ? $0.glyphs[i] : nil }
-            return GlyphLayers(piece,cache:cache,scale:scale,previous:old.map { CGPoint(x:$0.x.value(now),y:$0.y.value(now)) },now:now)
+            let old = previous.flatMap { i<$0.glyphs.count && $0.glyphs[i].placement.text == piece.text ? $0.glyphs[i] : nil }
+            let glyph = GlyphLayers(piece,cache:cache,scale:scale,previous:old.map { CGPoint(x:$0.x.value(now),y:$0.y.value(now)) },now:now,spring:spring)
+            if old == nil && fadeInNewGlyphs, let glyph { fadeInLayer(glyph.root) }
+            return glyph
         }
         root.anchorPoint = .zero
         for glyph in glyphs { root.addSublayer(glyph.root) }
@@ -377,6 +382,17 @@ final class WordLayers {
         }
     }
     func settled(_ time: Double) -> Bool { x.settled(time) && y.settled(time) && glyphs.allSatisfy { $0.settled(time) } }
+    /// Hands over the glyphs that `successor` does not continue, so they can
+    /// fade out instead of being torn down with this word.
+    func detachGlyphs(notContinuedBy successor: WordLayers?) -> [GlyphLayers] {
+        var kept: [GlyphLayers] = [], detached: [GlyphLayers] = []
+        for (i,glyph) in glyphs.enumerated() {
+            let pieces = successor?.placement.pieces ?? []
+            if i < pieces.count && pieces[i].text == glyph.placement.text { kept.append(glyph) } else { detached.append(glyph) }
+        }
+        glyphs = kept
+        return detached
+    }
     func teardown() {
         for glyph in glyphs {
             glyph.teardown()
@@ -384,6 +400,18 @@ final class WordLayers {
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         root.removeFromSuperlayer()
     }
+}
+
+/// Fade duration for glyphs that appear or leave when a row's sub-lines are
+/// switched on or off.
+let contentToggleFadeDuration = 0.28
+
+func fadeInLayer(_ layer: CALayer) {
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0; fade.toValue = 1
+    fade.duration = contentToggleFadeDuration
+    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    layer.add(fade, forKey: "contentToggleFade")
 }
 
 final class LineLayers {
@@ -462,13 +490,35 @@ final class LineLayers {
     }
     private func build(cache: GlyphCache, scale: Double, config: LyricsConfiguration, previous: LineLayers?, now: Double) {
         var logical = 0.0
+        // A content change keeps every word on screen and moves it from where
+        // it was, on the same gentle spring as the row reflow.
+        let spring = previous == nil ? SpringParameters() : config.motion.resizeSpring
+        let fadeIn = previous != nil
         words = layout.words.map { word in
             defer { logical += word.width }
-            return WordLayers(word,logicalX:logical,cache:cache,scale:scale,previous:previous?.words.first { $0.placement.atom.word.id == word.atom.word.id },now:now)
+            return WordLayers(word,logicalX:logical,cache:cache,scale:scale,previous:previous?.words.first { $0.placement.atom.word.id == word.atom.word.id },now:now,spring:spring,fadeInNewGlyphs:fadeIn)
         }
-        sublines = layout.sublines.compactMap { GlyphLayers($0,cache:cache,scale:scale,previous:nil,now:now) }
+        sublines = layout.sublines.compactMap { piece in
+            let old = previous?.sublines.first { $0.placement.text == piece.text }
+            let glyph = GlyphLayers(piece,cache:cache,scale:scale,previous:old.map { CGPoint(x:$0.x.value(now),y:$0.y.value(now)) },now:now,spring:spring)
+            if fadeIn && old == nil, let glyph { fadeInLayer(glyph.root) }
+            return glyph
+        }
         for word in words { root.addSublayer(word.root) }
         for subline in sublines { root.addSublayer(subline.root) }
+    }
+    /// Detaches the glyphs of this (outgoing) line that `successor` does not
+    /// continue. The caller fades them out; everything else is torn down.
+    func detachOrphans(continuedBy successor: LineLayers?) -> [GlyphLayers] {
+        var orphans: [GlyphLayers] = []
+        for word in words {
+            let next = successor?.words.first { $0.placement.atom.word.id == word.placement.atom.word.id }
+            orphans += word.detachGlyphs(notContinuedBy: next)
+        }
+        let continuedSublines = Set(successor?.sublines.map(\.placement.text) ?? [])
+        orphans += sublines.filter { !continuedSublines.contains($0.placement.text) }
+        sublines.removeAll { !continuedSublines.contains($0.placement.text) }
+        return orphans
     }
     func update(now: Double, media: Double, floatTime: Double, active: Bool, alpha: Double, background: Bool, config: LyricsConfiguration, playing: Bool = true, seek: Bool = false, highlightHold: Bool = false, highlightCatchUpProgress: Double? = nil, highlightFadeDuration: Double? = nil, preserveHighlight: Bool = false) {
         // `preserveHighlight` is the completed member of a parallel
@@ -989,16 +1039,46 @@ final class GroupLayers {
         case .normal, .automatic: root.compositingFilter = nil
         }
     }
-    func reflow(_ layout: GroupTextLayout, cache: GlyphCache, scale: Double, config: LyricsConfiguration, now: Double) {
+    /// `preserveWordMotion` is for a content change at the same width (a
+    /// sub-line switched on or off): words glide to their new places, new
+    /// glyphs fade in and dropped ones fade out. A width change keeps the
+    /// plain reflow, where glyphs start at their final positions.
+    func reflow(_ layout: GroupTextLayout, cache: GlyphCache, scale: Double, config: LyricsConfiguration, now: Double, preserveWordMotion: Bool = false) {
         disableRasterization()
         let oldMain = main, oldBG = background
-        main = LineLayers(layout.main,cache:cache,scale:scale,config:config,previous:oldMain,now:now,buildContent:!oldMain.words.isEmpty,preserveWordMotion:false)
-        background = layout.background.map { LineLayers($0,cache:cache,scale:scale,config:config,previous:oldBG,now:now,buildContent:!(oldBG?.words.isEmpty ?? true),preserveWordMotion:false) }
+        main = LineLayers(layout.main,cache:cache,scale:scale,config:config,previous:oldMain,now:now,buildContent:!oldMain.words.isEmpty,preserveWordMotion:preserveWordMotion)
+        background = layout.background.map { LineLayers($0,cache:cache,scale:scale,config:config,previous:oldBG,now:now,buildContent:!(oldBG?.words.isEmpty ?? true),preserveWordMotion:preserveWordMotion) }
+        if preserveWordMotion {
+            fadeOut(oldMain.detachOrphans(continuedBy: main), into: root)
+            if let oldBG { fadeOut(oldBG.detachOrphans(continuedBy: background), into: backgroundWrapper) }
+        }
         oldMain.discardContent()
         oldBG?.discardContent()
         oldMain.root.removeFromSuperlayer(); oldBG?.root.removeFromSuperlayer()
         root.addSublayer(main.root); if let background { backgroundWrapper.addSublayer(background.root) }
         self.layout = layout; isReflowing = true; reflowTarget = nil
+    }
+    /// Re-parents outgoing glyphs at their current place and fades them out.
+    private func fadeOut(_ glyphs: [GlyphLayers], into container: CALayer) {
+        guard !glyphs.isEmpty else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for glyph in glyphs {
+            let layer = glyph.root
+            let position = layer.superlayer.map { $0.convert(layer.position, to: container) } ?? layer.position
+            layer.removeFromSuperlayer()
+            layer.position = position
+            container.addSublayer(layer)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1; fade.toValue = 0
+            fade.duration = contentToggleFadeDuration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            layer.opacity = 0
+            layer.add(fade, forKey: "contentToggleFade")
+        }
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + contentToggleFadeDuration + 0.05) {
+            glyphs.forEach { $0.teardown() }
+        }
     }
     func settled(_ time: Double) -> Bool {
         bakedContentIsStatic(time) && y.settled(time) && opacity.settled(time) && blur.settled(time)
