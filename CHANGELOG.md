@@ -4,6 +4,34 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+这个版本把 macOS 与 iOS / iPadOS 合并为同一个跨平台 Swift Package，统一公共渲染核心，并集成面向移动端的渐进模糊、触控交互与渲染性能优化。
+
+### 新增
+
+- **统一支持 macOS 15 与 iOS 18 / iPadOS 18**：同一个 `MelismaKit` 与 `MelismaKitSwiftUI` 产物同时支持双端工程直接接入，不再因同名模块冲突而需要拷贝源码。
+- `LyricsConfiguration.systemFontName`（`"system-ui"`）：支持在双端按字重解析系统字体（SF Pro）。
+- `LyricsConfiguration.horizontalPadding` 与 `LyricsConfiguration.lineWrapping`（`.automatic` / `.natural` / `.balanced`）：支持显式左右留白与紧凑宽度自然换行。
+- `LyricsConfiguration.inactiveRowOpacity` 与 `LyricsConfiguration.tapHighlight`：支持调节非当前行不透明度及点击/长按胶囊高亮反馈。
+- `LyricsMotionConfiguration.dynamicSpringDuration` 与 `LyricsMotionConfiguration.browseResumeDelay`：按当前行实际显示行数动态调整位置弹簧时长，并支持配置手动浏览后的自动回位延时。
+- `LyricsView.onUserScroll`（`LyricsScrollEvent`）与 `LyricsView.onLongPress`（`LyricsLongPressEvent`）：支持宿主联动手动滚动方向与自定义长按行为。
+- iOS 端四档 `vImage` 渐进模糊阶梯（离主线程绘制字形快照并生成模糊阶梯）、规范 `1.0` 缩放对齐的模糊层、活跃行切入分步去模糊与热保留模糊阶梯（退场首帧即可开始虚化）。
+- iOS Simulator CI 工作流与 iOS 端渲染/模糊回归测试。
+
+### 变更
+
+- 强调词上浮到达顶点后，在行播放期间温和回落至常规基线，不再滞留至整行结束后才下落；移除强调曲线的 32 点查表抖动。
+- 点击跳转改为按方向双向级联，并在异步音频 Seek 产生小幅时间跳变时保留进行中的级联动画。
+- 纯白字形在非扫亮边界状态走直绘 `CALayer` 快速路径，减少每帧 GPU 离屏遮罩 pass；行内共享渐变 `CGColor` 数组缓存。
+- 仅高度变化（宽度不变）的布局更新不再触发文本重排。
+
+### 修复
+
+- 非当前行因 `LineLayers` 初始 `darkAlpha` 与烘焙状态判定竞态导致的随机明暗不一。
+- `GroupLayers.setRasterized` 因初始 `CGFloat.nan` 导致首次光栅化缩放未生效。
+- 仅改变可见性渐变（`alpha == 0` 淡入）时 iOS 显示循环被阻断，以及暂停态 Seek 后烘焙任务未完成前过早停止显示循环。
+
 ## [0.4.0] - 2026-12-05
 
 这个版本重做了罗马音排版，并让宿主可以在歌词区域扩展右键菜单。

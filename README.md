@@ -1,12 +1,10 @@
 # MelismaKit
 
-> macOS 上的原生逐字歌词渲染组件。
+> macOS、iOS 与 iPadOS 上的原生逐字歌词渲染组件。
 
-[查看 iOS 和 iPadOS 版 MelismaKit](https://github.com/kmgcc/melismakit-ios)
+MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从应用中剥离为独立的跨平台 Swift Package（自 `0.5.0` 起合并原 `melismakit-ios`，同一包同时支持 macOS 与 iOS/iPadOS）。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
 
-MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我们的应用中剥离，成为独立的歌词项目。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
-
-歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 AppKit、Core Text 与 Core Animation 上。
+歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 AppKit / UIKit、Core Text 与 Core Animation 上。
 
 ![MelismaKit 渲染对唱歌词：注音、罗马音、翻译与逐字高亮](Documentation/images/hero.png)
 
@@ -16,7 +14,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 - **多语言排版**：Core Text 负责 CJK、拉丁、RTL、Emoji 与组合字符的排版；支持 Ruby 注音、翻译与罗马音。
 - **原生动效**：弹簧滚动、模糊、重音缩放、辉光、卡拉 OK 遮罩、间奏呼吸点与入场/退场。
 - **强类型配置**：字体、调色板、对齐、图层混合、渲染质量、帧率与动效参数都通过值类型配置。
-- **两种挂载方式**：AppKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
+- **两种挂载方式**：AppKit / UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
 - **可验证**：内置 Demo、确定性 Probe、性能基准与可复现的合成 TTML 语料库。
 
 | | |
@@ -28,9 +26,9 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ## 系统要求
 
-- macOS 15 或更高版本
+- macOS 15 或更高版本 / iOS 18（iPadOS 18）或更高版本
 - Swift 6.1 或更高版本的兼容工具链（包使用 Swift 5 语言模式）
-- 渲染核心使用 AppKit；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
+- 渲染核心分别基于 AppKit（macOS）与 UIKit（iOS / iPadOS）；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
 
 ## 安装
 
@@ -38,7 +36,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.4.0")
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.5.0")
 ]
 ```
 
@@ -54,7 +52,7 @@ dependencies: [
 )
 ```
 
-在 Xcode 中：**File → Add Package Dependencies…**，输入仓库地址，选择版本规则，然后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。只使用 AppKit 时，链接 `MelismaKit` 即可。
+在 Xcode 中：**File → Add Package Dependencies…**，输入仓库地址，选择版本规则，然后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。只使用 AppKit 或 UIKit 时，链接 `MelismaKit` 即可。双端工程（同时包含 macOS 与 iOS 目标）直接共享同一个包依赖。
 
 ## 快速接入
 
@@ -239,7 +237,7 @@ Xcode：**File → Packages → Update to Latest Package Versions**。
 
 - 标签使用 `vX.Y.Z`，从 `v0.2.0` 起为 annotated tag。
 - `0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。
-- 需要完全可复现的构建时，用 `.exact("0.4.0")` 或在 `Package.resolved` 中固定 revision。
+- 需要完全可复现的构建时，用 `.exact("0.5.0")` 或在 `Package.resolved` 中固定 revision。
 - 每个版本的变更记录见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/kmgcc/melismakit/releases)。
 
 ## 架构与贡献
