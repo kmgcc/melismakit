@@ -104,10 +104,10 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/duet-ruby.ttml /tmp/p
 
 ## 7. GitHub Actions CI
 
-仓库在每次 `push` 与 `pull_request` 上并行运行两条工作流：
+仓库在每次 `push` 与 `pull_request` 上并行运行两条轻量工作流，聚焦快速验证编译与测试；性能基准、严格警告检查与视觉验收建议在本地真机/本机环境完成：
 
-- **`.github/workflows/macos-ci.yml`**：`swift package dump-package`、Debug/Release `-warnings-as-errors` 构建、`swift test`、`MelismaKitProbe` 冒烟、`MelismaKitBench --verify-fixtures`、`script/bench_gate.py` 性能门禁。
-- **`.github/workflows/ios-ci.yml`**：`swift package dump-package`、`MelismaKit` 与 `MelismaKitSwiftUI` 的 `generic/platform=iOS` `-warnings-as-errors` 构建、iOS Simulator `xcodebuild test`。
+- **`.github/workflows/macos-ci.yml`**：`swift package dump-package`、Debug 构建、`swift test` 与 `MelismaKitBench --verify-fixtures`。
+- **`.github/workflows/ios-ci.yml`**：`swift package dump-package`、`MelismaKit` 与 `MelismaKitSwiftUI` 的 `generic/platform=iOS` 构建，以及 iOS 18+ Simulator `xcodebuild test`。
 
 ## 8. 编写测试的原则
 

@@ -1149,7 +1149,7 @@ final class GroupLayers {
         let colorSpaceHash: UInt
     }
 
-    private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .utility)
+    private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .userInitiated)
     private var blurBakeGeneration: UInt64 = 0
     private var blurBakeWorkItem: DispatchWorkItem?
     private var pendingBlurBakeKey: BlurBakeKey?
@@ -1347,7 +1347,7 @@ final class GroupLayers {
         let contentVariant: Int
     }
 
-    private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .utility)
+    private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .userInitiated)
     private static let bakeRadiusOverrideK: Double? = {
         guard let raw = ProcessInfo.processInfo.environment["KMGCCC_BAKE_RADIUS_K"],
               let k = Double(raw), k > 0.01 else { return nil }
@@ -1515,35 +1515,48 @@ final class GroupLayers {
         blurBakeGeneration &+= 1
         let generation = blurBakeGeneration
         pendingBlurBakeKey = key
+        final class WeakWorkItem { weak var item: DispatchWorkItem? }
+        let workItemBox = WeakWorkItem()
         let workItem = DispatchWorkItem { [weak self] in
-            let snapshot: CGImage
+            let cancelled = { [weak self] in
+                self == nil || (workItemBox.item?.isCancelled ?? true)
+            }
+            if cancelled() { return }
+            let snapshot: CGImage?
             if let mainThreadSnapshot {
                 snapshot = mainThreadSnapshot
-            } else if let draws = offscreenGlyphDraws,
-                      let composed = Self.renderGlyphDrawsSnapshot(
-                          draws: draws,
-                          pixelWidth: snapshotPixelWidth,
-                          pixelHeight: snapshotPixelHeight,
-                          ctxPointHeight: ctxPointHeight,
-                          pad: pad,
-                          snapshotScale: snapshotScale,
-                          colorSpace: colorSpace
-                      ) {
-                snapshot = composed
+            } else if let draws = offscreenGlyphDraws {
+                snapshot = Self.renderGlyphDrawsSnapshot(
+                    draws: draws,
+                    pixelWidth: snapshotPixelWidth,
+                    pixelHeight: snapshotPixelHeight,
+                    ctxPointHeight: ctxPointHeight,
+                    pad: pad,
+                    snapshotScale: snapshotScale,
+                    colorSpace: colorSpace
+                )
             } else {
-                return
+                snapshot = nil
             }
-            let levels = Self.makeBakedBlurLadder(
-                snapshot: snapshot,
-                pixelWidth: pixelWidth,
-                pixelHeight: pixelHeight,
-                bounds: bounds,
-                pad: pad,
-                scale: scale,
-                snapshotScale: snapshotScale,
-                effectiveRadius: effectiveRadius,
-                colorSpace: colorSpace
-            )
+            if cancelled() { return }
+            let levels: [CGImage]
+            if let snapshot {
+                levels = Self.makeBakedBlurLadder(
+                    snapshot: snapshot,
+                    pixelWidth: pixelWidth,
+                    pixelHeight: pixelHeight,
+                    bounds: bounds,
+                    pad: pad,
+                    scale: scale,
+                    snapshotScale: snapshotScale,
+                    effectiveRadius: effectiveRadius,
+                    colorSpace: colorSpace,
+                    isCancelled: cancelled
+                )
+            } else {
+                levels = []
+            }
+            if cancelled() { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self,
                       self.blurBakeGeneration == generation,
@@ -1578,6 +1591,7 @@ final class GroupLayers {
                 }
             }
         }
+        workItemBox.item = workItem
         blurBakeWorkItem = workItem
         Self.blurBakeQueue.async(execute: workItem)
         return true
@@ -1823,7 +1837,8 @@ final class GroupLayers {
         scale: Double,
         snapshotScale: Double,
         effectiveRadius: Double,
-        colorSpace: CGColorSpace?
+        colorSpace: CGColorSpace?,
+        isCancelled: () -> Bool = { false }
     ) -> [CGImage] {
         // Keep the compositor's magnification: content rasterized at the
         // lyrics render scale is upscaled to the display with bilinear
@@ -1858,6 +1873,7 @@ final class GroupLayers {
         levels.reserveCapacity(blurLadderFractions.count)
         var previousSigma = 0.0
         for fraction in blurLadderFractions {
+            if isCancelled() { return [] }
             let targetSigma = effectiveRadius * fraction
             let deltaSigma = sqrt(max(0, targetSigma * targetSigma - previousSigma * previousSigma))
             if deltaSigma > 0.01, let blurred = gaussianApproximation(current, sigma: deltaSigma) {

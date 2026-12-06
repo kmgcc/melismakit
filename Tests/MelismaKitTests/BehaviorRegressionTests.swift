@@ -1028,8 +1028,9 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertTrue(group.bakeBlur(radius: 3.0, scale: 2, animateRevealDuration: 0.4, now: 0))
         let deadline = Date().addingTimeInterval(15)
         while group.isBlurBakePending && Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
+        XCTAssertFalse(group.isBlurBakePending, "The background bake did not finish in time")
         XCTAssertTrue(group.hasBlurLadder)
         // Midway through reveal: progressive overlay layer must be active.
         group.updateBlurPresentation(radius: 3.0, now: 0.15)
@@ -1166,8 +1167,9 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertTrue(group.bakeBlur(radius: 3.0, scale: 1.0))
         let deadline = Date().addingTimeInterval(15)
         while group.isBlurBakePending && Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
+        XCTAssertFalse(group.isBlurBakePending, "The background bake did not finish in time")
         XCTAssertTrue(group.isBlurBaked)
         // At 0.97 scale, settled blur renders on `blurBack` with the exact same
         // anchor and scale transform as `main.root` instead of unscaled `root.contents`.
@@ -1204,9 +1206,9 @@ final class BehaviorRegressionTests: XCTestCase {
         for _ in 0..<180 {
             host += 1.0 / 60.0
             _ = view.render(at: host)
-            let waitUntil = Date().addingTimeInterval(0.01)
+            let waitUntil = Date().addingTimeInterval(2.0)
             while view.hasPendingBlurBake && Date() < waitUntil {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.002))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
             }
             if view.blurBakedGroupIndices.contains(1) && host >= 2.8 { break }
         }
@@ -1224,6 +1226,7 @@ final class BehaviorRegressionTests: XCTestCase {
         // After the ~180ms de-blur ramp completes, row 1 is completely crisp.
         let settledActive = view.render(at: host + 0.30)
         XCTAssertEqual(settledActive.groups[1].blur, 0, accuracy: 0.01)
+        view.releaseRenderingResources()
     }
 
     @MainActor
@@ -1246,9 +1249,9 @@ final class BehaviorRegressionTests: XCTestCase {
         for _ in 0..<180 {
             host += 1.0 / 60.0
             _ = view.render(at: host)
-            let waitUntil = Date().addingTimeInterval(0.01)
+            let waitUntil = Date().addingTimeInterval(2.0)
             while view.hasPendingBlurBake && Date() < waitUntil {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.002))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
             }
             if view.blurBakedGroupIndices.contains(1) && host >= 2.8 { break }
         }
@@ -1264,6 +1267,7 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertFalse(exiting.groups[1].active)
         XCTAssertGreaterThan(exiting.groups[1].blur, 0.2)
         XCTAssertTrue(view.blurBakedGroupIndices.contains(1), "Exiting row should reuse its warm blur ladder immediately")
+        view.releaseRenderingResources()
     }
     #endif
 

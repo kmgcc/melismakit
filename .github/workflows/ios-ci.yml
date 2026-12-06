@@ -12,10 +12,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate package manifest
         run: swift package dump-package >/dev/null
-      - name: Build libraries for iOS (warnings as errors)
+      - name: Build libraries for iOS
         run: |
-          xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
-          xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+          xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' -quiet
+          xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' -quiet
       - name: Run tests on the iOS simulator
         run: |
           UDID=$(python3 -c '

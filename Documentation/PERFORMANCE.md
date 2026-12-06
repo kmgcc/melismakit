@@ -69,9 +69,9 @@ swift run --quiet MelismaKitBench --verify-fixtures
 
 若改动了合成语料生成器，可运行 `MelismaKitBench --emit-fixtures` 重新生成 `Fixtures/` 与 `SHA256SUMS.txt` 并随改动一并提交。
 
-## 6. CI 性能门禁
+## 6. 性能门禁脚本
 
-macOS CI 运行 `MelismaKitBench --scale 120 --json` 并由 `script/bench_gate.py` 校验以下护栏阈值：
+仓库提供 `script/bench_gate.py` 作为本地回归护栏（不放在云端 CI 中以减少虚拟化环境波动），接收 `MelismaKitBench --scale 120 --json` 的输出并校验以下阈值：
 
 | 指标 | 门禁上限 |
 |---|---:|
