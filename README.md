@@ -36,7 +36,7 @@
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.5.0")
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.5.1")
 ]
 ```
 
