@@ -1320,5 +1320,13 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertNil(nextPlaying.interlude)
         XCTAssertEqual(nextPlaying.groups[0].y, inGap.groups[0].y, accuracy: 0.5)
         XCTAssertEqual(nextPlaying.groups[1].y, alignY, accuracy: 0.5)
+
+        // Seeking back into an already-played interlude must reset the marker's
+        // high-water clock so the dots replay smoothly instead of freezing.
+        _ = view.synchronize(time: 3.0, playing: true, seek: true, motion: .immediate, hostTime: 10.0)
+        let replayedStart = try XCTUnwrap(view.render(at: 10.0).interlude)
+        let replayedLater = try XCTUnwrap(view.render(at: 13.0).interlude)
+        XCTAssertLessThan(replayedStart.walk[2], 0.5)
+        XCTAssertGreaterThan(replayedLater.walk[1], replayedStart.walk[1])
     }
 }

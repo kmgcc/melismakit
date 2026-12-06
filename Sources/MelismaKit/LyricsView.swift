@@ -427,6 +427,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             host: hostTime,
             force: seek || discontinuity
         )
+        if seek {
+            gapIdentity = nil
+            gapLastMedia = -Double.infinity
+        }
         // Preserve an in-flight tap-seek cascade when the audio engine finishes
         // seeking asynchronously and publishes a small playback discontinuity.
         let activeSeekCascade = !seek && discontinuity && hostTime < cascadeUntil
@@ -1501,6 +1505,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 introMarkerY: introMarkerY
             )
             : {
+                if let identity = gapIdentity, !identity.range.contains(media) {
+                    gapIdentity = nil
+                    gapLastMedia = -Double.infinity
+                }
                 setDotsHidden(true)
                 return nil
             }()

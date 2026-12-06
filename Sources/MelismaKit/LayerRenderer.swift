@@ -301,7 +301,10 @@ final class GlyphLayers {
                 highColor = config.palette.mainActive
                 baseOpacity = baseVisible ? 1 : 0
                 highlightOpacity = highlightVisible ? lifetime : 0
-            } else if lineTimed && subline {
+            } else if subline {
+                // Respect `config.palette.translation` uniformly across both
+                // word-timed and line-timed documents so translation opacity
+                // never diverges between lyric sources.
                 baseColor = config.palette.translation
                 highColor = config.palette.translation
                 baseOpacity = baseVisible ? 1 : 0
