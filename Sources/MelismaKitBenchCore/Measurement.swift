@@ -40,11 +40,11 @@ public enum Measure {
     /// 装载计时：decode / install（布局+首帧）/ 稳态首帧 分离。
     public struct LoadTiming: Codable, Sendable {
         public var decodeMS: Double
-        /// 含布局与 install 内首帧，≈ §2.2「布局占比」的主体
+        /// 含首次布局与 install 内首帧
         public var installMS: Double
         /// install 后补的一帧稳态渲染
         public var firstRenderMS: Double
-        /// decode + install，≈ §2.2 的 `load()` 总计
+        /// decode + install 总耗时
         public var totalMS: Double
     }
 

@@ -1,6 +1,6 @@
 # 测试指南
 
-MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及与上游 AMLL 的行为对照诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
+MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及烘焙模糊与实时模糊的像素一致性诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
 
 ## 1. 环境要求
 
@@ -77,7 +77,7 @@ xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,nam
 - `Fixtures/` 存放可复现的合成 TTML 语料（覆盖逐字、逐行、Ruby、翻译、罗马音、对唱、间奏、CJK、Emoji、RTL、组合字符与长词压力），并通过 `Fixtures/SHA256SUMS.txt` 做字节级校验。
 - `Sources/MelismaKitDemo/Resources/` 存放 Demo 与 Probe 使用的展示样本，与测试语料分开维护。
 
-## 5. Probe 与上游行为对照
+## 5. Probe 与像素一致性工具
 
 ### `MelismaKitProbe`
 
@@ -89,7 +89,7 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/duet-ruby.ttml /tmp/p
 
 ### `MelismaKitParity`
 
-`MelismaKitParity` 用于在开发与回归排查期间对照上游 AMLL 的时间线、间奏与布局行为，帮助确认动效曲线和边界处理没有意外漂移。它属于工程调试与回归诊断工具，不参与宿主应用打包。
+`MelismaKitParity` 通过 macOS `CARenderer` 离屏渲染，逐像素对比静止行烘焙模糊（`bakeSettledBlur = true`）与实时 Core Image 模糊（`bakeSettledBlur = false`）在稳态及焦点切换边界上的差异，用于校准模糊半径与排查切换闪烁。它属于工程调试与回归诊断工具，不参与宿主应用打包。
 
 ## 6. 人工视觉检查
 

@@ -12,7 +12,7 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 | `MelismaKitProbe` | 确定性渲染探针，输出帧耗时、缓存统计与离线截图 |
 | `MelismaKitBench` | 装载与稳态帧耗时基准 CLI，支持 JSON 输出与语料库校验 |
 | `MelismaKitBenchCore` | Bench / Probe 共用的基准测量与合成 TTML 生成器 |
-| `MelismaKitParity` | 与上游 AMLL 渲染行为对照的诊断工具 |
+| `MelismaKitParity` | macOS 烘焙模糊与实时 Core Image 模糊的像素一致性诊断工具 |
 | `MelismaKitTests` | 覆盖 macOS 与 iOS 的 XCTest 单元与回归测试 |
 
 `MelismaKit` 仅依赖系统框架（Core Text、Core Graphics、QuartzCore、Accelerate，以及各平台的 AppKit / Core Image 或 UIKit）；`MelismaKitSwiftUI` 仅依赖 `MelismaKit` 与 SwiftUI。

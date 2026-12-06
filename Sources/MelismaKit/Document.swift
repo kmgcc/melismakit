@@ -261,7 +261,7 @@ public enum LyricsSurfaceStyle: String, CaseIterable, Sendable {
     var opaque: Bool { self != .window && self != .coreReference }
 }
 
-/// Semantic colors are supplied by the host ThemeStore adapter, including Display P3 values.
+/// RGBA color value used by `LyricsPalette`, with optional Display P3 gamut.
 public struct LyricsColor: Equatable, Sendable {
     public var red: Double, green: Double, blue: Double, alpha: Double
     public var displayP3: Bool
@@ -326,8 +326,8 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var palette = LyricsPalette()
     /// Optional host backdrop, composed behind both ink channels.
     public var backdropColor: LyricsColor? = nil
-    /// Additional host opacity applied after the lyric channels are composed.
-    /// This mirrors the adapter's `blendOpacity` without changing mask alpha.
+    /// Additional overall opacity applied after the lyric ink channels are
+    /// composed without changing mask alpha.
     public var blendOpacity: Double = 1
     /// Opacity multiplier for inactive (non-focused) rows during playback.
     /// Defaults to `1`; hosts using additive blending (such as `.plusLighter`)
@@ -370,8 +370,8 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var wordFadeWidth: Double = 0.5
     /// Relative diameter of the three-dot interlude indicator. The indicator
     /// keeps a centered transform anchor while this value changes its size.
-    /// Slightly larger than the original native size so the marker remains
-    /// legible in the compact window and fullscreen density settings.
+    /// Defaults slightly above 1.0 so the marker stays legible across compact
+    /// and fullscreen density settings.
     public var interludeDotScale: Double = 1.15
     public var emphasis = true
     public var glow = true
@@ -393,11 +393,9 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var obscenity: ObscenityMode = .disabled
     public var maskCharacter = "*"
     public var timing = LyricsTimingConfiguration()
-    /// Position spring duration in seconds. The default matches the player's
-    /// lyric spring setting.
+    /// Position spring duration in seconds.
     public var springDuration: Double = 0.55
-    /// Position spring bounce. The default matches the player's lyric spring
-    /// setting.
+    /// Position spring bounce.
     public var springBounce: Double = 0.75
     /// Low-level position spring override. When set, it takes precedence over
     /// `springDuration` and `springBounce`.
@@ -467,9 +465,7 @@ public struct LyricsConfiguration: Equatable, Sendable {
 }
 
 public struct LyricsMotionConfiguration: Equatable, Sendable {
-    /// Keep inactive rows legible over artwork. The old native defaults were
-    /// noticeably heavier than AMLL's 5px CSS cap once Core Image and the
-    /// distance falloff were combined.
+    /// Base blur radius for inactive rows, balanced to stay legible over artwork.
     public var blurRadius: Double = 2.25
     public var maximumBlurRadius: Double = 4.5
     public var blurTransition: Double = 0.45

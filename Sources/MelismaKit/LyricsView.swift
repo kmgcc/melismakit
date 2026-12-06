@@ -135,9 +135,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     public private(set) var document: LyricsDocument?
     public private(set) var lastFrame: LyricsFrame?
     public var automaticDisplayUpdates = true { didSet { wake() } }
-    /// True while an overlay (for example the fullscreen mini-player) owns
-    /// the pointer. The gate is persistent; clearing hover once is not enough
-    /// because the next mouse-moved event can otherwise re-enable it.
+    /// True while a host overlay owns the pointer above the lyric surface.
+    /// The gate is persistent; clearing hover once is not enough because the
+    /// next mouse-moved event can otherwise re-enable it.
     public private(set) var isPointerInteractionSuppressed = false
     /// Whether a window-backed display loop is currently installed.
     /// Hosts can use this to verify that a visible surface actually advances
@@ -1158,9 +1158,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             if configuration.usesOpaqueCompositing || snapshot.playing.contains(i) {
                 groupAlpha = 1
             } else if snapshot.highlighted.contains(i) {
-                // Retained parallel rows stay just under the currently hot
-                // line, but must not inherit the old blanket 0.2 opacity that
-                // made every inactive line-timed LRC row look washed out.
+                // Retained parallel rows stay just under the currently active
+                // line so overlapping lyrics remain legible without fading
+                // line-timed tracks too dimly.
                 groupAlpha = 0.85
             } else {
                 let configuredInactive = configuration.inactiveRowOpacity.isFinite
@@ -1376,14 +1376,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     // that relation in points instead of letting the two
                     // layers drift independently.
                     //
-                    // `main.root` is vertically centered.  The old formula
-                    // treated `mainY` as the top edge and therefore applied
-                    // the scale a second time to the background offset.  As
-                    // the focused row changed scale this made the background
-                    // snap by a fraction of a point, which is visible as
-                    // granular line-to-line jitter.  Resolve the scaled main
-                    // bounds first, then attach the background to those
-                    // bounds with the fixed group gap.
+                    // `main.root` is vertically centered. Resolve the scaled
+                    // main bounds first, then attach the background to those
+                    // bounds with the fixed group gap so scale transitions
+                    // never introduce sub-point background jitter.
                     let mainHeight = group.layout.main.height
                     let mainTop = mainY + (mainHeight-mainHeight*ms)/2
                     let mainBottom = mainTop + mainHeight*ms
@@ -1800,9 +1796,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
         if gap != gapIdentity {
             gapIdentity = gap
-            // The entrance clock is the authored gap start for both profiles.
-            // Using the first observed media sample (the old upstream path)
-            // restarts the fade when playback updates arrive late.
+            // Anchor the entrance clock to the authored gap start for both
+            // profiles so delayed playback callbacks never restart the fade.
             gapEntrance = gap.range.start
             gapLastMedia = max(gap.range.start, media)
         }
@@ -1918,7 +1913,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // describe only a lower slice of this layer-backed view. The visual
         // effect is row-gated by `pointerRegionContains`; using `bounds` here
         // keeps the complete lyric column hittable while still rejecting
-        // points outside the hosted window and covered mini-player.
+        // points outside the view or under suppressed overlays.
         return true
     }
     private func pointerRegionContains(_ point: CGPoint) -> Bool {

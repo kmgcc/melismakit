@@ -16,7 +16,7 @@ MelismaKit 的公开文档按用途分为以下三部分。
 |---|---|
 | [架构](ARCHITECTURE.md) | 解码、计时、排版、Core Animation / vImage 渲染管线与状态契约 |
 | [性能](PERFORMANCE.md) | 实测数据、复现命令、iOS 渲染优化与 CI 门禁阈值 |
-| [测试指南](TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与上游对照工具 |
+| [测试指南](TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与像素一致性工具 |
 | [贡献指南](../CONTRIBUTING.md) | 开发环境、代码约定、提交与发布流程 |
 
 ## 版本与许可

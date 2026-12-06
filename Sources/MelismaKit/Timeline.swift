@@ -107,14 +107,12 @@ struct LyricsInteraction {
 
 /// Host media samples can arrive at any cadence. Display refresh never integrates media deltas.
 public struct LyricsClock: Sendable {
-    /// Presentation updates are intentionally sparse (the player publishes at
-    /// 4–10 Hz), while the lyric surface renders on the display clock.  A
-    /// delayed presentation sample can therefore be a few hundred
-    /// milliseconds behind the time we already predicted locally.  Re-basing
-    /// to that stale value makes the highlight visibly slow, then causes it to
-    /// catch up on the next sample.  Keep this tolerance below the explicit
-    /// seek/discontinuity threshold so ordinary user seeks can still be
-    /// applied by the view.
+    /// Host playback updates may arrive sparsely (for example 4–10 Hz), while
+    /// the lyric surface renders on the display clock. A slightly delayed
+    /// sample can therefore lag a few hundred milliseconds behind the locally
+    /// predicted time; ignoring small backwards jitter keeps the highlight
+    /// smooth while staying below the discontinuity threshold so user seeks
+    /// still apply immediately.
     public static let backwardsJitterTolerance = 0.35
 
     private var anchorMedia = 0.0

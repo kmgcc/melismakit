@@ -112,7 +112,7 @@ swift run -c release MelismaKitBench --scale 120
 | [配置参考](Documentation/CONFIGURATION.md) | 完整配置项、macOS / iOS 默认值、枚举与常用组合 |
 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、计时、排版、Core Animation / vImage 渲染管线与缓存设计 |
 | [性能与基准](Documentation/PERFORMANCE.md) | 实测数据、复现命令、iOS 渲染优化与 CI 性能门禁 |
-| [测试指南](Documentation/TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与上游对照工具 |
+| [测试指南](Documentation/TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与像素一致性工具 |
 | [贡献指南](CONTRIBUTING.md) | 开发环境、测试检查、提交规范与发布流程 |
 | [变更记录](CHANGELOG.md) | 各版本更新说明 |
 

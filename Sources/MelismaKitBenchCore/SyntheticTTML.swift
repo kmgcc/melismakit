@@ -150,7 +150,7 @@ public enum SyntheticTTML {
 
     // MARK: - 规模文档生成
 
-    /// 逐词定时（§2.2「合成」）：每行 4.0s，行内按词数均分词时间段。
+    /// 逐词定时：每行 4.0s，行内按词数均分词时间段。
     private static func wordScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -169,7 +169,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Word-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 逐行定时（§2.2「line-timed」）：p 内直接放整行文本，无时间化 span。
+    /// 逐行定时：p 内直接放整行文本，无时间化 span。
     private static func lineScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -178,7 +178,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Line-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 日语 + Ruby（§2.2「ruby」）。
+    /// 日语 + Ruby 注音。
     private static func rubyScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -206,7 +206,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Ruby", lang: "ja", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 长词压力（§2.2「长词压力」）：每行一个超长单词，长到在一行内多次回绕，
+    /// 长词压力：每行一个超长单词，长到在一行内多次回绕，
     /// 压测字形整形与遮罩的极端路径。
     private static func longWordScaled(_ lines: Int) -> String {
         var rows: [String] = []

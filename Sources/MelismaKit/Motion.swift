@@ -31,11 +31,10 @@ public struct SpringParameters: Equatable, Sendable {
             soft: true
         )
     }
-    /// Maps the player's duration/bounce controls relative to the native
+    /// Maps high-level duration and bounce controls relative to the default
     /// position spring while preserving its damping ratio before bounce
-    /// shaping. The default pair is mapped explicitly too, so the value shown
-    /// in settings and the value used by the renderer cannot take different
-    /// solver paths.
+    /// shaping. The default pair is mapped explicitly too, so configured
+    /// values and renderer curves always follow the same solver path.
     public static func positionOverride(
         duration: Double,
         bounce: Double,
@@ -257,10 +256,9 @@ struct EmphasisEnvelope {
     let anchorCharacters: Int
     let isLast: Bool
     let isBackground: Bool
-    /// The emphasis float keeps its per-character rise, but its descent is a
-    /// line-level motion.  The old native path started a separate exit clock
-    /// for every character when the row lost focus, which made the line fall
-    /// in a visibly staggered, granular way.
+    /// The emphasis float rises per character, while its descent runs as a
+    /// coordinated line-level motion anchored to `lineEnd` so characters do
+    /// not drop in staggered steps when the row loses focus.
     let lineEnd: Double?
 
     init(

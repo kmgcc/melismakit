@@ -39,7 +39,7 @@ Sources/MelismaKitDemo/       macOS AppKit 示例应用
 Sources/MelismaKitProbe/      确定性渲染探针
 Sources/MelismaKitBench/      性能基准 CLI
 Sources/MelismaKitBenchCore/  测量与合成语料生成器
-Sources/MelismaKitParity/     与上游 AMLL 行为对照的调试工具
+Sources/MelismaKitParity/     macOS 烘焙与实时模糊像素一致性诊断工具
 Tests/MelismaKitTests/        macOS 与 iOS XCTest 测试套件
 Fixtures/                     可复现的合成 TTML 语料库
 Documentation/                技术文档与预览素材

@@ -31,10 +31,9 @@ enum TimingPolicy {
         let timing = config.timing
         var groups = document.groups.map { source -> PreparedGroup in
             var main = source.main, bg = source.background
-            // Hosts pass the established combined track/global visual offset,
-            // whose public contract is ±20 seconds. Keep the wider bound here
-            // so extreme (but valid) per-track corrections are not silently
-            // clipped back to the old ±15-second track-only limit.
+            // Clamp the combined track/global visual offset to ±20 seconds so
+            // large per-track corrections remain supported without drifting
+            // unboundedly.
             let offset = min(20,max(-20,timing.trackOffset-timing.globalAdvance))
             func shift(_ range: inout LyricRange) {
                 range.start = max(0,range.start+offset); range.end = max(range.start,range.end+offset)
@@ -167,18 +166,14 @@ enum TimingPolicy {
     private static func advanceFirstWords(_ line: inout LyricLine, by lead: Double) {
         let indexes = line.words.indices.filter { !line.words[$0].text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }.prefix(2)
         guard let firstMeaningful = indexes.first, let last = indexes.last else { return }
-        // Match the legacy adapter's frontWords selection: a leading space or
-        // other finite token may participate in the first-word envelope, but
-        // the segment anchor is the first valid word rather than blindly the
-        // first array element.
+        // Include any leading space or finite token in the front-word
+        // envelope, while anchoring the segment to the first valid word.
         let frontWords = line.words[0...last].filter {
             $0.range.start.isFinite && $0.range.end.isFinite && $0.range.end >= $0.range.start
         }
         let first = frontWords.first ?? line.words[firstMeaningful]
-        // All native lyric times are seconds.  The legacy AMLL patch uses a
-        // one-millisecond floor (its values are milliseconds); using `1` here
-        // would silently turn that floor into a full second and make the
-        // second front word lag behind on short LDDC segments.
+        // All native lyric times are seconds; keep a 1 ms floor so short
+        // front-word segments never collapse to zero duration.
         let end = max(first.range.start+0.001,frontWords.map(\.range.end).max() ?? first.range.end)
         let segmentDuration = max(0.001,end-first.range.start)
         let lead = min(lead,max(0,first.range.start-line.range.start))

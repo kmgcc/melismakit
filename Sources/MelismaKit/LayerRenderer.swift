@@ -389,10 +389,9 @@ final class GlyphLayers {
             // The smooth highlight solver approaches its target asymptotically.
             // Once the color delta is below half a 1/2048 step, resubmitting the
             // same nine-color gradient only creates another Core Animation layer
-            // commit; it cannot produce a visible pixel change at the backing
-            // scales used by the player. Keep the exact value when a real change
-            // crosses the threshold so the displayed effect and its timing remain
-            // continuous without introducing a frame-rate cap.
+            // commit without producing a visible pixel change. Keep the exact
+            // value whenever a real change crosses the threshold so the effect
+            // remains continuous without introducing a frame-rate cap.
             let inkChanged: Bool = {
                 if gradientInkStale { return true }
                 guard let previous = inkKey else { return true }

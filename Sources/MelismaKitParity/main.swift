@@ -113,8 +113,8 @@ func savePNG(_ image: CGImage, _ path: String) {
     let view = LyricsView(frame: NSRect(origin: .zero, size: viewSize))
     let ttml = SyntheticTTML.scaled(lines: 14, mode: .word)
     try! view.load(ttml: Data(ttml.utf8), time: 0, playing: false)
-    // Mirror the player's window-surface configuration so the blur ramp,
-    // spring and render scale match the real app.
+    // Match a typical window-surface configuration so the blur ramp,
+    // spring and render scale reflect real-world playback.
     view.configuration.profile = .currentPlayer
     view.configuration.surface = .window
     view.configuration.blur = true
