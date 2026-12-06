@@ -18,7 +18,24 @@ jobs:
           xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
       - name: Run tests on the iOS simulator
         run: |
-          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
-          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,name=$DEVICE" 2>&1 \
+          UDID=$(python3 -c '
+          import json, re, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          cands = []
+          for rt, devs in data.get("devices", {}).items():
+              m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)", rt)
+              if not m:
+                  continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              if ver < (18, 0):
+                  continue
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      cands.append((ver, d["name"], d["udid"]))
+          cands.sort(reverse=True)
+          assert cands, "No iOS 18+ iPhone simulator available"
+          print(cands[0][2])
+          ')
+          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" 2>&1 \
             | grep -E "error:|warning: .*\.swift|Test Case .* failed|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|BUILD (SUCCEEDED|FAILED)"
           exit ${PIPESTATUS[0]}
