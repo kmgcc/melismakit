@@ -2,35 +2,33 @@
 
 > macOS、iOS 与 iPadOS 上的原生逐字歌词渲染组件。
 
-MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从应用中剥离为独立的跨平台 Swift Package（自 `0.5.0` 起合并原 `melismakit-ios`，同一包同时支持 macOS 与 iOS/iPadOS）。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
-
-歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 AppKit / UIKit、Core Text 与 Core Animation 上。
+传入 TTML 歌词与当前播放时间，MelismaKit 即可在屏幕上渲染随音乐推进的逐字动画歌词——逐字扫亮、弹簧滚动、景深模糊、对唱分列与间奏呼吸点均由原生图层直接驱动。一个 Swift Package 同时支持 macOS 15 与 iOS / iPadOS 18，提供 SwiftUI、AppKit 与 UIKit 接入方式。
 
 <img src="Documentation/images/playback-preview.webp" width="688" alt="两首歌的歌词截图，展示逐字高亮、对唱和中文翻译">
 
 <img src="Documentation/images/playback.gif" width="688" alt="两首歌的并排歌词播放预览">
 
-## 特性
+## 为什么选择 MelismaKit
 
-- **逐字与逐行**：支持逐字扫亮、逐行高亮、对唱（duet）与伴唱（background vocal）图层。
-- **多语言排版**：Core Text 负责 CJK、拉丁、RTL、Emoji 与组合字符的排版；支持 Ruby 注音、翻译与罗马音。
-- **原生动效**：弹簧滚动、模糊、重音缩放、辉光、卡拉 OK 遮罩、间奏呼吸点与入场/退场。
-- **强类型配置**：字体、调色板、对齐、图层混合、渲染质量、帧率与动效参数都通过值类型配置。
-- **两种挂载方式**：AppKit / UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
-- **可验证**：内置 Demo、确定性 Probe、性能基准与可复现的合成 TTML 语料库。
+- **纯原生渲染，无 WebView 开销**：使用 Core Text 排版、Core Animation 图层合成与平台原生模糊管线（macOS 使用 Core Image，iOS 使用离主线程 vImage 渐进模糊阶梯），没有浏览器内核的内存占用与首屏加载延迟，支持 120 Hz ProMotion 刷新。
+- **细致的逐字动效**：支持卡拉 OK 平滑扫亮、长音重音上浮与辉光、按实际显示行数动态调节的弹簧滚动、非焦点行景深模糊、伴唱展开收缩、间奏三点呼吸以及双向点击跳转级联。
+- **完整的多语言与多声部排版**：拉丁与 CJK 可分别指定字体和字重，原生处理 RTL、Emoji 与组合字符；支持对唱左右分列、翻译副行、日文 Ruby 注音以及与汉字/假名逐字对齐的罗马音。
+- **边界清晰，易于集成**：组件只负责歌词解码、排版、动画与手势交互，由宿主传入媒体时间驱动，不介入音频播放、曲库、封面或主题管理。双端工程（macOS + iOS）共享同一个包与同一套配置模型。
+
+## 效果一览
 
 | | |
 |---|---|
 | ![逐字高亮](Documentation/images/word-highlight.png) | ![主文本上方的 Ruby 注音](Documentation/images/ruby.png) |
-| 当前活跃行的逐字扫亮 | Ruby 注音、翻译与罗马音 |
+| 活跃行的逐字扫亮 | Ruby 注音、翻译与罗马音 |
 | ![两行歌词之间的间奏点](Documentation/images/interlude-dots.png) | ![长音节处的重音发光](Documentation/images/glow.png) |
-| 演唱间隙中的间奏点 | 由逐字时间驱动的重音与辉光 |
+| 演唱间隙中的间奏呼吸点 | 由逐字时间驱动的重音与辉光 |
 
 ## 系统要求
 
-- macOS 15 或更高版本 / iOS 18（iPadOS 18）或更高版本
+- macOS 15 或更高版本
+- iOS 18 / iPadOS 18 或更高版本
 - Swift 6.1 或更高版本的兼容工具链（包使用 Swift 5 语言模式）
-- 渲染核心分别基于 AppKit（macOS）与 UIKit（iOS / iPadOS）；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
 
 ## 安装
 
@@ -54,13 +52,13 @@ dependencies: [
 )
 ```
 
-在 Xcode 中：**File → Add Package Dependencies…**，输入仓库地址，选择版本规则，然后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。只使用 AppKit 或 UIKit 时，链接 `MelismaKit` 即可。双端工程（同时包含 macOS 与 iOS 目标）直接共享同一个包依赖。
+在 Xcode 中选择 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit.git`，选择版本规则后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。仅使用 AppKit 或 UIKit 时，只链接 `MelismaKit` 即可。
 
-## 快速接入
+## 快速上手
 
-### SwiftUI
+### SwiftUI（macOS / iOS 通用）
 
-`LyricsView` 是渲染与交互的唯一状态源。控制器或模型持有它，SwiftUI 的 `body` 只负责挂载。
+`LyricsView` 持有全部渲染与交互状态。在控制器或模型中创建它，SwiftUI 仅通过 `MelismaKitViewRepresentable` 负责挂载：
 
 ```swift
 import MelismaKit
@@ -102,54 +100,43 @@ struct LyricsPanel: View {
 }
 ```
 
-### AppKit
+### AppKit / UIKit
+
+`LyricsView` 在 macOS 上继承 `NSView`，在 iOS 上继承 `UIView`，调用方式一致：
 
 ```swift
-import AppKit
 import MelismaKit
 
-@MainActor
-final class LyricsPanelController: NSViewController {
-    let lyrics = LyricsView(frame: .zero)
+let lyrics = LyricsView(frame: .zero)
+try lyrics.load(ttml: ttmlData, time: mediaTime, playing: isPlaying)
 
-    override func loadView() {
-        view = lyrics
-    }
-
-    func load(_ ttml: Data, at mediaTime: Double, playing: Bool) throws {
-        try lyrics.load(ttml: ttml, time: mediaTime, playing: playing)
-    }
-
-    func update(mediaTime: Double, playing: Bool) {
-        lyrics.synchronize(time: mediaTime, playing: playing)
-    }
-}
+// 播放、暂停或进度同步时更新当前媒体时间（秒）
+lyrics.synchronize(time: mediaTime, playing: isPlaying)
 ```
 
-### 时钟契约
+### 同步时间与点击跳转
 
-`load`、`install` 与 `synchronize` 接收的都是**媒体时间**，单位为秒。宿主直接传入当前播放位置；两次采样之间的插值由 `LyricsView` 完成：
+`load`、`install` 与 `synchronize` 均接收**媒体时间**（单位：秒）。宿主不需要高频推送时间，`LyricsView` 会按 `hostTime` 在两次采样之间做平滑插值：
 
-- 在播放、暂停、Seek、切歌与恢复时调用 `synchronize(time:playing:)`。
-- 周期性采样可以很稀疏；`LyricsView` 会依据 `hostTime` 在采样之间做有界预测。
-- 用户拖动进度条时传入 `seek: true` 与 `motion: .immediate`，让图层栈直接定位。
-- 点击歌词时，视图通过 `onSeek` 回传源媒体时间；宿主执行播放器 Seek。若点击需要级联动画，传入 `motion: .cascade`。
+1. 在播放、暂停、切歌与恢复时调用 `synchronize(time:playing:)`。
+2. 拖动进度条时传入 `seek: true` 与 `motion: .immediate`，让歌词栈立即定位。
+3. 点击某行歌词时，`onSeek` 会回传该行的源媒体时间；执行播放器跳转后，传入 `motion: .cascade` 即可播放级联跟进动画。
 
 ```swift
-func seek(to mediaTime: Double) {
+func seek(to mediaTime: Double, cascade: Bool = false) {
     player.seek(to: mediaTime)
     lyrics.synchronize(
         time: mediaTime,
         playing: player.isPlaying,
         seek: true,
-        motion: .immediate
+        motion: cascade ? .cascade : .immediate
     )
 }
 ```
 
-### 加载与异步解析
+### 异步解码
 
-`load(ttml:)` 会同步解码并安装文档，适合已经拿到数据的普通场景。较大的歌词或导入流程可以在主线程之外解析：
+较大的歌词文件可以在后台解码，完成后安装到视图：
 
 ```swift
 @MainActor
@@ -159,15 +146,15 @@ func loadInBackground(_ data: Data, into view: LyricsView) async throws {
 }
 ```
 
-解码失败时，`TTMLDecoder` 抛出 `LyricsError.invalidTTML`。`load` 解析成功后才替换当前画面；解析失败时，上一份歌词继续显示。
+解码失败时抛出 `LyricsError.invalidTTML`，原有歌词画面保持不变。
 
-## 配置
+## 常用配置
 
-`LyricsConfiguration` 是完整的值类型配置。修改后赋给 `view.configuration` 即可，内部图层由视图维护。
+外观与动效全部通过值类型 `LyricsConfiguration` 调整，赋值后即时生效：
 
 ```swift
 var configuration = LyricsConfiguration()
-configuration.fontName = "Helvetica Neue"
+configuration.fontName = LyricsConfiguration.systemFontName
 configuration.fontNameCJK = "PingFang SC"
 configuration.fontSize = 34
 configuration.alignPosition = 0.32
@@ -177,78 +164,49 @@ configuration.showTranslation = true
 configuration.showRuby = true
 configuration.palette.mainActive = .white
 configuration.palette.mainInactive = LyricsColor(0.52, 0.55, 0.60)
-configuration.motion.pointerExitDelay = 0
+configuration.inactiveRowOpacity = 0.9
 configuration.fpsCap = 60
 configuration.renderScale = 0.75
 view.configuration = configuration
 ```
 
-位置弹簧优先使用 `springDuration` 与 `springBounce`；需要完全控制底层参数时再设置 `positionSpring`。
+- 位置弹簧优先调节 `springDuration` 与 `springBounce`，默认随当前行实际显示行数动态缩放时长（可通过 `motion.dynamicSpringDuration` 开关）；需要完全自定义物理参数时再设置 `positionSpring`。
+- 手动滚动浏览时可监听 `onUserScroll` 联动隐藏播放器控件；长按歌词行默认提供复制菜单（可通过 `contextMenuItems` 追加自定义项），也可通过 `onLongPress` 完全接管长按行为（例如弹出歌词分享页）。
 
-可用选项、默认值与常用组合见 [配置参考](Documentation/CONFIGURATION.md)。
+全部配置项与平台默认值见 [配置参考](Documentation/CONFIGURATION.md)。
 
-## 生命周期与性能
+## 歌词格式支持
 
-- 每个可见歌词区域持有一个 `LyricsView`；同一区域只保留一套渲染状态。
-- 视图移出屏幕或窗口被遮挡时，把 `automaticDisplayUpdates` 设为 `false`；重新出现时设为 `true`，必要时调用 `prepareWakeEntryAnimation()`。
-- 彻底移除视图前调用 `releaseRenderingResources()`。
-- 长时间运行或进入后台时，可调用 `pruneTransientCaches()` 释放视口外的字形缓存。
-- 全屏封面模糊、多层合成场景可以用 `setPointerInteractionSuppressed(_:)`，让浮层接管指针事件。
-- 高分辨率屏幕可以降低 `renderScale`，或用 `fpsCap` 限制刷新率；先用 Probe/Bench 测量，再决定取舍。
+内置 `TTMLDecoder` 支持 AMLL 风格的逐字 TTML：
 
-更完整的生命周期说明见 [接入指南](Documentation/INTEGRATION.md)，性能数据与测量方法见 [性能](Documentation/PERFORMANCE.md)。
+- 默认按绝对媒体时间解析 `begin` / `end`；通用 W3C 父子相对时间文档可使用 `TTMLDecoder(profile: .w3cRelative)`。
+- 支持逐字 `span`、行级计时、对唱、伴唱、Ruby 注音、翻译、罗马音、间奏标记与常见 iTunes / AMLL 元数据。
+- LRC、YRC、ASS 等格式可先转换为 TTML，或直接构造 `LyricsDocument` 传入 `install(document:)`。
 
-## TTML 支持范围
+## 生命周期与性能建议
 
-内置解码器面向 AMLL 歌词 TTML：
+- 每个可见歌词区域持有一个 `LyricsView`；视图被遮挡或切出屏幕时将 `automaticDisplayUpdates` 设为 `false`，重新可见时恢复为 `true`。
+- 销毁视图前调用 `releaseRenderingResources()`；进入后台时可调用 `pruneTransientCaches()` 释放视口外字形缓存。
+- 浮层覆盖歌词区域时，通过 `setPointerInteractionSuppressed(_:)` 暂停悬停响应。
+- iPhone ProMotion 机型需在宿主 `Info.plist` 中开启 `CADisableMinimumFrameDurationOnPhone` 以启用 120 Hz。
 
-- 默认按媒体绝对时间解释 `begin` / `end`；需要通用 W3C 父子相对时间时，显式使用 `TTMLDecoder(profile: .w3cRelative)`。
-- 支持逐字 `span`、行级计时、对唱、伴唱、Ruby、翻译、罗马音、间奏标记与 `amll:meta` 元数据。
-- 支持 iTunes / AMLL 扩展命名空间中的常用元数据字段。
-- LRC、YRC、ASS 等格式可以先转换为 TTML，或自行构造 `LyricsDocument` 后调用 `install(document:)`。
+更多细节见 [接入指南](Documentation/INTEGRATION.md) 与 [性能](Documentation/PERFORMANCE.md)。
 
-## Demo、探针与基准
+## Demo 与基准工具（macOS）
 
 ```sh
-# AppKit Demo（内置逐字、逐行、辉光、对唱/Ruby、伴唱样本）
+# 运行 AppKit Demo（内置逐字、逐行、辉光、对唱/Ruby、伴唱样本）
 swift run MelismaKitDemo
 
-# 打开外部 TTML
+# 打开自定义 TTML
 swift run MelismaKitDemo --ttml /path/to/lyrics.ttml
 
-# 确定性渲染，输出帧耗时与缓存统计
+# 确定性渲染探针，输出帧耗时与缓存统计
 swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/probe 10 760 720 --paused
 
-# 装载与帧耗时基准
+# 120 行歌词 120fps 性能基准
 swift run -c release MelismaKitBench --scale 120
 ```
-
-Demo 支持用 `--library-root` 扫描包含 `Tracks/<track>/lyrics.ttml` 的目录。
-
-## 更新
-
-Swift Package Manager：
-
-```sh
-swift package update MelismaKit
-```
-
-Xcode：**File → Packages → Update to Latest Package Versions**。
-
-版本规则：
-
-- 标签使用 `vX.Y.Z`，从 `v0.2.0` 起为 annotated tag。
-- `0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。
-- 需要完全可复现的构建时，用 `.exact("0.5.0")` 或在 `Package.resolved` 中固定 revision。
-- 每个版本的变更记录见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/kmgcc/melismakit/releases)。
-
-## 架构与贡献
-
-MelismaKit 的职责是歌词渲染。曲库、音频播放、歌词抓取、封面提取、主题持久化与应用设置由接入方负责。组件通过值类型、配置与媒体时间同宿主协作。
-
-- 渲染管线与模块划分：[架构](Documentation/ARCHITECTURE.md)
-- 构建、测试与基准：[测试指南](Documentation/TESTING.md)
-- 参与开发：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 文档索引
 
@@ -264,12 +222,12 @@ MelismaKit 的职责是歌词渲染。曲库、音频播放、歌词抓取、封
 | [许可证](Documentation/LICENSING.md) | AGPL 3.0 与第三方归属 |
 | [源码溯源](Documentation/PROVENANCE.md) | 派生、原创与待考条目 |
 
-## 实现来源
+## 致谢与实现来源
 
-MelismaKit 解析 AMLL 兼容的 TTML 子集；计时、布局、动效与交互的部分函数从 [AMLL (Apple Music-like Lyrics)](https://github.com/steve-xmh/applemusic-like-lyrics) 源码转写为 Swift，属于派生作品。派生涉及 AMLL 的 `packages/core` 与 `packages/ttml`，范围见 [NOTICE](NOTICE)，逐符号记录见 [源码溯源](Documentation/PROVENANCE.md)。
+MelismaKit 的计时、布局、动效与交互模型转写自 [AMLL](https://github.com/steve-xmh/applemusic-like-lyrics)（Apple Music-like Lyrics）的 `packages/core` 与 `packages/ttml`，属于原生 Swift 派生作品。完整范围见 [NOTICE](NOTICE)，逐符号记录见 [源码溯源](Documentation/PROVENANCE.md)。
 
-MelismaKit 是独立项目，AMLL 由其作者维护。
+感谢 [AMLL](https://github.com/steve-xmh/applemusic-like-lyrics) 作者 [@Steve-xmh](https://github.com/Steve-xmh) 与所有贡献者在 TTML 歌词规范、逐字高亮曲线和动效细节上的开源积累。本项目最初源于我们的本地 macOS 播放器，随后独立为面向 Apple 平台的开源歌词组件，与 AMLL 各自维护。
 
 ## 许可证
 
-本项目以 GNU Affero 通用公共许可证第 3 版（AGPL 3.0）分发。完整条款见 [LICENSE](LICENSE)，第三方归属见 [NOTICE](NOTICE)。
+本项目采用 GNU Affero 通用公共许可证第 3 版（AGPL 3.0）分发。完整条款见 [LICENSE](LICENSE)，第三方归属见 [NOTICE](NOTICE)。
