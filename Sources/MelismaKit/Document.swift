@@ -198,6 +198,44 @@ public enum HighlightMode: String, CaseIterable, Codable, Sendable { case smooth
 public enum LyricAlignment: String, CaseIterable, Codable, Sendable { case top, center, bottom }
 public enum ObscenityMode: String, CaseIterable, Sendable { case disabled, full, partial }
 
+/// Line-wrapping strategy for lyric rows.
+/// `.automatic` packs lines naturally on compact mobile widths (`<= 500pt`) and
+/// uses balanced paragraph wrapping on wider tablet/desktop layouts.
+public enum LyricsLineWrapping: String, CaseIterable, Codable, Sendable {
+    case automatic, natural, balanced
+}
+
+/// Phase of a user-initiated manual scroll gesture on `LyricsView`.
+public enum LyricsScrollPhase: String, Equatable, Sendable {
+    case began, changed, ended
+}
+
+/// User scroll gesture update reported to the host via `LyricsView.onUserScroll`.
+/// Positive `delta` scrolls downward through later lyrics (rows move up);
+/// negative `delta` scrolls upward toward earlier lyrics (rows move down).
+public struct LyricsScrollEvent: Equatable, Sendable {
+    public var phase: LyricsScrollPhase
+    public var delta: Double
+    public var offset: Double
+    public init(phase: LyricsScrollPhase, delta: Double, offset: Double) {
+        self.phase = phase
+        self.delta = delta
+        self.offset = offset
+    }
+}
+
+/// Long-press event on a lyric row reported to the host via `LyricsView.onLongPress`.
+public struct LyricsLongPressEvent: Equatable, Sendable {
+    public var groupIndex: Int
+    public var sourceTime: Double
+    public var text: String
+    public init(groupIndex: Int, sourceTime: Double, text: String) {
+        self.groupIndex = groupIndex
+        self.sourceTime = sourceTime
+        self.text = text
+    }
+}
+
 /// The two semantic cover-blur profiles used by host integrations.
 public enum LyricsCoverBlurProfile: String, CaseIterable, Sendable {
     case lighter, darker
@@ -258,15 +296,31 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var motion = LyricsMotionConfiguration()
     public var channelBlend = LyricsChannelBlendConfiguration()
     public var profile: LyricsProfile = .currentPlayer
+    /// Font name that selects the system font (SF Pro) at the requested weight.
+    public static let systemFontName = "system-ui"
     /// Main Latin/English family. CJK glyphs use `fontNameCJK` when supplied;
     /// keeping the two families separate is required for fullscreen typography
     /// settings, whose CSS fallback list cannot express per-script weight.
+    #if os(iOS)
+    public var fontName = LyricsConfiguration.systemFontName
+    public var fontNameCJK: String? = "PingFang SC"
+    public var fontSize: Double = 38
+    /// `-1...1`, mapped to a CSS weight of `fontWeight * 500 + 400`; 0.6 is bold.
+    public var fontWeight: Double = 0.6
+    /// Latin translation family. CJK translations use `fontNameCJK` while this
+    /// is the system font, and this family otherwise.
+    public var translationFontName = LyricsConfiguration.systemFontName
+    /// 0.2 is medium.
+    public var translationFontWeight: Double = 0.2
+    #else
     public var fontName = "Helvetica Neue"
     public var fontNameCJK: String? = nil
     public var fontSize: Double = 38
     public var fontWeight: Double = 0.4
     public var translationFontName = "Helvetica Neue"
     public var translationFontWeight: Double = 0
+    #endif
+    /// `nil` derives the size from `fontSize` (0.55 of the main size).
     public var translationFontSize: Double? = nil
     public var surface: LyricsSurfaceStyle = .window
     public var palette = LyricsPalette()
@@ -275,6 +329,11 @@ public struct LyricsConfiguration: Equatable, Sendable {
     /// Additional host opacity applied after the lyric channels are composed.
     /// This mirrors the adapter's `blendOpacity` without changing mask alpha.
     public var blendOpacity: Double = 1
+    /// Opacity multiplier for inactive (non-focused) rows during playback.
+    /// Defaults to `1`; hosts using additive blending (such as `.plusLighter`)
+    /// can lower this to keep non-focused rows recessed while keeping browsed
+    /// rows readable.
+    public var inactiveRowOpacity: Double = 1
     public var blendMode: LyricsBlendMode = .automatic
     public var coverBlurProfile: LyricsCoverBlurProfile = .lighter
     public var coverBlurRenderLayer: LyricsRenderLayer = .full
@@ -287,6 +346,21 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var preserveCompletedHighlight = true
     public var lineTimingOnly = false
     public var hoverBackground = false
+    /// Translucent rounded-rectangle press/tap feedback on a lyric row.
+    /// Enabled by default on iOS; disabled by default on macOS.
+    #if os(iOS)
+    public var tapHighlight = true
+    #else
+    public var tapHighlight = false
+    #endif
+    /// Optional leading/trailing horizontal inset (in points) for lyric rows.
+    /// `nil` uses the built-in responsive inset (`20pt` for widths `<= 500pt`,
+    /// `fontSize` otherwise). Set to `0` when the host already pads the view, or
+    /// to the host's artwork margin when the view spans full screen width.
+    public var horizontalPadding: Double? = nil
+    /// Line-wrapping strategy for lyric rows. Defaults to `.automatic`
+    /// (natural packing on compact widths, balanced on wider surfaces).
+    public var lineWrapping: LyricsLineWrapping = .automatic
     public var alignPosition: Double = 0.35
     /// A settled host supplied offset for the focus position. It is applied
     /// in points after focus/scroll geometry and never gets a second spring.
@@ -304,11 +378,8 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var glowRadiusScale: Double = 1
     public var blur = true
     /// Bake the blur of a settled, inactive row into that row's bitmap instead
-    /// of leaving a live Core Image filter on its layer. A layer filter is
-    /// re-evaluated by the render server on every composite, so a static
-    /// blurred row keeps costing a Gaussian pass per display refresh even when
-    /// the host is idle; rasterization cannot cache it because filters run
-    /// after the rasterization cache. Disable only for A/B measurement.
+    /// of leaving a live Core Image filter on its layer (macOS). On iOS blur is
+    /// always baked via vImage because UIKit ignores `CALayer.filters`.
     public var bakeSettledBlur = true
     public var scale = true
     public var spring = true
@@ -347,6 +418,16 @@ public struct LyricsConfiguration: Equatable, Sendable {
         positionSpring ?? .position(duration: springDuration, bounce: springBounce)
     }
 
+    func effectivePositionSpring(visualLineWeight: Double) -> SpringParameters {
+        if let positionSpring { return positionSpring }
+        guard motion.dynamicSpringDuration else {
+            return .position(duration: springDuration, bounce: springBounce)
+        }
+        let clampedLines = min(3.2, max(1.0, visualLineWeight.isFinite ? visualLineWeight : 1.0))
+        let factor = 0.86 + (clampedLines - 1.0) * 0.10
+        return .position(duration: springDuration * factor, bounce: springBounce)
+    }
+
     var usesCoverBlurCompositing: Bool {
         surface == .coverBlurLight || surface == .coverBlurDark
             || (coverBlurGenericMode && surface != .window && surface != .coreReference)
@@ -368,6 +449,21 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var effectiveRenderLayer: LyricsRenderLayer {
         usesCoverBlurCompositing ? coverBlurRenderLayer : .full
     }
+
+    func resolvedHorizontalPadding(for width: Double) -> Double {
+        if let horizontalPadding, horizontalPadding.isFinite {
+            return max(0, horizontalPadding)
+        }
+        return width <= 500 ? 20.0 : max(10, fontSize)
+    }
+
+    func usesNaturalWrapping(for width: Double) -> Bool {
+        switch lineWrapping {
+        case .automatic: return width <= 500
+        case .natural: return true
+        case .balanced: return false
+        }
+    }
 }
 
 public struct LyricsMotionConfiguration: Equatable, Sendable {
@@ -380,6 +476,13 @@ public struct LyricsMotionConfiguration: Equatable, Sendable {
     /// Delay before blur returns after pointer exit. The Demo and native
     /// default are zero: blur starts immediately; hosts may opt into a delay.
     public var pointerExitDelay: Double = 0
+    /// Seconds to stay in manual browsing mode after the user stops scrolling
+    /// before returning to the playing line and restoring blur.
+    public var browseResumeDelay: Double = 4.0
+    /// Scales the position spring duration with the active row's rendered line
+    /// count (shorter for single-line lyrics, longer for 2-3+ wrapped lines),
+    /// matching Apple Music's dynamic line-switch rhythm.
+    public var dynamicSpringDuration: Bool = true
     public var clickStagger: Double = 0.055
     public var backgroundTransition: Double = 0.35
     /// Resize/configuration reflow uses a critically damped track by default.

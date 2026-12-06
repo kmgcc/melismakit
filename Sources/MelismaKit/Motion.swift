@@ -287,18 +287,20 @@ struct EmphasisEnvelope {
         guard let lineEnd, lineEnd.isFinite else { return fallback }
         return max(start,lineEnd)
     }
-    private func floatProgress(_ time: Double, character: Int, duration du: Double) -> Double {
+    private func floatValueBeforeLineEnd(_ time: Double, character: Int, duration du: Double) -> Double {
         let delay = start + du/2.5/Double(max(1,anchorCharacters))*Double(character)
-        return (time-delay+0.4)/(du*1.4)
-    }
-    private func heldFloatValue(_ time: Double, character: Int, duration du: Double) -> Double {
-        let progress = Curves.clamp(floatProgress(time,character:character,duration:du))
-        // The normal float animation reaches its apex well before the
-        // word/line ends. Keep that apex stable until the shared line fall
-        // boundary; sampling the full sine after 0.5 would otherwise make it
-        // fall back to zero while the line is still being sung.
-        let rising = min(0.5,progress)
-        return Curves.sampled(rising) { sin($0 * .pi) }
+        let progress = (time-delay+0.4)/(du*1.4)
+        guard progress > 0 else { return 0 }
+        if progress <= 0.5 {
+            return sin(progress * .pi)
+        }
+        // After reaching apex, gently float back down toward the shared
+        // singing baseline so mid-line emphasized words do not stay stranded
+        // above regular words for the rest of the line.
+        let apexTime = delay - 0.4 + du * 0.7
+        let descentDuration = max(1.6, du * 1.1)
+        let u = Curves.clamp((time - apexTime) / descentDuration)
+        return 1 - Curves.ease.value(at: u)
     }
     private func floatValue(
         at time: Double,
@@ -309,12 +311,10 @@ struct EmphasisEnvelope {
     ) -> Double {
         let lineEnd = effectiveLineEnd()
         let fallStart = lyricLineFallStartMedia(lineEnd: lineEnd, exitMedia: exitMedia) ?? lineEnd
-        let current = heldFloatValue(time,character:character,duration:du)
-        // Every emphasis level uses the same line-level descent. The amount
-        // captured at the fall boundary remains character-specific, so an
-        // early exit cannot replace a partially-risen word with a full-height
-        // jump before it starts falling.
-        let atFallStart = heldFloatValue(fallStart,character:character,duration:du)
+        let current = floatValueBeforeLineEnd(time,character:character,duration:du)
+        // At line end or early exit, capture whatever emphasis lift remains and
+        // finish settling smoothly with the shared line fall (zero snap).
+        let atFallStart = floatValueBeforeLineEnd(fallStart,character:character,duration:du)
         if let fall = lyricLineFallMultiplier(
             time: time,
             lineEnd: lineEnd,
@@ -326,13 +326,17 @@ struct EmphasisEnvelope {
         return current
     }
 
-    private func heldEmphasisValue(_ time: Double, character: Int, duration du: Double) -> Double {
+    private func emphasisValueBeforeLineEnd(_ time: Double, character: Int, duration du: Double) -> Double {
         let delay = start + du/2.5/Double(max(1,anchorCharacters))*Double(character)
-        let progress = Curves.clamp((time-delay)/du)
-        // Keep the per-character rise, but hold its apex until the shared
-        // line fall starts. The old full emphasis curve returned to zero per
-        // character and was the remaining source of granular vertical motion.
-        return Curves.sampled(min(0.5,progress),value:Curves.emphasis)
+        let progress = (time-delay)/du
+        guard progress > 0 else { return 0 }
+        if progress <= 0.5 {
+            return Curves.emphasis(progress)
+        }
+        let apexTime = delay + du * 0.5
+        let descentDuration = max(1.6, du * 1.1)
+        let u = Curves.clamp((time - apexTime) / descentDuration)
+        return 1 - Curves.ease.value(at: u)
     }
 
     private func emphasisYValue(
@@ -343,9 +347,9 @@ struct EmphasisEnvelope {
         exitElapsed: Double?
     ) -> Double {
         let lineEnd = effectiveLineEnd()
-        let current = heldEmphasisValue(time,character:character,duration:du)
+        let current = emphasisValueBeforeLineEnd(time,character:character,duration:du)
         let fallStart = lyricLineFallStartMedia(lineEnd: lineEnd, exitMedia: exitMedia) ?? lineEnd
-        let atFallStart = heldEmphasisValue(fallStart,character:character,duration:du)
+        let atFallStart = emphasisValueBeforeLineEnd(fallStart,character:character,duration:du)
         if let fall = lyricLineFallMultiplier(
             time: time,
             lineEnd: lineEnd,
@@ -372,7 +376,7 @@ struct EmphasisEnvelope {
         if isLast { amount *= 1.6; blur *= 1.5; animatedDuration *= 1.2 }
         amount = min(1.2,amount); blur = min(0.8,blur)
         let delay = start + animatedDuration/2.5/Double(max(1,anchorCharacters))*Double(character)
-        let e = Curves.sampled((time-delay)/animatedDuration,value:Curves.emphasis)
+        let e = Curves.emphasis((time-delay)/animatedDuration)
         let yEmphasis = emphasisYValue(
             at: time,
             character: character,

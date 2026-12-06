@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import AVFoundation
 import MelismaKit
@@ -428,3 +429,5 @@ MainActor.assumeIsolated {
     application.setActivationPolicy(.regular)
     application.run()
 }
+
+#endif

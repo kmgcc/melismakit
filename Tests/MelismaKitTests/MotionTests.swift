@@ -85,6 +85,25 @@ final class MotionTests: XCTestCase {
         let override = SpringParameters(mass: 2, damping: 30, stiffness: 200)
         configuration.positionSpring = override
         XCTAssertEqual(configuration.effectivePositionSpring, override)
+        XCTAssertEqual(configuration.effectivePositionSpring(visualLineWeight: 3), override)
+    }
+
+    func testDynamicSpringDurationScalesWithVisualLineCount() {
+        var configuration = LyricsConfiguration()
+        configuration.springDuration = 0.50
+        configuration.springBounce = 0.34
+        let oneLine = configuration.effectivePositionSpring(visualLineWeight: 1.0)
+        let twoLines = configuration.effectivePositionSpring(visualLineWeight: 2.0)
+        let threeLines = configuration.effectivePositionSpring(visualLineWeight: 3.0)
+        // Shorter duration yields higher stiffness.
+        XCTAssertGreaterThan(oneLine.stiffness, twoLines.stiffness)
+        XCTAssertGreaterThan(twoLines.stiffness, threeLines.stiffness)
+
+        configuration.motion.dynamicSpringDuration = false
+        XCTAssertEqual(
+            configuration.effectivePositionSpring(visualLineWeight: 1.0),
+            configuration.effectivePositionSpring(visualLineWeight: 3.0)
+        )
     }
     func testPositionConvenienceMatchesPositionOverride() {
         XCTAssertEqual(
@@ -106,7 +125,7 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(e.sample(9,character:4,fontSize:40,radiusScale:1).scale,1)
         XCTAssertEqual(e.sample(4,character:1,fontSize:40,radiusScale:0.6).glowRadius,e.sample(4,character:1,fontSize:40,radiusScale:1).glowRadius*0.6,accuracy:1e-10)
     }
-    func testNormalEmphasisBeginsOneSharedSlowFallAtLineEnd() {
+    func testNormalEmphasisGentlyReturnsTowardBaselineAfterApex() {
         let e = EmphasisEnvelope(
             start: 0,
             duration: 2,
@@ -114,25 +133,19 @@ final class MotionTests: XCTestCase {
             anchorCharacters: 5,
             isLast: false,
             isBackground: false,
-            lineEnd: 4
+            lineEnd: 5
         )
-        let beforeApex = abs(e.sample(-0.4,character:0,fontSize:40,radiusScale:1).floatY)
-        let held = abs(e.sample(3.5,character:0,fontSize:40,radiusScale:1).floatY)
-        let atLineEnd = abs(e.sample(4,character:0,fontSize:40,radiusScale:1).floatY)
-        let firstCharacterFall = abs(e.sample(4.3,character:0,fontSize:40,radiusScale:1).floatY)
-        let lastCharacterFall = abs(e.sample(4.3,character:4,fontSize:40,radiusScale:1).floatY)
-        let afterFall = abs(e.sample(5.5,character:0,fontSize:40,radiusScale:1).floatY)
+        let beforeApex = abs(e.sample(-0.2,character:0,fontSize:40,radiusScale:1).floatY)
+        let atApex = abs(e.sample(1.0,character:0,fontSize:40,radiusScale:1).floatY)
+        let midDescent = abs(e.sample(2.0,character:0,fontSize:40,radiusScale:1).floatY)
+        let rejoinedBaseline = abs(e.sample(3.5,character:0,fontSize:40,radiusScale:1).floatY)
         let settled = abs(e.sample(7,character:0,fontSize:40,radiusScale:1).floatY)
-        let continuedAfterExit = abs(e.sample(4.3,character:0,fontSize:40,radiusScale:1,exitMedia:4,exitElapsed:0.3).floatY)
 
-        XCTAssertLessThan(beforeApex,held)
-        XCTAssertEqual(held,atLineEnd,accuracy:0.0001)
-        XCTAssertLessThan(firstCharacterFall,atLineEnd)
-        XCTAssertEqual(firstCharacterFall,lastCharacterFall,accuracy:0.0001)
-        XCTAssertEqual(firstCharacterFall,continuedAfterExit,accuracy:0.0001)
-        XCTAssertGreaterThan(firstCharacterFall,afterFall)
-        XCTAssertGreaterThan(afterFall,settled)
-        XCTAssertEqual(settled,0,accuracy:0.0001)
+        XCTAssertLessThan(beforeApex, atApex)
+        XCTAssertLessThan(midDescent, atApex, "Emphasized word should begin gently descending after its apex")
+        XCTAssertGreaterThan(midDescent, 0, "Descent should be slow and gradual rather than snapping")
+        XCTAssertEqual(rejoinedBaseline, 0, accuracy: 0.0001, "Mid-line emphasized word should rejoin regular baseline while line plays")
+        XCTAssertEqual(settled, 0, accuracy: 0.0001)
     }
 
     func testEveryEmphasisLevelFallsToItsOriginalBaseline() {
@@ -144,16 +157,16 @@ final class MotionTests: XCTestCase {
                 anchorCharacters: 5,
                 isLast: isLast,
                 isBackground: false,
-                lineEnd: 4
+                lineEnd: 2.5
             )
 
-            let apex = e.sample(3.5, character: 2, fontSize: 40, radiusScale: 1)
-            let atLineEnd = e.sample(4, character: 2, fontSize: 40, radiusScale: 1)
-            let falling = e.sample(5, character: 2, fontSize: 40, radiusScale: 1)
-            let settled = e.sample(8, character: 2, fontSize: 40, radiusScale: 1)
+            let apex = e.sample(1.2, character: 2, fontSize: 40, radiusScale: 1)
+            let atLineEnd = e.sample(2.5, character: 2, fontSize: 40, radiusScale: 1)
+            let falling = e.sample(3.5, character: 2, fontSize: 40, radiusScale: 1)
+            let settled = e.sample(6, character: 2, fontSize: 40, radiusScale: 1)
 
             XCTAssertLessThan(apex.floatY, 0)
-            XCTAssertEqual(apex.floatY, atLineEnd.floatY, accuracy: 0.0001)
+            XCTAssertGreaterThan(atLineEnd.floatY, apex.floatY, "Emphasis should already be gently descending by line end")
             XCTAssertGreaterThan(falling.floatY, atLineEnd.floatY)
             XCTAssertEqual(settled.floatY, 0, accuracy: 0.0001)
             XCTAssertEqual(settled.y, 0, accuracy: 0.0001)

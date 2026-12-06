@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import ImageIO
@@ -178,3 +179,5 @@ MainActor.assumeIsolated {
         exit(1)
     }
 }
+
+#endif

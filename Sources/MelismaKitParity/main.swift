@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import MelismaKit
 import MelismaKitBenchCore
@@ -238,3 +239,5 @@ struct MelismaKitParity {
         }
     }
 }
+
+#endif

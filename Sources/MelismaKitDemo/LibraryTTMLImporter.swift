@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import MelismaKit
 
@@ -147,3 +148,5 @@ enum DemoLibraryCatalog {
             : url.deletingLastPathComponent().lastPathComponent
     }
 }
+
+#endif

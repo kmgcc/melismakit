@@ -1,0 +1,24 @@
+name: iOS Swift Package
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Validate package manifest
+        run: swift package dump-package >/dev/null
+      - name: Build libraries for iOS (warnings as errors)
+        run: |
+          xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+          xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+      - name: Run tests on the iOS simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
+          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,name=$DEVICE" 2>&1 \
+            | grep -E "error:|warning: .*\.swift|Test Case .* failed|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|BUILD (SUCCEEDED|FAILED)"
+          exit ${PIPESTATUS[0]}

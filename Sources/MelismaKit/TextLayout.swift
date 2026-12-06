@@ -1,7 +1,11 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and modified for native AppKit. See Documentation/PROVENANCE.md.
+// licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import CoreText
 import NaturalLanguage
 
@@ -41,6 +45,8 @@ struct LineTextLayout {
     var width: Double
     var fontSize: Double
     var isDynamic: Bool
+    var mainLineCount: Int = 1
+    var sublineCount: Int = 0
 }
 
 struct GroupTextLayout {
@@ -51,6 +57,9 @@ struct GroupTextLayout {
     var width: Double
     var collapsedHeight: Double { main.height + padding*2 }
     var expandedHeight: Double { collapsedHeight + (background.map { $0.height+gap } ?? 0) }
+    var visualLineWeight: Double {
+        Double(max(1, main.mainLineCount)) + Double(max(0, main.sublineCount)) * 0.45
+    }
 }
 
 final class TextLayoutEngine {
@@ -115,11 +124,17 @@ final class TextLayoutEngine {
     func group(_ group: PreparedGroup, width: Double, config: LyricsConfiguration, dynamic: Bool, hasDuet: Bool) -> GroupTextLayout {
         layoutCount += 1
         let size = max(10,config.fontSize)
-        let pad = width <= 500 ? 20.0 : size
+        let pad = config.resolvedHorizontalPadding(for: width)
         let inner = max(20,width-pad*2)
-        let content = max(10,hasDuet ? inner*0.85-size*0.2 : inner-size*0.4)
-        return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size),
-                               background:group.background.map { line($0,width:content,config:config,dynamic:dynamic,fontSize:max(10,size*0.7)) },
+        let content: Double
+        if width <= 500 {
+            content = max(10, hasDuet ? inner * 0.88 : inner)
+        } else {
+            content = max(10, hasDuet ? inner * 0.85 - size * 0.2 : inner - size * 0.4)
+        }
+        let naturalWrap = config.usesNaturalWrapping(for: width)
+        return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size,naturalWrap:naturalWrap),
+                               background:group.background.map { line($0,width:content,config:config,dynamic:dynamic,fontSize:max(10,size*0.7),naturalWrap:naturalWrap) },
                                padding:size*0.4,gap:size*0.3,width:width)
     }
 
@@ -135,10 +150,19 @@ final class TextLayoutEngine {
                   !cjk.isEmpty else { return config.fontName }
             return cjk
         }()
-        let base = NSFont(name: familyName, size: size)
-            ?? NSFont.systemFont(ofSize: size, weight: .semibold)
         let cssWeight = max(100, min(900, config.fontWeight * 500 + 400))
-        let italic = base.fontDescriptor.symbolicTraits.contains(.italic)
+        if familyName == LyricsConfiguration.systemFontName {
+            // The system font is not reachable by family name, but it has a
+            // face for every weight.
+            let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: false, fontWeight: config.fontWeight)
+            if let cached = fontCache[key] { return cached }
+            let resolved = PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight)) as CTFont
+            fontCache[key] = resolved
+            return resolved
+        }
+        let base = PlatformFont(name: familyName, size: size)
+            ?? PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight))
+        let italic = CTFontGetSymbolicTraits(base as CTFont).contains(.traitItalic)
         let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic, fontWeight: config.fontWeight)
         if let cached = fontCache[key] { return cached }
         let resolved = resolveFont(base: base, config: config, size: size, cssWeight: cssWeight, italic: italic)
@@ -146,32 +170,83 @@ final class TextLayoutEngine {
         return resolved
     }
 
-    private func resolveFont(base: NSFont, config: LyricsConfiguration, size: Double, cssWeight: Double, italic: Bool) -> CTFont {
+    #if os(macOS)
+    /// The nearest `NSFont.Weight` to a CSS weight (100...900).
+    static func systemWeight(forCSSWeight cssWeight: Double) -> NSFont.Weight {
+        let weights: [NSFont.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let index = Int(((cssWeight - 100) / 100).rounded())
+        return weights[max(0, min(weights.count - 1, index))]
+    }
+    #elseif os(iOS)
+    /// The nearest `UIFont.Weight` to a CSS weight (100...900).
+    static func systemWeight(forCSSWeight cssWeight: Double) -> UIFont.Weight {
+        let weights: [UIFont.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let index = Int(((cssWeight - 100) / 100).rounded())
+        return weights[max(0, min(weights.count - 1, index))]
+    }
+    #endif
+
+    private struct FontMember {
+        let name: String
+        let label: String
+        /// AppKit's 1...11 weight scale.
+        let weight: Double
+        /// Core Text width trait: 0 is a normal width, negative is condensed.
+        let width: Double
+
+        /// Condensed, compressed and extended faces share a family with the
+        /// normal width (Helvetica Neue lists Condensed Bold and Condensed
+        /// Black), but a lyric weight setting must never switch the width.
+        var isNormalWidth: Bool {
+            guard abs(width) < 0.05 else { return false }
+            let lower = label.lowercased()
+            return !["condensed", "compressed", "narrow", "expanded", "extended", "wide"].contains { lower.contains($0) }
+        }
+    }
+
+    /// The faces of `base`'s family, with their style labels and weights.
+    private func familyMembers(of base: PlatformFont) -> [FontMember]? {
+        #if os(macOS)
+        guard let family = base.familyName,
+              let members = NSFontManager.shared.availableMembers(ofFontFamily: family) else { return nil }
+        return members.compactMap { row in
+            guard let name = row.first as? String, !name.isEmpty else { return nil }
+            let label = row.count > 1 ? String(describing: row[1]) : name
+            let weight = row.count > 2 ? ((row[2] as? NSNumber)?.doubleValue ?? 5) : 5
+            let face = CTFontCreateWithName(name as CFString, CTFontGetSize(base as CTFont), nil)
+            let traits = CTFontCopyTraits(face) as NSDictionary
+            let width = (traits[kCTFontWidthTrait as String] as? NSNumber)?.doubleValue ?? 0
+            return FontMember(name: name, label: label, weight: weight, width: width)
+        }
+        #elseif os(iOS)
+        // UIKit lists PostScript names only; read each face's style name and
+        // Core Text weight, then express the weight on AppKit's scale so the
+        // selection below is identical on both platforms.
+        return UIFont.fontNames(forFamilyName: base.familyName).map { name in
+            let face = CTFontCreateWithName(name as CFString, CTFontGetSize(base as CTFont), nil)
+            let label = (CTFontCopyName(face, kCTFontStyleNameKey) as String?) ?? name
+            let traits = CTFontCopyTraits(face) as NSDictionary
+            let weight = (traits[kCTFontWeightTrait as String] as? NSNumber)?.doubleValue ?? 0
+            let width = (traits[kCTFontWidthTrait as String] as? NSNumber)?.doubleValue ?? 0
+            return FontMember(name: name, label: label, weight: appKitWeight(forCoreTextWeight: weight), width: width)
+        }
+        #endif
+    }
+
+    private func resolveFont(base: PlatformFont, config: LyricsConfiguration, size: Double, cssWeight: Double, italic: Bool) -> CTFont {
         // NSFontDescriptor's numeric weight trait is only a hint for many
         // families (Helvetica Neue and PingFang silently resolve every value
         // to the regular face).  Resolve a concrete family member instead so
         // the light/dark independent lyric weight settings actually reach the
         // glyph bitmap cache.
-        if let family = base.familyName,
-           let members = NSFontManager.shared.availableMembers(ofFontFamily: family) {
-            struct Member {
-                let name: String
-                let label: String
-                let weight: Double
-            }
-            let parsed: [Member] = members.compactMap { row in
-                guard let name = row.first as? String, !name.isEmpty else { return nil }
-                let label = row.count > 1 ? String(describing: row[1]) : name
-                // availableMembers uses AppKit's 1...11 weight scale in the
-                // third column.  Keep a finite fallback for unusual fonts.
-                let weight = row.count > 2 ? ((row[2] as? NSNumber)?.doubleValue ?? 5) : 5
-                return Member(name: name, label: label, weight: weight)
-            }
-            let candidates = parsed.filter { member in
+        if let parsed = familyMembers(of: base) {
+            let normalWidth = parsed.filter(\.isNormalWidth)
+            let members = normalWidth.isEmpty ? parsed : normalWidth
+            let candidates = members.filter { member in
                 let lower = member.label.lowercased()
                 return lower.contains("italic") == italic
             }
-            let pool = candidates.isEmpty ? parsed : candidates
+            let pool = candidates.isEmpty ? members : candidates
             let tokens: [String]
             switch cssWeight {
             case ...150: tokens = ["ultralight", "ultra light", "extralight"]
@@ -190,7 +265,7 @@ final class TextLayoutEngine {
             // made the 900 setting resolve to an arbitrary middle face. The
             // extrema are intentional: choose the lightest/thickest available
             // member, then use semantic labels for the middle CSS weights.
-            let selected: Member?
+            let selected: FontMember?
             if cssWeight <= 150 {
                 selected = pool.min { $0.weight < $1.weight }
             } else if cssWeight >= 850 {
@@ -204,15 +279,22 @@ final class TextLayoutEngine {
                 }
             }
             if let selected,
-               let resolved = NSFont(name: selected.name, size: size) {
+               let resolved = PlatformFont(name: selected.name, size: size) {
                 return resolved as CTFont
             }
         }
 
+        #if os(macOS)
         let descriptor = base.fontDescriptor.addingAttributes([
             .traits: [NSFontDescriptor.TraitKey.weight: config.fontWeight]
         ])
         return (NSFont(descriptor: descriptor, size: size) ?? base) as CTFont
+        #elseif os(iOS)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .traits: [UIFontDescriptor.TraitKey.weight: config.fontWeight]
+        ])
+        return UIFont(descriptor: descriptor, size: size) as CTFont
+        #endif
     }
     static func shape(_ text: String, font: CTFont) -> CTLine {
         CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[NSAttributedString.Key(kCTFontAttributeName as String):font,NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true]))
@@ -260,14 +342,16 @@ final class TextLayoutEngine {
         layers.first { $0.language == language } ?? layers.first { !language.isEmpty && $0.language.hasPrefix(language.split(separator:"-").first.map(String.init) ?? language) } ?? layers.first
     }
 
-    private func line(_ original: LyricLine, width: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double) -> LineTextLayout {
+    private func line(_ original: LyricLine, width: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
         var line = original
         let product = config.profile == .currentPlayer && config.surface != .coreReference
         var subConfig = config
         subConfig.fontName = config.translationFontName
-        subConfig.fontNameCJK = config.translationFontName
+        subConfig.fontNameCJK = config.translationFontName == LyricsConfiguration.systemFontName
+            ? config.fontNameCJK
+            : config.translationFontName
         subConfig.fontWeight = config.translationFontWeight
-        let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.75 : fontSize*0.5))
+        let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.55 : fontSize*0.5))
         let roman = config.showRomanization ? select(line.romanizations,language:config.romanizationLanguage) : nil
         let sungWordIndices = line.words.indices.filter {
             !line.words[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -364,7 +448,9 @@ final class TextLayoutEngine {
         }
         let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
         func makeRows(_ widths: [Double]) -> [[Int]] {
-            let breaks = balancedBreaks(widths:widths,texts:texts,width:width)
+            let breaks = naturalWrap
+                ? naturalBreaks(widths:widths,texts:texts,width:width)
+                : balancedBreaks(widths:widths,texts:texts,width:width)
             var rows: [[Int]] = [[]]
             for i in chunks.indices {
                 if breaks.contains(i) && !rows[rows.count-1].isEmpty { rows.append([]) }
@@ -495,6 +581,7 @@ final class TextLayoutEngine {
         // The core's -1em margin cancels most of the product's 1.05em bottom padding.
         y += original.isBackground ? fontSize*0.4 : (product ? fontSize*0.05 : 0)
         var sublines: [GlyphPlacement] = []
+        var sublineRowCount = 0
         func append(_ text: String) {
             guard !text.isEmpty else { return }
             let string = NSMutableAttributedString()
@@ -524,14 +611,33 @@ final class TextLayoutEngine {
                     sublines.append(.init(text:run.text,origin:CGPoint(x:x,y:y),width:runWidth,font:run.font))
                     x += runWidth
                 }
-                offset += count; y += subSize*(product ? 1.42 : 1.5)
+                offset += count; y += subSize*(product ? 1.42 : 1.5); sublineRowCount += 1
             }
         }
         // Pronunciation reads directly under the lyric, ahead of the translation.
         if let roman, !romanUnderWords { append(roman.text) }
         if config.showTranslation { append(select(line.translations,language:config.translationLanguage)?.text ?? "") }
-        return LineTextLayout(words:words,sublines:sublines,height:max(fontSize*1.2,y),width:width,fontSize:fontSize,isDynamic:dynamic)
+        return LineTextLayout(
+            words: words, sublines: sublines, height: max(fontSize*1.2, y),
+            width: width, fontSize: fontSize, isDynamic: dynamic,
+            mainLineCount: max(1, rows.count), sublineCount: sublineRowCount
+        )
     }
+}
+
+/// Map a Core Text weight trait (-1...1) onto AppKit's 1...11 member scale,
+/// using the system font's named weights as anchors.
+private func appKitWeight(forCoreTextWeight weight: Double) -> Double {
+    let anchors: [(ct: Double, appKit: Double)] = [
+        (-1, 1), (-0.8, 2), (-0.6, 3), (-0.4, 4), (0, 5), (0.23, 6),
+        (0.3, 8), (0.4, 9), (0.56, 10), (0.62, 11), (1, 12)
+    ]
+    let w = min(1, max(-1, weight.isFinite ? weight : 0))
+    for (lower, upper) in zip(anchors, anchors.dropFirst()) where w <= upper.ct {
+        let t = (w - lower.ct) / max(0.0001, upper.ct - lower.ct)
+        return lower.appKit + (upper.appKit - lower.appKit) * t
+    }
+    return 11
 }
 
 private func appKitWeight(for cssWeight: Double) -> Double {
@@ -680,6 +786,41 @@ func balancedBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int
         }
         if cursor < n {
             result.insert(cursor)
+        }
+    }
+    return result
+}
+
+/// Natural left-to-right greedy wrapping for compact mobile widths, packing each
+/// line full before wrapping at chunk/word boundaries without leaving large
+/// empty gaps on the trailing edge.
+func naturalBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int> {
+    let n = widths.count
+    guard n > 0, widths.reduce(0, +) > width else { return [] }
+    var result: Set<Int> = []
+    var lineWidth = 0.0
+    var hasContent = false
+    for i in 0..<n {
+        let text = texts[i]
+        if text == "\n" {
+            lineWidth = 0
+            hasContent = false
+            continue
+        }
+        let isSpace = text.allSatisfy(\.isWhitespace)
+        if isSpace {
+            if hasContent {
+                lineWidth += widths[i]
+            }
+            continue
+        }
+        if hasContent && lineWidth + widths[i] > width + 0.5 {
+            result.insert(i)
+            lineWidth = widths[i]
+            hasContent = true
+        } else {
+            lineWidth += widths[i]
+            hasContent = true
         }
     }
     return result

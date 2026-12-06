@@ -1,3 +1,4 @@
+#if os(macOS)
 import CryptoKit
 import Foundation
 import MelismaKit
@@ -216,3 +217,5 @@ private func verifyFixtures(_ dir: String) -> Bool {
 MainActor.assumeIsolated {
     exit(main())
 }
+
+#endif

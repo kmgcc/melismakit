@@ -1,4 +1,3 @@
-import AppKit
 import XCTest
 @testable import MelismaKit
 
@@ -18,7 +17,7 @@ final class IncrementalInstallationTests: XCTestCase {
 
     @MainActor
     private func view(width: Double = 760) -> LyricsView {
-        let view = LyricsView(frame: NSRect(x: 0, y: 0, width: width, height: 720))
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: width, height: 720))
         view.automaticDisplayUpdates = false
         view.configuration.timing.enabled = false
         view.configuration.spring = false
@@ -76,7 +75,7 @@ final class IncrementalInstallationTests: XCTestCase {
         let view = view()
         let document = document()
         view.install(document: document, hostTime: 0)
-        view.setFrameSize(NSSize(width: 360, height: 720))
+        view.frame.size = CGSize(width: 360, height: 720)
         for frame in 1...100 { view.render(at: Double(frame) / 60) }
         let resized = view.render(at: 2)
 

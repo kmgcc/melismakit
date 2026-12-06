@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original lyrics written for MelismaKit. The word timings are adapted from
+     a duet passage of a real recording so the motion matches actual playback;
+     no third-party lyric text is included. -->
+<tt xmlns="http://www.w3.org/ns/ttml"
+    xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+    xmlns:tts="http://www.w3.org/ns/ttml#styling"
+    xml:lang="en">
+  <head>
+    <metadata>
+      <ttm:title>Sunrise</ttm:title>
+      <ttm:agent xml:id="a" type="person"/>
+      <ttm:agent xml:id="b" type="person"/>
+    </metadata>
+  </head>
+  <body dur="40.196s">
+    <div begin="0s" end="38.196s">
+      <p begin="3.274s" end="4.890s" ttm:agent="a">
+        <span begin="3.274s" end="4.010s">Feel </span><span begin="4.010s" end="4.208s">it </span><span begin="4.208s" end="4.890s">rising</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">感受它升起</span>
+      </p>
+      <p begin="4.890s" end="7.072s" ttm:agent="a">
+        <span begin="4.890s" end="5.504s">Over </span><span begin="5.504s" end="5.818s">the </span><span begin="5.818s" end="6.346s">quiet </span><span begin="6.346s" end="7.072s">hills</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">越过安静的山丘</span>
+      </p>
+      <p begin="7.072s" end="11.936s" ttm:agent="a">
+        <span begin="7.072s" end="7.717s">Like </span><span begin="7.717s" end="8.106s">a </span><span begin="8.106s" end="8.453s">promise </span><span begin="8.453s" end="8.640s">that </span><span begin="8.640s" end="9.264s">the </span><span begin="9.264s" end="9.824s">dark </span><span begin="9.824s" end="10.202s">could </span><span begin="10.202s" end="10.592s">never </span><span begin="10.592s" end="10.773s">keep </span><span begin="10.773s" end="11.936s">away</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">像黑夜终究留不住的诺言</span>
+      </p>
+      <p begin="13.936s" end="16.373s" ttm:agent="a">
+        <span begin="13.936s" end="14.240s">Open </span><span begin="14.240s" end="14.581s">up </span><span begin="14.581s" end="14.944s">the </span><span begin="14.944s" end="15.104s">morning </span><span begin="15.104s" end="16.373s">sky</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">打开清晨的天空</span>
+      </p>
+      <p begin="16.338s" end="20.632s" ttm:agent="b">
+        <span begin="16.338s" end="16.738s">Let </span><span begin="16.738s" end="17.170s">it </span><span begin="17.170s" end="17.336s">pour </span><span begin="17.336s" end="20.632s">down</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">任它倾泻而下</span>
+      </p>
+      <p begin="16.628s" end="21.153s" ttm:agent="a">
+        <span begin="18.845s" end="19.254s">Every </span><span begin="19.254s" end="19.502s">window </span><span begin="19.502s" end="19.725s">turns </span><span begin="19.725s" end="19.953s">to </span><span begin="19.953s" end="21.153s">gold</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">每扇窗都染成金色</span>
+      </p>
+      <p begin="20.806s" end="25.078s" ttm:agent="b">
+        <span begin="20.806s" end="21.179s">Let </span><span begin="21.179s" end="21.547s">it </span><span begin="21.547s" end="21.697s">shine </span><span begin="21.697s" end="25.078s">through</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">任它穿透而来</span>
+      </p>
+      <p begin="20.867s" end="25.459s" ttm:agent="a">
+        <span begin="23.031s" end="23.397s">Never </span><span begin="23.397s" end="23.749s">meant </span><span begin="23.749s" end="24.041s">to </span><span begin="24.041s" end="24.259s">hide </span><span begin="24.259s" end="25.459s">away</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">从不必躲藏</span>
+      </p>
+      <p begin="25.276s" end="28.743s" ttm:agent="b">
+        <span begin="25.276s" end="25.575s">Let </span><span begin="25.575s" end="25.826s">it </span><span begin="25.826s" end="26.055s">carry </span><span begin="26.055s" end="28.743s">us</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">任它载着我们</span>
+      </p>
+      <p begin="29.055s" end="31.269s" ttm:agent="a">
+        <span begin="29.055s" end="29.167s">So </span><span begin="29.167s" end="29.519s">we </span><span begin="29.519s" end="29.941s">run </span><span begin="29.941s" end="30.202s">into </span><span begin="30.202s" end="30.389s">the </span><span begin="30.389s" end="31.269s">day</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">于是我们奔向白昼</span>
+      </p>
+      <p begin="31.269s" end="33.539s" ttm:agent="a">
+        <span begin="31.269s" end="31.395s">Chasing </span><span begin="31.395s" end="31.739s">every </span><span begin="31.739s" end="32.008s">golden </span><span begin="32.008s" end="32.398s">ray </span><span begin="32.398s" end="32.574s">we </span><span begin="32.574s" end="33.539s">find</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">追逐每一道金色光芒</span>
+      </p>
+      <p begin="33.539s" end="38.196s" ttm:agent="a">
+        <span begin="33.539s" end="33.870s">And </span><span begin="33.870s" end="34.152s">the </span><span begin="34.152s" end="34.392s">warmth </span><span begin="34.392s" end="34.718s">stays </span><span begin="34.718s" end="35.438s">with </span><span begin="35.438s" end="36.051s">us </span><span begin="36.051s" end="36.442s">long </span><span begin="36.442s" end="36.804s">after </span><span begin="36.804s" end="36.954s">it </span><span begin="36.954s" end="37.727s">is </span><span begin="37.727s" end="38.196s">gone</span>
+        <span ttm:role="x-translation" xml:lang="zh-Hans">温暖会在光散去后长久留存</span>
+      </p>
+    </div>
+  </body>
+</tt>

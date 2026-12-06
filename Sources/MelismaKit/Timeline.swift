@@ -98,8 +98,8 @@ struct LyricsInteraction {
         // lyric surface, not while the user is still moving over it.
         resumeArmedAt = now
     }
-    mutating func update(now: Double, profile: LyricsProfile, allowAutoResume: Bool = true) -> Bool {
-        let delay = profile == .upstream ? 5.15 : 5.0
+    mutating func update(now: Double, profile: LyricsProfile, allowAutoResume: Bool = true, resumeDelay: Double? = nil) -> Bool {
+        let delay = resumeDelay ?? (profile == .upstream ? 5.15 : 5.0)
         if allowAutoResume && suspended && now-resumeArmedAt >= delay { resume(); return true }; return false
     }
     func dotsHidden(_ time: Double) -> Bool { time-lastWheel < 0.22 }

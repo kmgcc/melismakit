@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import MelismaKit
@@ -92,3 +93,5 @@ public enum Measure {
         return (view, frames, stats)
     }
 }
+
+#endif
