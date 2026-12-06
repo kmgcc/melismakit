@@ -8,18 +8,18 @@
 
 ## 实现要点
 
-<!-- 关键取舍、边界与需要 reviewer 特别注意的地方。 -->
+<!-- 关键取舍、平台差异与需要 reviewer 特别注意的地方。 -->
 
 ## 验证
 
 <!-- 实际运行的命令与结果。 -->
 
-- [ ] `swift build --configuration debug -Xswiftc -warnings-as-errors`
-- [ ] `swift test --configuration debug`
-- [ ] 视觉/行为改动附截图或录屏
-- [ ] 性能改动附前后数字
-- [ ] 更新了相关文档与 `CHANGELOG.md`（如适用）
+- [ ] macOS：`swift build --configuration debug -Xswiftc -warnings-as-errors` 与 `swift test --configuration debug`
+- [ ] iOS：`xcodebuild build -scheme MelismaKit / MelismaKitSwiftUI -destination 'generic/platform=iOS'` 与模拟器测试（如涉及共享/iOS 路径）
+- [ ] 视觉/动效改动附截图或录屏
+- [ ] 性能改动附同环境基准前后数字
+- [ ] 已同步更新相关文档与 `CHANGELOG.md`（如适用）
 
 ## 待验证的边界
 
-<!-- 测试覆盖之外的路径、平台或场景。 -->
+<!-- 测试覆盖之外的平台、真机或宿主场景。 -->

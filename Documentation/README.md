@@ -1,28 +1,28 @@
 # 文档
 
-MelismaKit 的文档按读者分成三组。
+MelismaKit 的公开文档按用途分为以下三部分。
 
-## 使用
-
-| 文档 | 内容 |
-|---|---|
-| [README](../README.md) | 组件定位、安装、五分钟接入、更新 |
-| [接入指南](INTEGRATION.md) | 生命周期、时钟、Seek、交互、多 surface 与排障 |
-| [配置参考](CONFIGURATION.md) | 全部配置项、默认值、枚举与常用组合 |
-
-## 开发
+## 接入与使用
 
 | 文档 | 内容 |
 |---|---|
-| [架构](ARCHITECTURE.md) | 解码、计时、排版、图层、动效与渲染契约 |
-| [测试指南](TESTING.md) | XCTest、Demo、Probe、Bench、语料库与 CI |
-| [性能](PERFORMANCE.md) | 参考测量、复现命令与阈值 |
-| [贡献指南](../CONTRIBUTING.md) | 开发环境、约定、提交、PR 与发布 |
+| [README](../README.md) | 项目介绍、效果预览、安装、快速接入与使用案例 |
+| [接入指南](INTEGRATION.md) | macOS / iOS / iPadOS 挂载、生命周期、时钟、Seek、交互回调与多视图管理 |
+| [配置参考](CONFIGURATION.md) | 全部配置项、双端默认值、枚举与常用配置组合 |
 
-## 法律与归属
+## 架构、性能与测试
 
 | 文档 | 内容 |
 |---|---|
-| [许可证](LICENSING.md) | AGPL 3.0 与第三方归属 |
-| [源码溯源](PROVENANCE.md) | 派生、原创与待考条目 |
-| [NOTICE](../NOTICE) | 第三方归属声明 |
+| [架构](ARCHITECTURE.md) | 解码、计时、排版、Core Animation / vImage 渲染管线与状态契约 |
+| [性能](PERFORMANCE.md) | 实测数据、复现命令、iOS 渲染优化与 CI 门禁阈值 |
+| [测试指南](TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与上游对照工具 |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境、代码约定、提交与发布流程 |
+
+## 版本与许可
+
+| 文档 | 内容 |
+|---|---|
+| [变更记录](../CHANGELOG.md) | 版本历史与变更说明 |
+| [LICENSE](../LICENSE) | GNU Affero General Public License v3.0 完整条款 |
+| [NOTICE](../NOTICE) | 版权、上游来源与第三方归属声明 |

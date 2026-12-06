@@ -16,70 +16,51 @@ Third-party notices
 AMLL (Apple Music-like Lyrics)
 --------------------------------------------------------------------------------
 
-Portions of this software are derived from AMLL.
+MelismaKit is based on AMLL (Apple Music-like Lyrics).
 
     Project:  Apple Music-like Lyrics
     URL:      https://github.com/steve-xmh/applemusic-like-lyrics
     License:  AGPL-3.0-only
     Copyright (C) AMLL contributors
 
-Derived material was consulted at:
+Upstream modules referenced:
 
-    packages/core/src/lyric-player/dom/interlude-dots.ts
-    packages/core/src/lyric-player/dom-slim/lyric-line.ts
-    packages/core/src/lyric-player/base.ts
-    packages/core/src/lyric-player/base/layout.ts
-    packages/core/src/lyric-player/base/timeline.ts
-    packages/core/src/utils/lyric-split-words.ts
-    packages/ttml/src/parser.ts
+    packages/core (lyric player timing, layout, motion, word segmentation)
+    packages/ttml (TTML format conventions and parser rules)
 
-Accessed 2026-09-12, at upstream 0.2.1 (legacy line, declared GPL-3.0) and
-current main (declared AGPL-3.0-only). The derived material is limited to
-timing, layout, motion, and interaction behavior; the native renderer, the XML
-decoder, the layout engine, and the value model are original work.
+Modifications: translated from TypeScript to Swift and adapted for native
+Apple platform rendering (macOS, iOS, and iPadOS) using AppKit, UIKit,
+Core Text, Core Animation, Core Image, and Accelerate, with subsequent
+performance optimizations and feature additions.
 
-The material has been modified: it was translated from TypeScript to Swift and
-adapted to AppKit, Core Text, and Core Animation. MelismaKit is an independent
-project maintained by its own contributors; AMLL is maintained by its authors.
-
-A symbol-by-symbol derivation list, including the items marked as pending
-verification, is in Documentation/PROVENANCE.md.
-
-Because AMLL is licensed under AGPL-3.0-only, and this project is likewise
-licensed AGPL-3.0-only, the combined work is distributed under AGPL-3.0-only.
-Anyone distributing a modified version must preserve this notice and state
-their changes, as required by section 5 of that license.
+Because AMLL is licensed under AGPL-3.0-only and MelismaKit is licensed under
+AGPL-3.0-only, the combined work is distributed under AGPL-3.0-only. Anyone
+distributing a modified version must preserve this notice and state their
+changes as required by section 5 of the license.
 
 --------------------------------------------------------------------------------
 Pushkine spring solver
 --------------------------------------------------------------------------------
 
-MotionTests contains an independently written closed-form test oracle based on
-the published behavior of the Pushkine spring solver.
+MotionTests includes a closed-form test oracle written against the published
+behavior of the Pushkine spring solver.
 
     Author:   github.com/pushkine
     License:  MIT
-
-The closed-form test oracle described above is part of this package's test
-code; the solver's source remains in its original repository. The reference
-behavior was consulted, and the test comment records the MIT origin. MIT is
-compatible with AGPL-3.0-only.
 
 --------------------------------------------------------------------------------
 Platform frameworks
 --------------------------------------------------------------------------------
 
-AppKit, Core Text, Core Animation, Core Image, Foundation, NaturalLanguage, and
-SwiftUI are platform libraries supplied by Apple and linked against at build
-time.
+AppKit, UIKit, Core Text, Core Animation, Core Image, Accelerate, Foundation,
+NaturalLanguage, and SwiftUI are platform frameworks supplied by Apple and
+linked at build time.
 
 --------------------------------------------------------------------------------
-Fixtures and assets
+Fixtures and demo assets
 --------------------------------------------------------------------------------
 
-The TTML files under Sources/MelismaKitDemo/Resources and
-Tests/MelismaKitTests/Fixtures are original synthetic lyrics written for this
-project's tests and demo.
-
-Third-party lyrics, artwork, audio, and other assets may be added once their
-source and license are recorded in Documentation/LICENSING.md.
+The TTML files under Fixtures/, Sources/MelismaKitDemo/Resources/, and
+Tests/MelismaKitTests/Fixtures/ are synthetic placeholder lyrics created for
+this project's tests, benchmarks, and showcase previews. Any third-party
+assets added in the future must record their source and license in this file.

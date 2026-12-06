@@ -1,92 +1,77 @@
 # 架构
 
-MelismaKit 是一个 AppKit 组件。它把一份 TTML 歌词变成一组随时间变化的 Core Animation 图层，并把播放时钟的所有权留给宿主。本文说明数据如何流动、状态归谁所有，以及哪些设计是刻意保留的。
+MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件，将 TTML 歌词转化为一组随媒体时间驱动的 Core Animation 图层，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、跨平台渲染管线及关键状态契约。
 
-## 1. 模块
+## 1. 模块与产物
 
 | Target / Product | 职责 |
 |---|---|
-| `MelismaKit` | 解码、值模型、计时、排版、图层、动效、交互、API |
-| `MelismaKitSwiftUI` | `MelismaKitViewRepresentable`，负责挂载 |
-| `MelismaKitDemo` | AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱 |
-| `MelismaKitProbe` | 确定性渲染探针，输出帧耗时与缓存统计 |
-| `MelismaKitBench` | 装载与稳态帧耗时基准，支持 JSON 与语料库校验 |
-| `MelismaKitBenchCore` | Bench/Probe 共用的测量与合成 TTML 生成 |
-| `MelismaKitParity` | 与上游渲染行为对照的诊断工具 |
-| `MelismaKitTests` | XCTest 单元与回归测试 |
+| `MelismaKit` | TTML 解码、纯值模型、计时预处理、时间线、Core Text 排版、图层与平台抽象、动效、交互与公共 API |
+| `MelismaKitSwiftUI` | 跨平台 `MelismaKitViewRepresentable`（macOS `NSViewRepresentable` / iOS `UIViewRepresentable`） |
+| `MelismaKitDemo` | macOS AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱样本 |
+| `MelismaKitProbe` | 确定性渲染探针，输出帧耗时、缓存统计与离线截图 |
+| `MelismaKitBench` | 装载与稳态帧耗时基准 CLI，支持 JSON 输出与语料库校验 |
+| `MelismaKitBenchCore` | Bench / Probe 共用的基准测量与合成 TTML 生成器 |
+| `MelismaKitParity` | 与上游 AMLL 渲染行为对照的诊断工具 |
+| `MelismaKitTests` | 覆盖 macOS 与 iOS 的 XCTest 单元与回归测试 |
 
-`MelismaKit` 的依赖限于系统框架；`MelismaKitSwiftUI` 依赖 `MelismaKit` 与系统 SwiftUI。
+`MelismaKit` 仅依赖系统框架（Core Text、Core Graphics、QuartzCore、Accelerate，以及各平台的 AppKit / Core Image 或 UIKit）；`MelismaKitSwiftUI` 仅依赖 `MelismaKit` 与 SwiftUI。
 
-## 2. 数据流
+## 2. 源码组织与数据流
+
+`Sources/MelismaKit/` 包含 9 个核心文件：`Platform.swift`、`Document.swift`、`TTMLDecoder.swift`、`TimingPolicy.swift`、`Timeline.swift`、`TextLayout.swift`、`Motion.swift`、`LayerRenderer.swift` 与 `LyricsView.swift`。
 
 ```text
 TTML Data
   │
   ├─ TTMLDecoder
-  │    ├─ XML 树
-  │    ├─ 时间解析（媒体绝对 / W3C 相对）
-  │    ├─ 角色、Ruby、翻译、罗马音、元数据
-  │    └─ LyricsDocument（纯值模型）
+  │    ├─ XML 树与命名空间解析
+  │    ├─ 时间解析（AMLL 绝对时间 / W3C 相对时间）
+  │    ├─ 对唱、伴唱、Ruby、翻译、罗马音与元数据
+  │    └─ LyricsDocument（Equatable, Codable, Sendable 值模型）
   │
   ├─ TimingPolicy
-  │    └─ PreparedGroup / PreparedLine（预处理后的时间边界）
+  │    └─ PreparedGroup / PreparedLine（提前量、重叠修正、短间隙桥接）
   │
   ├─ LyricsTimeline + LyricsClock
-  │    └─ 当前播放集合、高亮集合、焦点、间奏
+  │    └─ 播放集合、高亮集合、滚动焦点、间奏与预测时钟
   │
   ├─ TextLayoutEngine（Core Text）
-  │    └─ 行、词、字形、Ruby、翻译的几何
+  │    └─ 行、词、字形、Ruby、翻译、罗马音的几何与换行
   │
-  └─ LayerRenderer（Core Animation + Core Image）
+  └─ LayerRenderer（Core Animation + macOS Core Image / iOS vImage）
        └─ Group → Line → Word → Glyph 图层树
             └─ CADisplayLink 驱动
 ```
 
-### 解码
+### 解码与值模型
 
-`TTMLDecoder` 是 `Sendable` 值类型。它先把 XML 解析成树，再构建 `LyricsDocument`。默认 profile 是 `.amllAbsolute`，即每个 `begin` / `end` 都按媒体绝对时间解释；`.w3cRelative` 用于显式的父子相对时间。
+`TTMLDecoder` 为 `Sendable` 值类型。默认使用 `.amllAbsolute` 将 `begin` / `end` 按媒体绝对时间解析；`.w3cRelative` 支持父子相对时间。产物 `LyricsDocument` 及其子类型全部为值类型，可安全跨线程传递并在多个 `LyricsView` 间共享。
 
-`LyricsDocument` 由 `LyricGroup`、`LyricLine`、`LyricWord`、`RubySyllable`、`LyricTextLayer` 组成，全部是 `Equatable, Codable, Sendable` 值类型。它可以跨线程传递、缓存和共享。
+### 计时预处理与时间线
 
-### 计时预处理
+`TimingPolicy` 在不改写源文档时间的前提下生成渲染用的 `PreparedGroup`：
 
-`TimingPolicy` 把原始文档转换成渲染用的 `PreparedGroup`。它处理：
+- 处理行首/词首提前量与相邻行近切换；
+- 修正异常重叠与时间倒流；
+- 计算并行前景与伴唱的有效时间区间及行尾补齐终点；
+- 在配置 `timing.bridgeShortGap` 时桥接短行间空隙（上限 3.5 秒，即使 `timing.enabled == false` 亦生效），避免相邻行间出现空焦点闪烁。
 
-- 行首/词首提前量；
-- 相邻行切换；
-- 并行前景与伴唱的时间范围；
-- 异常重叠与倒流边界；
-- 行尾高亮补齐所需的实际遮罩结束时间。
+`LyricsTimeline` 基于预处理结果输出 `playing`、`highlighted`、`focus`、`interlude` 与 `endOfSong`。`LyricsClock` 在两次宿主采样间按单调 `hostTime` 插值预测，确保播放进度连续推进，同时在暂停与 Seek 时保持精确。
 
-预处理改变的是渲染时间，源文档时间保持原值。`onSeek` 回传的是源时间加 `seekOffset`。
+### Core Text 排版
 
-### 时间线
-
-`LyricsTimeline` 根据当前媒体时间计算：
-
-- `playing`：当前正在播放的行；
-- `highlighted`：应保持高亮的行；
-- `focus`：滚动焦点；
-- `interlude`：间奏区间；
-- `endOfSong`：是否到达结尾。
-
-`LyricsClock` 负责在宿主采样之间做预测。DisplayLink 用帧间隔驱动刷新，媒体时间以宿主采样为准；暂停与 Seek 时同样如此。
-
-### 排版
-
-`TextLayoutEngine` 使用 Core Text：
+`TextLayoutEngine` 负责跨平台文本测量与换行：
 
 - 字体解析与字体度量按 key 缓存；
-- 行内按词/字拆分，CJK 与拉丁采用各自的分块策略；
-- Ruby、翻译、罗马音各自参与行高与基线计算；
-- 窗口尺寸变化时做增量重排，按帧预算分批提交；
-- 长词与 RTL 文本走同一套 shaping 管线。
+- 独立解析拉丁与 CJK 字体和字重（支持 `LyricsConfiguration.systemFontName` 映射系统 SF Pro）；
+- 按 `lineWrapping`（`.automatic` / `.natural` / `.balanced`）与 `horizontalPadding` 进行换行，紧凑宽度优先自然排布，宽屏优先均衡断行；
+- 统一处理 Ruby 注音、翻译、罗马音、长词、RTL 与 Emoji / 组合字符；
+- 仅在视口与 `overscan` 范围内物化字形，尺寸变化时按帧预算增量重排。
 
-排版结果控制在视口与 `overscan` 范围内，图层也只在这个范围内物化。
+## 3. 跨平台渲染管线
 
-### 图层
-
-渲染器维护四层结构：
+`Platform.swift` 定义了 `MelismaPlatformView`（macOS `NSView` / iOS `UIView`）与 `MelismaPlatformMenuItem`（macOS `NSMenuItem` / iOS `UIMenuElement`），让上层状态机与排版逻辑完全共享。图层树统一为四层：
 
 ```text
 GroupLayers
@@ -96,83 +81,44 @@ GroupLayers
   └─ background LineLayers（可选）
 ```
 
-- 每组对应一个主行，可能带一个伴唱行。
-- 字形图层使用 mask 与预乘墨水渐变实现逐字扫亮。
-- 静止行的模糊可以烘焙进位图，把每帧重复的高斯合成降为一次。
-- 字形缓存按字节预算裁剪；视口外的行会在 `pruneTransientCaches()` 时释放内容。
+在底层特效与合成上，两个平台采用各自最契合的原生路径：
 
-### 动效
+| 渲染环节 | macOS（AppKit） | iOS / iPadOS（UIKit） |
+|---|---|---|
+| 非焦点行景深模糊 | Core Image `CIGaussianBlur`；静止行默认烘焙入位图（`bakeSettledBlur`） | 离主线程以 `1.0` 标准缩放渲染并通过 `vImage` 盒式卷积生成 4 级渐进模糊阶梯（`[0.25, 0.56, 0.82, 1.0]`），在主线程按实时半径交叉淡入并保留热阶梯复用 |
+| 长音重音辉光 | Core Image 滤镜辉光 | `CALayer` `CGPath` `shadowPath` 硬件加速辉光 |
+| 逐字扫亮与墨水 | `CALayer` 遮罩 + 预乘渐变；纯白墨水走快速 `CALayer` 路径并共享逐行 `[CGColor]` 缓存 | 同左 |
+| 平台交互 | 鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制 | 拖拽与惯性甩动浏览、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
 
-- 滚动与焦点移动使用弹簧轨道；默认由 `springDuration` 与 `springBounce` 解析，`positionSpring` 可覆盖。
-- 长音节使用重音包络：缩放、位移、辉光。
-- 间奏点使用独立的呼吸采样。
-- 入场、退场、唤醒与点击级联各有独立状态机。
-- 所有时间都来自媒体时间或宿主时间，计时由显式采样驱动。
+## 4. 动效状态机
 
-## 3. 状态所有权
+- **滚动弹簧**：默认按 `springDuration`、`springBounce` 与当前活跃行的实际折行数动态缩放时长（`motion.dynamicSpringDuration`），切行时单行紧凑、多行从容；也可通过 `positionSpring` 完全接管物理参数。
+- **重音与辉光**：长音节按时间包络驱动上浮、缩放与辉光，退场时归零恢复恒等变换。
+- **间奏呼吸**：长间隙渲染三点呼吸指示器；开启 `motion.focusInterludeSlot` 时可将已唱完的上一行向上推离焦点，由间奏点占据主焦点位。
+- **双向点击级联**：点击任意歌词行触发 `.cascade` 时，从首个可见行起按 `motion.clickStagger` 逐行跟进，向上跳转与向下跳转均保持连贯。
+
+## 5. 线程模型与状态所有权
 
 | 状态 | 所有者 |
 |---|---|
-| 文档、布局、图层、动画、交互 | `LyricsView` |
-| 播放时间、播放/暂停、Seek | 宿主 |
-| 配置 | 宿主构造，`LyricsView` 持有当前值 |
-| 点击回传 | `LyricsView.onSeek` → 宿主 |
-| 解码结果 | 宿主可缓存；`LyricsDocument` 为值类型 |
-| SwiftUI 视图生命周期 | 宿主 |
+| 文档、布局、图层、动画、滚动交互 | `LyricsView`（`@MainActor`） |
+| 媒体时间、播放/暂停、Seek | 宿主应用 |
+| 配置快照 | 宿主构造，`LyricsView` 持有当前值 |
+| 解码文档缓存 | 宿主按需缓存（`LyricsDocument` 为 `Sendable` 值类型） |
 
-`LyricsView` 是唯一有状态边界。`MelismaKitViewRepresentable` 直接引用宿主持有的 `LyricsView`，自身负责挂载。
+- `LyricsView` 的全部访问在 `@MainActor`。
+- `TTMLDecoder.decodeAsync` 在独立后台任务中解码，返回 `Sendable` 文档后回到主线程安装。
+- iOS 上的 `vImage` 模糊阶梯生成在后台队列完成，完成后回到主线程提交位图并平滑交叉过渡。
 
-## 4. 线程模型
+## 6. 核心渲染契约
 
-- `LyricsView` 及其全部 UI 操作在 `@MainActor`。
-- `TTMLDecoder.decode` 是同步纯函数；`decodeAsync` 在 detached task 中解析，返回 `Sendable` 文档。
-- `install(document:)` 必须在主线程调用。
-- 图层与 Core Text 操作只在主线程执行。
-- 宿主可以从任意线程准备 `Data`；视图方法的调用统一在主线程。
+以下行为由回归测试持续保护，修改渲染器时需保持一致或同步更新测试：
 
-## 5. 渲染契约
+- **并行前景**：同组并行演唱的前景行在整组结束前保持清晰高亮，顺序行按焦点切换淡出。
+- **模糊过渡**：半径在 `motion.blurTransition` 内平滑过渡；悬停（macOS）与手动浏览解除模糊，恢复后平滑重回景深。
+- **Seek 与级联**：`seek: true` 立即重算状态并取消旧弹簧；拖动进度条使用 `.immediate`，点击歌词行使用 `.cascade`。
+- **遮罩单调性**：空格归入词间隙，遮罩控制点严格维持文本空间顺序，时间微幅抖动不导致高亮回跳。
+- **伴唱展开**：高度与缩放由无过冲补间统一驱动，边缘贴合主行变换后的位置。
+- **退场补齐与离散模式**：平滑模式在 `catchUpMinimum...catchUpMaximum` 内按实际单词遮罩终点收尾；离散模式跳过补齐，保留退场时刻的点亮状态后淡出。
 
-这些是当前实现承诺的可观察行为，修改渲染器时需要保持或显式更新测试。
-
-- **并行前景**：同一组内并行演唱的前景行在整组结束前保持清晰与高亮；常规顺序行按焦点移动淡出。
-- **模糊**：状态变化时发布独立的滤镜参数；半径在 `motion.blurTransition` 内过渡；指针进入与手动浏览清除模糊；移出后按 `pointerExitDelay` 恢复。
-- **点击级联**：从首个可见行向下，以 `clickStagger` 逐行启动，包括点击行上方的行。
-- **Seek**：`seek: true` 立刻定位整个图层栈并取消排队的弹簧；点击歌词使用 `.cascade`，进度条拖动使用 `.immediate`。
-- **遮罩顺序**：空格归入相邻词的间隙；遮罩控制点严格保持文本空间顺序；时间倒流被钳制，文本顺序保持稳定。
-- **预测**：每个媒体采样立即应用；只在标注间隙内做有界前向预测，暂停与 Seek 时绝对精准。
-- **伴唱**：展开高度与缩放由一个抑制过冲的补间统一控制；伴唱边缘贴合主行变换后的边缘。
-- **重音清理**：重音位移、缩放与辉光乘以有限的退场生命周期；归零时恢复恒等状态。
-- **退场补齐**：使用实际单词遮罩结束时间（包括伴唱词），在 `catchUpMinimum...catchUpMaximum` 内完成。
-- **离散模式**：跳过退场补齐；各词保留退场时刻的点亮量，再按常规退场淡出。
-
-这些契约由 `BehaviorRegressionTests`、`TimelineTests`、`MotionTests`、`LayoutTests` 与 `IncrementalInstallationTests` 覆盖。
-
-## 6. 性能设计
-
-- **视口有界**：物化范围限于视口与 overscan 内的行。
-- **缓存**：字体解析、文本度量与字形位图分级缓存。
-- **模糊烘焙**：静止行的模糊写入位图，render server 每帧直接复用。
-- **增量重排**：窗口尺寸变化按帧预算分批处理，把同步布局的主线程占用控制在单帧预算内。
-- **按需刷新**：视图移出屏幕、最小化或隐藏时停止 DisplayLink；暂停且动画结束时同样收敛。
-- **可调质量**：`renderScale` 控制 glyph mask 分辨率，`fpsCap` 控制刷新率，`cacheBudgetBytes` 控制缓存上限。
-
-性能数字与测量方法见 [PERFORMANCE.md](PERFORMANCE.md)。
-
-## 7. 扩展点
-
-- **新歌词格式**：实现一个解码器，输出 `LyricsDocument`，再调用 `install(document:)`；`LyricsView` 的内部状态机保持原样。
-- **新视觉参数**：优先扩展 `LyricsConfiguration` 的值类型字段，并在 `LayerRenderer` 中消费；宿主通过配置字段表达需求，图层由 `LayerRenderer` 维护。
-- **新动效**：把时间采样写成纯函数，加入 `Motion.swift`，并用确定性测试覆盖。
-- **新表面**：通过 `surface` 与合成配置表达，应用特定的窗口逻辑留在宿主。
-
-## 8. 宿主职责
-
-以下能力由宿主提供：
-
-- 音频播放、解码、同步或设备管理；
-- 曲库、文件扫描、歌词搜索与下载；
-- 封面提取、主题存储、设置持久化；
-- 应用窗口、全屏、菜单与快捷键；
-- LRC / YRC / ASS 等格式的解析与转换：转为 TTML 后交给组件。
-
-MelismaKit 负责歌词渲染，接收歌词数据、配置与媒体时间。
+上述契约由 `BehaviorRegressionTests`、`TimelineTests`、`MotionTests`、`LayoutTests`、`IncrementalInstallationTests`、`BlurApproximationTests` 与 `IOSRenderingTests` 共同验证。

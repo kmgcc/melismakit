@@ -1,47 +1,53 @@
-# 性能
+# 性能与基准
 
-本文记录 MelismaKit 的参考测量、复现命令与 CI 阈值。数字用于判断量级与回归；换机器后以同口径复测为准。
+本文记录 MelismaKit 在当前版本（`v0.5.2`）下的参考测量数据、复现命令、iOS 渲染管线优化要点以及 CI 性能门禁。性能数字用于评估量级与防止回退，跨机型比较请在同一环境下同口径复测。
 
-## 1. 测量口径
+## 1. 测量环境与口径
 
-- 构建：Release，`swift build -c release`。
-- 视口：760×720（`MelismaKitBench` / `MelismaKitProbe` 可通过参数调整）。
-- 装载：TTML 解码（decode）+ 文档安装与首次布局（install）+ 总计。
-- 稳态帧：120 fps 渲染 10 秒，丢弃首帧（首帧包含装载布局），nearest-rank 百分位，统计 `>8.33 ms` 与 `>16.67 ms` 的超预算帧数。
-- 工具：`MelismaKitBench`，与 `MelismaKitProbe` 共用 `MelismaKitBenchCore` 的测量实现。
-
-参考机器：Apple Silicon（arm64），macOS 26.6.2，Xcode 26.6 / Swift 6.3.3。以下数字是 2026 年 9 月的一次测量，用于量级参考。
+- **构建模式**：Release（`swift run -c release MelismaKitBench`）
+- **视口尺寸**：`760×720`（可通过参数覆盖）
+- **装载耗时**：TTML 解码（`decode`）+ 文档安装与首次视口布局（`install`）+ 首帧渲染（`firstFrame`）
+- **稳态帧耗时**：120 fps 连续渲染 10.0 秒（`n = 1200`，丢弃包含装载布局的首帧），nearest-rank 百分位，统计超过 120 Hz 预算（`>8.33 ms`）与 60 Hz 预算（`>16.67 ms`）的帧数
+- **测试平台**：Apple M3（arm64），macOS 27.2.1（26B131），Apple Swift 6.4.2，2026 年 12 月 6 日实测
 
 ## 2. 装载耗时（毫秒）
 
-| 文档 | 行数 | decode | install | 总计 |
-|---|---:|---:|---:|---:|
-| 合成 word | 120 | 11.5–14.5 | 46–59 | 61–74 |
-| 合成 word | 400 | 28–34 | 44–52 | 72–86 |
-| Ruby | 120 | 10.9 | 94.7 | 105.6 |
-| 行级计时 | 120 | 3.1 | 35.7 | 38.8 |
-| 长词压力 | 120 | 5.6 | 132.0 | 137.6 |
+| 语料档位 | 行数 | decode | install | first frame | decode + install |
+|---|---:|---:|---:|---:|---:|
+| 合成逐字（`word`） | 120 | 10.0 | 25.6 | 0.9 | 35.6 |
+| 合成逐字（`word`） | 400 | 28.1 | 28.1 | 1.0 | 56.2 |
+| Ruby 注音（`ruby`） | 120 | 11.3 | 41.9 | 5.9 | 53.2 |
+| 行级计时（`line`） | 120 | 3.2 | 29.3 | 0.9 | 32.4 |
+| 长词压力（`longWord`） | 120 | 5.2 | 34.6 | 6.7 | 39.8 |
 
-- `install` 是装载的主要成本：首次 Core Text shaping、字形缓存构建与图层创建。
-- 120 行 word 文档的 `install` 约占总计 70%–80%。
-- 字体解析与文本度量按 key 缓存；同一进程内连续切歌复用已发现的字体，字体发现成本集中在首次装载。
-- 长词压力是刻意构造的极端路径（每行一个超长单词），普通歌词的耗时以 word / Ruby 档为参考。
+- 首次安装主要开销集中在视口内的 Core Text shaping、字形位图光栅化与图层树物化；得益于视口有界裁剪，400 行文档的 `install` 耗时与 120 行处于同一量级。
+- 字体解析与度量按 key 缓存在进程内；连续切歌可直接命中已缓存字体。
+- 较大文档建议使用 `TTMLDecoder().decodeAsync(_:)` 在后台解码，避免在主线程叠加上 `decode` 耗时。
 
-## 3. 稳态帧耗时（毫秒，n=1200）
+## 3. 稳态帧耗时（毫秒，120 fps，n = 1200）
 
-| 文档 | p50 | p95 | p99 | max | >8.33 ms | >16.67 ms |
-|---|---:|---:|---:|---:|---:|---:|
-| 120 行 word | 0.42–0.43 | 0.81–0.84 | 1.26–1.49 | 2.7–3.1 | 0 | 0 |
-| 400 行 word | 0.60–0.67 | 1.04–1.53 | 1.54–2.28 | 2.2–12.7 | 0–4 | 0 |
-| 120 行 Ruby | 0.322 | 0.533 | 1.009 | 1.680 | 0 | 0 |
-| 120 行行级计时 | 0.114 | 0.276 | 0.495 | 1.317 | 0 | 0 |
-| 120 行长词压力 | 5.098 | 8.231 | 11.057 | 46.441 | 59 | 2 |
+| 语料档位 | p50 | p95 | p99 | max | >8.33 ms | >16.67 ms | 缓存峰值 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 120 行 `word` | 0.091 | 0.392 | 0.677 | 1.578 | 0 | 0 | 5980 KB |
+| 400 行 `word` | 0.259 | 0.938 | 1.694 | 2.317 | 0 | 0 | 5980 KB |
+| 120 行 `ruby` | 0.084 | 0.288 | 0.737 | 1.561 | 0 | 0 | 3888 KB |
+| 120 行 `line` | 0.083 | 0.385 | 0.649 | 1.198 | 0 | 0 | 6002 KB |
+| 120 行 `longWord` | 0.196 | 4.284 | 6.665 | 33.246 | 2 | 1 | 1449 KB |
 
-- 普通 word / Ruby / 行级计时文档在 120 fps 下全部落在 8.33 ms 预算内。
-- 长词压力路径会超出 8.33 ms 预算；它作为回归锚点保留，性能目标以 word / Ruby 档为准。
-- 每 glyph layer 每帧约 10 µs 的重建成本只发生在正在动画的行；静止行通过模糊烘焙与缓存把合成降到一次。
+- 120 行与 400 行常规逐字、Ruby 注音、行级计时文档在 120 fps 下均实现零超预算帧（`>8.33 ms` 为 `0`），p50 低于 `0.3 ms`。
+- `longWord` 为每行包含超长单音节的极端压力语料，仅作为回归锚点保留。
 
-## 4. 复现
+## 4. iOS / iPadOS 渲染管线优化
+
+`MelismaKitBench` 为 macOS 命令行基准，不直接输出 iOS 真机帧耗时；iOS / iPadOS 端的核心渲染优化体现在以下路径（由 `IOSRenderingTests` 与 `BlurApproximationTests` 在模拟器中验证行为正确性，真机帧率建议通过 Xcode Instruments 的 Core Animation / Time Profiler 实测）：
+
+- **离主线程 4 级 vImage 渐进模糊阶梯**：UIKit 忽略 `CALayer.filters`，iOS 端在后台线程按 `1.0` 标准缩放渲染单行位图并用 `vImageBoxConvolve_ARGB8888` 生成 4 级模糊阶梯（`[0.25, 0.56, 0.82, 1.0]`），主线程仅调整透明度与缩放，避免滚动切行时卡顿。
+- **热阶梯复用**：行进入焦点清晰态时隐藏烘焙层但保留标准缩放模糊阶梯，移出焦点时直接复用，减少重复卷积。
+- **纯白墨水快速路径与渐变缓存**：常见纯白逐字高亮绕过不必要的颜色转换，逐行共享渐变 `[CGColor]` 数组，降低每帧 Core Animation 属性提交成本。
+- **硬件加速 `shadowPath` 辉光**：重音辉光通过 `CGPath` `shadowPath` 交由 GPU 合成，避免离屏模糊回读。
+- **ProMotion 120 Hz**：宿主在 `Info.plist` 中开启 `CADisableMinimumFrameDurationOnPhone = true` 后即可跑满 120 Hz。
+
+## 5. 本地复现命令
 
 ```sh
 # 五档基线（Release）
@@ -54,38 +60,35 @@ swift run -c release MelismaKitBench --scale 120 --mode longWord
 # 机器可读 JSON（CI 门禁输入）
 swift run -c release MelismaKitBench --scale 120 --json
 
-# Probe 口径（--load-timing 报告 decode / install / 首帧）
+# Probe 口径（--load-timing 输出 decode / install / 首帧）
 swift run -c release MelismaKitProbe --scale 120 --load-timing /tmp/probe 10 760 720
 
-# 语料库字节级校验
+# 校验合成语料库完整性
 swift run --quiet MelismaKitBench --verify-fixtures
 ```
 
-`MelismaKitBench --emit-fixtures` 会重新生成 `Fixtures/` 与 `SHA256SUMS.txt`。语料库需要更新时，把重新生成的结果与生成器变更一起提交。
+若改动了合成语料生成器，可运行 `MelismaKitBench --emit-fixtures` 重新生成 `Fixtures/` 与 `SHA256SUMS.txt` 并随改动一并提交。
 
-## 5. CI 阈值
+## 6. CI 性能门禁
 
-CI 使用 `MelismaKitBench --scale 120 --json` 的输出，交给 `script/bench_gate.py`：
+macOS CI 运行 `MelismaKitBench --scale 120 --json` 并由 `script/bench_gate.py` 校验以下护栏阈值：
 
-| 指标 | 阈值 |
+| 指标 | 门禁上限 |
 |---|---:|
-| `installMS` | 4000 |
-| `frameP50` | 50 |
-| `frameP99` | 100 |
-| `frameMax` | 600 |
-| `>8.33 ms` 帧数 | 900 |
-| `>16.67 ms` 帧数 | 300 |
+| `installMS` | `4000 ms` |
+| `frameP50` | `50 ms` |
+| `frameP99` | `100 ms` |
+| `frameMax` | `600 ms` |
+| `>8.33 ms` 帧数 | `900` |
+| `>16.67 ms` 帧数 | `300` |
 
-这些阈值是宽松的护栏，用于捕捉数量级回退，性能目标以 word / Ruby 档为准。它们刻意给多种机器、CI 负载与工具链版本留出余量。
+门禁阈值刻意留出跨云端 Runner 负载的余量，用于拦截数量级回退；日常性能优化应以第 2、3 节的本机实测为参照。
 
-验证门禁本身是否有效：把单行布局人为拖慢约 40 倍，`installMS` 应超过 4000 ms 并让脚本以失败退出。`reflowBatchLimit` 影响的是 Seek/焦点切换后的增量布局路径，10 秒连续播放测量聚焦稳态帧，门禁因此保持通过。
+## 7. 调优建议
 
-## 6. 已知事项
+- **大文档切歌**：使用 `TTMLDecoder().decodeAsync(_:)` 后台解码后再回到主线程 `install`。
+- **低功耗或全屏常驻**：结合 `renderScale`（如 `0.75`）、`fpsCap`（如 `60`）以及按需开关 `blur` / `glow` 控制 GPU 与能耗预算。
+- **后台与不可见状态**：页面不可见时关闭 `automaticDisplayUpdates`，进入后台或收到内存压力时调用 `pruneTransientCaches()`。
+- **宿主侧 Profiling**：仓库提供 `script/summarize_profile.py` 辅助汇总 Xcode Instruments 导出结果；涉及真实窗口合成、透明背景或移动端热节流时请直接在宿主应用中测量。
 
-- **装载热点**：首次安装仍是主要成本，主体是 Core Text shaping 与 glyph 位图构建。400 行文档的 TTML 解码约 28–34 ms。
-- **首次切歌**：宿主如果在主线程同步调用 `load`，会阻塞一次 `install`。大文档建议用 `decodeAsync` 解码，并把安装安排在帧率压力较低的时段。
-- **模糊与辉光**：它们是 GPU/合成成本的主要来源。全屏常驻表面可以通过 `renderScale`、`fpsCap` 或关闭 `glow` / `blur` 控制预算。
-- **多 surface**：每个可见 `LyricsView` 都有独立的图层与字形缓存。同一区域对应一个实例。
-- **宿主侧验证**：`script/summarize_profile.py` 可汇总 Instruments 导出数据；组件内的 Bench 覆盖测量口径，真实应用的窗口、全屏与合成路径由宿主侧验证。
-
-性能改动应在提交中附上前后数字与复现命令。改变视觉行为的优化必须与纯性能改动分开提交。
+提交性能相关 PR 时，请附上同环境下的优化前后基准对比与复现命令；视觉改动与纯性能优化建议拆分提交。

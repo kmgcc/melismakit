@@ -1,52 +1,41 @@
 # 接入指南
 
-本文面向第一次把 MelismaKit 放进 macOS 应用的开发者。它说明组件与宿主的职责边界、推荐生命周期、时钟契约，以及几个容易接错的细节。
+本文面向首次将 MelismaKit 集成进 macOS、iOS 或 iPadOS 应用的开发者，说明组件与宿主的职责边界、生命周期、时钟契约、交互回调以及多视图场景下的实践。
 
-## 1. 边界
+## 1. 职责边界
 
 | 职责 | MelismaKit | 宿主应用 |
 |---|---|---|
-| TTML 解析、计时预处理、行/词时间轴 | 负责 | 提供原始 `Data` 或已解析文档 |
-| 排版、图层、动画、滚动、命中测试 | 负责 | 使用 `LyricsView` 的接口 |
-| 歌词点击目标与回传时间 | 通过 `onSeek` 回传 | 执行播放器 Seek |
-| 媒体时钟的采样与预测 | 在采样之间插值 | 提供媒体时间与播放状态 |
+| TTML 解析、计时预处理、行/词时间轴 | 负责 | 提供原始 `Data` 或已解析 `LyricsDocument` |
+| 排版、图层、动画、滚动与命中测试 | 负责 | 调用 `LyricsView` 接口并配置样式 |
+| 歌词点击目标与长按/滚动事件 | 通过回调通知宿主 | 执行 Seek、分享或联动界面显隐 |
+| 媒体时钟的采样与插值 | 在两次采样之间预测 | 提供媒体时间（秒）与播放状态 |
 | 曲库、音频播放、封面、主题、持久化 | — | 负责 |
-| SwiftUI 生命周期 | 提供薄挂载层 | 持有 `LyricsView` 的生命周期 |
+| SwiftUI 视图生命周期 | 提供薄挂载层 `MelismaKitViewRepresentable` | 持有 `LyricsView` 实例 |
 
-MelismaKit 的输入限于值类型、配置对象、`onSeek` 与 `synchronize`；应用 Bundle、设置存储、主题存储与曲库注册表由宿主管理。
+MelismaKit 的输入全部为值类型、配置对象与媒体时间；应用 Bundle、设置存储、主题管理与曲库状态由宿主维护。
 
 ## 2. 最小生命周期
 
 ```text
 创建 LyricsView
-  └─ 设置 configuration / onSeek / onFrame
+  └─ 设置 configuration / onSeek / onUserScroll / onLongPress / onFrame
        └─ load(ttml:) 或 install(document:)
             └─ synchronize(time:playing:)  ← 播放、暂停、Seek、切歌
-                 └─ clear() 或 releaseRenderingResources()  ← 移除
+                 └─ clear() 或 releaseRenderingResources()  ← 移除或销毁
 ```
 
-`LyricsView` 是 `@MainActor` 的 `NSView`。在主线程创建、配置、加载与同步。解析可以在后台完成，安装必须回到主线程。
+`LyricsView` 是 `@MainActor` 视图（继承自 `MelismaPlatformView`：macOS 为 `NSView`，iOS / iPadOS 为 `UIView`）。创建、配置、加载与同步均在主线程执行；TTML 解析可在后台线程完成后回到主线程安装。
 
 ## 3. 创建与挂载
 
-### AppKit
+### SwiftUI（macOS / iOS / iPadOS 通用）
 
 ```swift
-@MainActor
-final class LyricsPanelController: NSViewController {
-    let lyrics = LyricsView(frame: .zero)
+import MelismaKit
+import MelismaKitSwiftUI
+import SwiftUI
 
-    override func loadView() {
-        view = lyrics
-    }
-}
-```
-
-`LyricsView` 的内容尺寸由外部约束决定；它填满 Auto Layout 或父视图给它的 bounds。请显式设置宽高约束，或在 `viewDidLayout` 中设置 frame。
-
-### SwiftUI
-
-```swift
 struct LyricsPanel: View {
     let lyrics: LyricsView
 
@@ -57,18 +46,58 @@ struct LyricsPanel: View {
 }
 ```
 
-`MelismaKitViewRepresentable` 负责把已有的 `LyricsView` 放进 SwiftUI 视图树；配置、播放状态与回调保留在宿主侧。`LyricsView` 应当由 `@StateObject` 控制器、`@State` 中的引用类型模型，或更高层的服务持有。
-
-反例：
+`MelismaKitViewRepresentable` 在 macOS 上实现 `NSViewRepresentable`，在 iOS / iPadOS 上实现 `UIViewRepresentable`，仅负责把宿主持有的 `LyricsView` 挂载进视图树。请把 `LyricsView` 保存在 `@StateObject` 控制器、`@State` 持有的引用对象或更上层的服务中：
 
 ```swift
-// 错误：SwiftUI 重建视图时会创建新的渲染器
+// 反例：SwiftUI 刷新视图时会反复创建新的渲染器并丢失状态
 var body: some View {
     MelismaKitViewRepresentable(view: LyricsView(frame: .zero))
 }
 ```
 
-## 4. 加载文档
+### AppKit（macOS）
+
+```swift
+import AppKit
+import MelismaKit
+
+@MainActor
+final class LyricsPanelController: NSViewController {
+    let lyrics = LyricsView(frame: .zero)
+
+    override func loadView() {
+        view = lyrics
+    }
+}
+```
+
+### UIKit（iOS / iPadOS）
+
+```swift
+import MelismaKit
+import UIKit
+
+@MainActor
+final class LyricsViewController: UIViewController {
+    let lyrics = LyricsView(frame: .zero)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        lyrics.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(lyrics)
+        NSLayoutConstraint.activate([
+            lyrics.topAnchor.constraint(equalTo: view.topAnchor),
+            lyrics.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            lyrics.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            lyrics.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+}
+```
+
+`LyricsView` 的内容区域由外部 Auto Layout 约束或父视图给出的 `bounds` 决定。
+
+## 4. 加载与缓存文档
 
 ### 同步加载
 
@@ -76,56 +105,39 @@ var body: some View {
 try lyrics.load(ttml: data, time: mediaTime, playing: isPlaying)
 ```
 
-`load` 会先解码，再替换当前文档。解码失败会抛出 `LyricsError.invalidTTML`，上一份有效歌词继续显示。
+`load` 会先解码再替换当前文档。解码失败时抛出 `LyricsError.invalidTTML`，原有歌词画面保持不变。
 
-### 异步解析
+### 后台异步解码
 
 ```swift
 let document = try await TTMLDecoder().decodeAsync(data)
 lyrics.install(document: document, time: mediaTime, playing: isPlaying)
 ```
 
-`TTMLDecoder` 是 `Sendable` 值类型；`LyricsDocument` 同样采用值语义。可以在后台任务中解码，再回到主线程安装。
+`TTMLDecoder` 与 `LyricsDocument` 均为 `Sendable` 值类型，可在后台任务中解码，再回到主线程安装。
 
-### 清空
+### 清空与切歌缓存
 
 ```swift
 lyrics.clear(time: mediaTime, playing: isPlaying)
 ```
 
-歌词为空时使用 `clear`；`load` 用于一份完整文档。`clear` 保留播放状态，之后可以原子地安装下一份文档。
-
-### 文档缓存
-
-`LyricsDocument` 可以安全地缓存和共享。一个常见的做法是按“曲目 ID + 歌词文本”缓存最近两份文档，切歌时先命中缓存，减少重复解析。`synchronize` 只提交播放采样；重新 `load` 会重建图层并打断动画，适合放在切歌或文档变更时。
+- 曲目没有歌词时调用 `clear`，保留当前播放状态以便后续安装新文档。
+- `LyricsDocument` 可按“曲目 ID + 歌词文本”在宿主侧安全缓存和共享。切歌或文档内容变化时才调用 `load` / `install`；正常播放进度更新只调用 `synchronize`。
 
 ## 5. 时钟契约
 
-### 单位
+### 单位与采样频率
 
-所有时间参数一律使用**秒**，属于媒体时间域；毫秒、`CACurrentMediaTime()` 的绝对秒数或播放器内部帧号需要先换算为媒体秒。
-
-### 采样频率
-
-宿主按事件采样即可。播放、暂停、Seek、切歌、窗口重新出现时各调用一次；`LyricsView` 会在两次采样之间根据 `hostTime` 预测。也可以以 10–30 Hz 周期采样，行为相同。
+所有时间参数均为**媒体时间（秒）**。宿主无需高频推送时间：在播放、暂停、Seek、切歌、视图重新可见时调用 `synchronize(time:playing:)` 即可，`LyricsView` 会按 `hostTime` 在两次采样之间做连续预测；以 10–30 Hz 定期同步同样适用。
 
 ```swift
 lyrics.synchronize(time: player.currentTime, playing: player.isPlaying)
 ```
 
-### hostTime
+`hostTime` 默认取 `CACurrentMediaTime()`。仅当宿主拥有同一单调时钟域的采样时间戳时显式传入。
 
-`hostTime` 默认取 `CACurrentMediaTime()`。宿主能提供同一时钟域的单调时间时显式传入，其余场景使用默认值。
-
-```swift
-lyrics.synchronize(
-    time: mediaTime,
-    playing: isPlaying,
-    hostTime: CACurrentMediaTime()
-)
-```
-
-### Seek
+### Seek 与跳转动画
 
 ```swift
 lyrics.synchronize(
@@ -136,18 +148,20 @@ lyrics.synchronize(
 )
 ```
 
-- `seek: true` 会立刻重置图层栈，取消排队的弹簧动画。
-- `motion: .immediate` 用于进度条拖动、快进/快退与显式跳转。
-- `motion: .cascade` 用于点击歌词后的级联滚动。
-- `motion: .preview` 用于拖动时的预览状态。
+- `seek: true` 立即重算时间轴并取消排队中的旧弹簧。
+- `motion: .immediate`：适用于进度条拖动、快进/快退与程序跳转。
+- `motion: .cascade`：适用于用户点击歌词行后触发的双向级联滚动。
+- `motion: .preview`：适用于拖动进度条时的预览定位。
 
-`synchronize` 返回视图当前预测的媒体时间；需要和播放器对齐时可以使用返回值。
+`synchronize` 返回视图当前预测的媒体时间（`@discardableResult`）。
 
 ### 暂停
 
-暂停时传 `playing: false`，时间保持精确。停止采样时一并传入当前播放状态，让视图按最新状态渲染；`playing` 停留在 `true` 时，视图会按旧速度继续预测。
+暂停时务必传入 `playing: false` 与准确的当前媒体时间；如果仅停止推送而不通知暂停，视图会按原有播放速率继续向前预测。
 
-## 6. 点击与交互
+## 6. 交互与回调
+
+### 点击跳转
 
 ```swift
 lyrics.onSeek = { mediaTime in
@@ -155,204 +169,176 @@ lyrics.onSeek = { mediaTime in
 }
 ```
 
-`onSeek` 的参数是源媒体时间，已经包含 `configuration.timing.seekOffset`。若宿主还有全局延迟，在前置处理中合并，让 `onSeek` 的偏移只应用一次。
+`onSeek` 回传该行对应的源媒体时间（已包含 `configuration.timing.seekOffset`）。若宿主另有全局提前量，请只在展示路径应用，避免叠加进跳转时间。
 
-视图自身处理：
+### 手动浏览与 `onUserScroll`
 
-- 鼠标悬停：清除行模糊，移出后按 `motion.pointerExitDelay` 恢复；
-- 滚轮：手动浏览，暂停自动跟随；5 秒空闲后恢复，或调用 `followCurrentLyrics()`；
-- 右键：复制当前行歌词；
-- 点击：回传 Seek 时间。
+用户在歌词区域滚动（macOS 滚轮/触控板，iOS 拖拽与惯性甩动）时，视图会自动解除行模糊并暂停跟随；停止操作经过 `configuration.motion.browseResumeDelay` 秒（默认 `4.0` 秒，`.upstream` 模式下不自动恢复）后回到播放行，也可由宿主随时调用 `followCurrentLyrics()` 立即恢复。
 
-如果歌词上方有浮层或全屏遮罩，调用：
+若希望在手动滚动时联动隐藏或显示播放器底部控制栏，可监听 `onUserScroll`：
+
+```swift
+lyrics.onUserScroll = { event in
+    switch event.phase {
+    case .began, .changed:
+        // event.delta > 0 向下浏览后续歌词；event.delta < 0 向上回看前面歌词
+        updateControlsVisibility(delta: event.delta)
+    case .ended:
+        break
+    }
+}
+```
+
+### 长按、上下文菜单与分享
+
+- **默认菜单**：macOS 右键点击、iOS 长按歌词行时，内置菜单提供复制该行歌词（标题可通过 `copyLyricsMenuTitle` 本地化）。可通过 `contextMenuItems` 追加自定义菜单项（返回 `[MelismaPlatformMenuItem]`，即 macOS `[NSMenuItem]` / iOS `[UIMenuElement]`）。
+- **接管长按（`onLongPress`）**：设置 `onLongPress` 后，长按歌词行会直接回调 `LyricsLongPressEvent(groupIndex:sourceTime:text:)`（适用于弹出歌词分享页等交互）。在 iOS 上，设置 `onLongPress` 会自动停用内置复制上下文菜单，避免手势冲突。
+
+```swift
+lyrics.onLongPress = { event in
+    presentLyricsShareSheet(text: event.text, at: event.sourceTime)
+}
+```
+
+### 平台交互差异
+
+| 交互 | macOS（AppKit） | iOS / iPadOS（UIKit） |
+|---|---|---|
+| 悬停去模糊 | 鼠标悬停清除模糊，移出后按 `pointerExitDelay` 恢复 | 无悬停；拖动浏览时清除模糊 |
+| 浮层指针抑制 | 浮层覆盖时调用 `setPointerInteractionSuppressed(true)` | 通常无需调用 |
+| 点击反馈 | `hoverBackground` / `tapHighlight`（默认关闭） | `tapHighlight`（默认开启圆角按压高亮） |
+| 滚动浏览 | 滚轮 / 触控板滚动 | 拖拽平移与速度衰减惯性滚动 |
+| 上下文菜单 / 长按 | 右键菜单 + `contextMenuItems` | 长按菜单 + `contextMenuItems`，或通过 `onLongPress` 接管 |
+
+在 macOS 上，如果歌词上方盖有浮层或全屏控制栏，调用：
 
 ```swift
 lyrics.setPointerInteractionSuppressed(true)
 ```
 
-恢复时传 `false`，视图会按当前屏幕指针位置立即协调 hover 状态。
+恢复时传 `false`，视图会立即按当前指针位置重新核对 hover 状态。重新挂载视图时也可调用 `setPointerInside(false)` 重置指针状态。
 
-需要在宿主重新挂载视图时恢复指针状态，可以调用：
-
-```swift
-lyrics.setPointerInside(false)
-```
-
-### 自定义命中测试
+### 自定义命中测试与离屏快照
 
 ```swift
 if let index = lyrics.groupIndex(at: point),
    let time = lyrics.seekTime(forGroup: index) {
-    // 自定义菜单或跳转
+    // 自定义跳转或预览
 }
-```
 
-`groupIndex(at:)` 使用视图坐标；`seekTime(forGroup:)` 返回该行的源媒体时间。
-
-### 快照
-
-```swift
 let image = lyrics.snapshotImage(scale: 2)
 ```
 
-用于导出、测试或调试。它会应用与屏幕一致的模糊滤镜，并用 `configuration.backdropColor` 填充背景。
+`groupIndex(at:)` 接收视图坐标，`seekTime(forGroup:)` 返回源媒体时间；`snapshotImage(scale:)` 导出与屏幕一致的渲染快照（包含模糊与 `backdropColor`），可用于导出、测试或调试。
 
-## 7. 可见性与资源
+## 7. 生命周期、性能与 ProMotion
 
-### 隐藏
+### 隐藏与重新显示
 
 ```swift
+// 页面切到后台、被遮挡或收起为迷你播放器时
 lyrics.automaticDisplayUpdates = false
-```
 
-窗口被遮挡、切到后台、进入迷你播放器时停止 DisplayLink。`LyricsView` 也会在 `viewDidHide`、窗口最小化或移出屏幕时自行停止；显式关闭让状态更可控。
-
-### 重新出现
-
-```swift
+// 重新可见时
 lyrics.automaticDisplayUpdates = true
 lyrics.prepareWakeEntryAnimation()
 ```
 
-`prepareWakeEntryAnimation()` 在文档已安装、已有首帧且入场动画处于空闲状态时生效，让一次加载的入场保持完整。
+`LyricsView` 会在视图移出窗口或隐藏时自动停止 `CADisplayLink`；在视图被其他页面覆盖但仍在窗口树中（例如 Tab 切换、全屏切换）时，显式关闭 `automaticDisplayUpdates` 可避免无效渲染。
 
-### 彻底移除
+### 内存与缓存管理
 
 ```swift
+// 进入后台、长时间暂停或收到内存警告时，压缩字形缓存并释放视口外内容
+lyrics.pruneTransientCaches()
+
+// 销毁视图前彻底释放图层、缓存与 DisplayLink
 lyrics.releaseRenderingResources()
 ```
 
-释放图层、字形缓存与 DisplayLink。文档仍然保留；如果要复用同一个视图，重新安装文档或让它重新布局。
+### iOS ProMotion 120 Hz
 
-### 后台维护
+在支持 ProMotion 的 iPhone 上，需在宿主应用的 `Info.plist` 中添加以下键，否则系统的 `CADisplayLink` 会被限制在 60 Hz：
 
-```swift
-lyrics.pruneTransientCaches()
+```xml
+<key>CADisableMinimumFrameDurationOnPhone</key>
+<true/>
 ```
 
-把字形缓存压到预算的一半，并释放视口外的行内容。适合在进入后台、长时间暂停或内存压力通知中调用。
+组件内部已为 `CADisplayLink` 配置最高 120 Hz 的偏好帧率范围，受 `configuration.fpsCap` 约束（`0` 表示跟随设备原生刷新率）。
 
-## 8. 配置
+## 8. 多视图与多 surface
 
-配置是值类型：
+同一应用可以同时拥有窗口歌词、全屏歌词、锁屏/画中画预览等多个界面：
 
-```swift
-var configuration = LyricsConfiguration()
-configuration.fontSize = 30
-configuration.showTranslation = false
-configuration.motion.blurRadius = 1.5
-lyrics.configuration = configuration
-```
-
-完整字段、默认值与常用组合见 [配置参考](CONFIGURATION.md)。
-
-几个接入时最容易忽略的项：
-
-- `fontNameCJK`：主字体只覆盖拉丁字形时，CJK 会回退到系统字体；显式指定 CJK 字体可以让中日韩文与拉丁文的字重一致。
-- `alignPosition`：焦点行在视图高度中的相对位置，`0.35` 表示偏上；窗口面板通常可以在 `0.28–0.38` 之间调整。
-- `renderScale`：相对于 backing scale 的渲染比例，以 backing scale 为基准；全屏常驻 surface 可以用 `0.75`。
-- `fpsCap`：`0` 跟随显示器原生刷新率；需要省电时设 `60`。
-- `springDuration` / `springBounce`：位置弹簧的两个高层参数，默认 `0.55` / `0.75`；需要完全控制弹簧时设置 `positionSpring`。
-- `timing.trackOffset`：只影响展示时间；`timing.seekOffset`：只影响 `onSeek` 回传的时间。两者分别作用于展示与回传，各司其职。
-- `surface` 与 `coverBlur*`：封面模糊或多层合成场景使用这些字段；普通窗口保持 `.window` 与 `.full`。
-
-## 9. 多 surface
-
-一个应用可以同时有窗口歌词、全屏歌词、迷你播放器歌词与预览面板。推荐：
-
-- 每个可见 surface 一个 `LyricsView`；
-- 同一首歌的 `LyricsDocument` 可以在多个视图之间共享；
-- 每个 surface 自己持有配置与可见性状态；
-- 一个 `LyricsView` 对应一个父视图；
-- 切换宿主（窗口 ↔ 全屏）时，先关闭旧宿主，再挂到新宿主，并调用 `prepareWakeEntryAnimation()`。
+- 每个可见区域对应一个独立的 `LyricsView`，同一实例不要同时挂载到两个父视图。
+- 同一曲目的 `LyricsDocument` 可以在多个 `LyricsView` 间直接共享。
+- 跨宿主迁移单个视图（例如主窗口切全屏）时，先暂停旧宿主更新，挂载完成后再恢复并调用 `prepareWakeEntryAnimation()`。
 
 ```swift
-let document = try TTMLDecoder().decode(data)
+let document = try await TTMLDecoder().decodeAsync(data)
 windowLyrics.install(document: document, time: t, playing: p)
 fullscreenLyrics.install(document: document, time: t, playing: p)
 ```
 
-## 10. 错误处理
+## 9. 错误处理
 
-`TTMLDecoder.decode` 与 `LyricsView.load` 只抛出 `LyricsError.invalidTTML(String)`。常见原因：
+`TTMLDecoder.decode`、`decodeAsync` 与 `LyricsView.load` 失败时抛出 `LyricsError.invalidTTML(String)`，常见原因包括：
 
-- 根元素需要是 TTML 命名空间中的 `tt`；
-- 文档包含外部实体或 DOCTYPE；
-- 时间属性解析失败；
-- 歌词结构需要包含 `p` / `span`。
+- 根元素不是 TTML 命名空间下的 `<tt>`；
+- 文档包含被拒绝的外部实体或 `DOCTYPE`；
+- 时间属性格式无效；
+- 缺少可解析的 `<p>` / `<span>` 歌词节点。
 
-接入时建议保留“上一份有效歌词”，在解码失败时记录错误并保留当前画面。MelismaKit 的 `load` 已经遵循这个顺序：解析成功后才替换文档。
+## 10. 接入检查清单
 
-## 11. 更新依赖
+- [ ] `LyricsView` 由控制器或模型持有，不在 SwiftUI `body` 内新建。
+- [ ] 传入的播放时间单位为秒，暂停时同步传入 `playing: false`。
+- [ ] 拖动进度条传 `seek: true, motion: .immediate`；响应 `onSeek` 传 `motion: .cascade`。
+- [ ] `timing.trackOffset` 与 `timing.seekOffset` 语义明确，不在宿主重复叠加偏移。
+- [ ] 页面不可见时将 `automaticDisplayUpdates` 设为 `false`；销毁前调用 `releaseRenderingResources()`。
+- [ ] 大文档通过 `TTMLDecoder().decodeAsync(_:)` 在后台解码。
+- [ ] iOS 宿主已在 `Info.plist` 中配置 `CADisableMinimumFrameDurationOnPhone`（若需 120 Hz）。
 
-```sh
-swift package update MelismaKit
-```
+## 11. 常见问题
 
-Xcode：**File → Packages → Update to Latest Package Versions**。
+**歌词区域空白。** 检查视图 `bounds` 是否非零、`document` 是否已安装、`automaticDisplayUpdates` 是否为 `true`，以及调色板与背景色对比度。
 
-更新后重新运行宿主测试，重点检查：
+**文字边缘发虚。** `renderScale < 1` 会降低位图栅格分辨率；先保持默认值 `1`，有功耗预算限制时再下调。
 
-- API 的签名变化与弃用情况；
-- 自定义配置字段是否仍存在；
-- 歌词点击回传时间是否仍符合宿主 Seek 策略；
-- 全屏与多 surface 的重新挂载是否正常。
+**进度越走越偏。** 检查时间单位是否为秒，以及 `hostTime` 是否与 `CACurrentMediaTime()` 处于同一单调时钟域。
 
-版本策略与变更记录见 [CHANGELOG.md](../CHANGELOG.md)。
+**点击跳转偏了几百毫秒。** 检查 `trackOffset`、`globalAdvance`、`seekOffset` 与宿主自身延迟校正是否被重复计算。
 
-## 12. 接入检查清单
+**暂停后歌词仍在滚动。** 停止定时同步时需再调用一次 `synchronize(time: currentTime, playing: false)`。
 
-- [ ] `LyricsView` 由控制器/模型持有，并在其中创建。
-- [ ] 传入的是秒。
-- [ ] 播放/暂停/Seek/切歌都会调用 `synchronize`。
-- [ ] Seek 使用 `seek: true` 与合适的 `motion`。
-- [ ] `onSeek` 的偏移只应用一次。
-- [ ] 隐藏时关闭 `automaticDisplayUpdates`。
-- [ ] 移除前调用 `releaseRenderingResources`。
-- [ ] 窗口、全屏、迷你播放器使用独立 surface。
-- [ ] 大文档在后台解码，再回主线程 `install`。
-- [ ] 高分辨率屏幕上确认 `renderScale` 与 `fpsCap` 的实际观感与开销。
+## 12. `LyricsView` 常用 API 速查
 
-## 13. 常见问题
-
-**歌词区域为空。** 检查视图 bounds、窗口挂载、`document` 内容、`automaticDisplayUpdates` 与调色板 alpha。
-
-**文字发虚。** `renderScale` 小于 1 会降低 glyph mask 分辨率；全屏或 5K 屏幕上先尝试 `1`，再按性能预算下调。
-
-**时间越走越偏。** 检查单位与 `hostTime` 时钟域；媒体时间使用播放器给出的播放位置，主机绝对时间只用于 `hostTime`。
-
-**点击 Seek 偏了几百毫秒。** 通常是 `trackOffset` 与 `seekOffset` 重复叠加，或宿主又在 `onSeek` 外加了一次全局延迟。
-
-**暂停后仍在动。** 暂停时传 `playing: false`；停止采样时同步通知视图，让视图按最新状态渲染。
-
-**全屏切换后 hover 或模糊保持旧状态。** 挂载后调用 `setPointerInside(false)`，重新出现时调用 `prepareWakeEntryAnimation()`。
-
-## 14. `LyricsView` 方法速查
-
-| API | 用途 |
+| API | 说明 |
 |---|---|
-| `configuration` | 读写当前 `LyricsConfiguration` |
-| `onSeek` | 歌词点击回传源媒体时间 |
-| `onFrame` | 每次渲染后的帧快照；只做轻量诊断 |
-| `document` | 当前已安装文档，只读 |
-| `lastFrame` | 最近一帧的 `LyricsFrame` |
-| `automaticDisplayUpdates` | 开启/关闭 DisplayLink 驱动 |
-| `isDisplayUpdateRunning` | DisplayLink 是否在运行 |
-| `isFollowing` | 是否处于自动跟随 |
-| `load(ttml:time:playing:hostTime:)` | 同步解码并安装 |
-| `install(document:time:playing:hostTime:)` | 安装已解码文档 |
+| `configuration` | 读写 `LyricsConfiguration` |
+| `onSeek` | 点击歌词行时回传源媒体时间（秒） |
+| `onUserScroll` | 手动滚动浏览回调（`LyricsScrollEvent`） |
+| `onLongPress` | 长按歌词行回调（`LyricsLongPressEvent`）；iOS 上设置后接管默认长按菜单 |
+| `onFrame` | 每帧渲染完成后的轻量诊断快照（`LyricsFrame`） |
+| `copyLyricsMenuTitle` | 内置复制歌词菜单项标题 |
+| `contextMenuItems` | 追加到上下文菜单的自定义项闭包 |
+| `document` / `lastFrame` | 当前已安装文档与最近一帧快照（只读） |
+| `automaticDisplayUpdates` | 是否启用 `CADisplayLink` 自动刷新 |
+| `isDisplayUpdateRunning` / `isFollowing` | 当前刷新状态与自动跟随状态 |
+| `load(ttml:time:playing:hostTime:)` | 同步解码并安装 TTML |
+| `install(document:time:playing:hostTime:)` | 安装已解码的 `LyricsDocument` |
 | `clear(time:playing:hostTime:)` | 清空当前歌词 |
-| `synchronize(time:playing:seek:motion:hostTime:)` | 提交播放采样 |
-| `followCurrentLyrics()` | 立即恢复自动跟随 |
-| `prepareWakeEntryAnimation()` | 重新显示时的入场 |
-| `releaseRenderingResources()` | 释放图层、缓存与 DisplayLink |
-| `pruneTransientCaches()` | 压缩缓存、释放视口外的行 |
-| `scroll(by:hostTime:)` | 宿主驱动的滚动 |
-| `setPointerInside(_:hostTime:)` | 同步指针进入/移出 |
-| `setPointerInteractionSuppressed(_:hostTime:)` | 浮层期间抑制指针交互 |
-| `groupIndex(at:)` | 命中测试 |
-| `seekTime(forGroup:)` | 行的源媒体时间 |
-| `snapshotImage(scale:)` | 导出当前画面 |
-| `render(at:)` | 在指定宿主时间显式渲染，供测试/离屏使用 |
+| `synchronize(time:playing:seek:motion:hostTime:)` | 提交媒体时间与播放状态 |
+| `followCurrentLyrics()` | 立即退出浏览模式并恢复自动跟随 |
+| `prepareWakeEntryAnimation()` | 重新显示时准备入场过渡 |
+| `releaseRenderingResources()` | 释放图层、字形缓存与 `CADisplayLink` |
+| `pruneTransientCaches()` | 收缩字形缓存并释放视口外行内容 |
+| `scroll(by:hostTime:)` | 程序化触发滚动浏览 |
+| `setPointerInside(_:hostTime:)` | 同步指针进入/移出状态（macOS） |
+| `setPointerInteractionSuppressed(_:hostTime:)` | 浮层期间抑制指针交互（macOS） |
+| `groupIndex(at:)` / `seekTime(forGroup:)` | 视图坐标命中测试与对应源媒体时间 |
+| `snapshotImage(scale:)` | 导出当前帧的 `CGImage` |
+| `render(at:)` | 在指定宿主时间显式渲染一帧（测试或离屏使用） |
 
-`onFrame` 在渲染路径中调用；回调里适合轻量诊断，同步 I/O、重新布局与再次调用 `render` 放到渲染路径之外。`render(at:)` 会推进一次渲染状态，正常接入由 DisplayLink 驱动。
+`onFrame` 在渲染路径中同步触发，回调内请仅做轻量诊断，避免同步 I/O、触发布局或嵌套调用 `render`。

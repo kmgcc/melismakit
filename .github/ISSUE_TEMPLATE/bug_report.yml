@@ -12,15 +12,15 @@ body:
     id: version
     attributes:
       label: MelismaKit 版本
-      description: 例如 0.3.0，或 commit SHA
+      description: 例如 0.5.2，或 commit SHA
     validations:
       required: true
 
   - type: input
     id: environment
     attributes:
-      label: 系统与工具链
-      description: macOS 版本、Xcode / Swift 版本、Mac 型号
+      label: 系统与设备环境
+      description: macOS / iOS / iPadOS 版本、Xcode / Swift 版本、设备型号
     validations:
       required: true
 
@@ -29,8 +29,9 @@ body:
     attributes:
       label: 接入方式
       options:
-        - AppKit（LyricsView）
         - SwiftUI（MelismaKitViewRepresentable）
+        - AppKit（macOS LyricsView）
+        - UIKit（iOS / iPadOS LyricsView）
         - Demo / Probe / Bench
         - 其他
     validations:
@@ -44,7 +45,7 @@ body:
       placeholder: |
         1. 加载附带的 TTML
         2. 在 00:42 处 Seek
-        3. 鼠标移出歌词区域
+        3. 滚动歌词或移出指针
     validations:
       required: true
 

@@ -6,7 +6,7 @@ import Foundation
 /// 完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
 /// 产出字节一致的结果 —— 这是 `Fixtures/SHA256SUMS.txt` 清单可复现的前提。
 ///
-/// 歌词文本全部为原创占位内容，遵循 `Documentation/LICENSING.md` 的资产政策
+/// 歌词文本全部为原创合成占位内容，用于确定性测试与性能基准
 /// （不引入任何受著作权保护的第三方歌词）。
 public enum SyntheticTTML {
 

@@ -1,24 +1,24 @@
 # 贡献指南
 
-MelismaKit 的目标是成为一个可以独立接入、独立维护的 macOS 歌词组件。欢迎修 bug、补测试、改文档、提性能、扩展渲染能力。
+MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件。欢迎修复缺陷、补充测试、完善文档、优化性能或改进排版与动效体验。
 
-## 1. 先确认边界
+## 1. 职责边界
 
-MelismaKit 专注歌词渲染。以下能力由宿主或其他项目提供：
+MelismaKit 专注歌词解码、排版、动画与手势交互。以下能力由宿主应用负责，不在本组件范围内：
 
-- 音频播放、解码、设备管理；
-- 曲库、文件扫描、歌词搜索与下载；
-- 封面提取、主题存储、应用设置；
-- 某个具体播放器的窗口、全屏、皮肤或状态模型；
-- LRC / YRC / ASS 等格式的转换：先转为 TTML，再交给 MelismaKit 解码；新增解码器时与视图保持解耦。
+- 音频播放、解码、同步调度与音频设备管理；
+- 曲库扫描、元数据管理、歌词搜索与网络抓取；
+- 封面提取、主题持久化与应用级设置存储；
+- 特定播放器的窗口布局、全屏模式或皮肤框架；
+- LRC / YRC / ASS 等非 TTML 格式的解析与转换（可在宿主转为 TTML 或直接构建 `LyricsDocument`）。
 
-改动涉及上述能力时，先开 issue 讨论边界。
+如果不确定改动是否落在边界内，建议先提交 Issue 讨论。
 
 ## 2. 开发环境
 
 - macOS 15 或更高版本
-- Xcode 26 或兼容的 Swift 6.1+ 工具链
-- 依赖限于 macOS 自带框架；开发环境使用 Xcode 与 Swift 工具链
+- Xcode（含 iOS 18+ Simulator 与 Swift 6.1+ 工具链）
+- 仅依赖 Apple 系统框架，无需额外第三方包
 
 ```sh
 git clone https://github.com/kmgcc/melismakit.git
@@ -28,119 +28,114 @@ swift test
 swift run MelismaKitDemo
 ```
 
-Demo 是 AppKit 应用，必须在有窗口会话的 macOS 上运行。Probe 与 Bench 支持命令行运行。
+`MelismaKitDemo` 为 macOS AppKit 应用，需在图形会话中运行；`MelismaKitProbe` 与 `MelismaKitBench` 可直接在命令行运行。
 
 ## 3. 仓库结构
 
 ```text
-Sources/MelismaKit/           核心渲染、解码、布局、动效、API
-Sources/MelismaKitSwiftUI/    SwiftUI 挂载层
-Sources/MelismaKitDemo/       AppKit 示例
+Sources/MelismaKit/           核心解码、计时、排版、图层、动效、交互与跨平台 API
+Sources/MelismaKitSwiftUI/    跨平台 SwiftUI 挂载层（NSViewRepresentable / UIViewRepresentable）
+Sources/MelismaKitDemo/       macOS AppKit 示例应用
 Sources/MelismaKitProbe/      确定性渲染探针
 Sources/MelismaKitBench/      性能基准 CLI
-Sources/MelismaKitBenchCore/  测量与合成语料
-Sources/MelismaKitParity/     上游行为对照工具
-Tests/MelismaKitTests/        XCTest
+Sources/MelismaKitBenchCore/  测量与合成语料生成器
+Sources/MelismaKitParity/     与上游 AMLL 行为对照的调试工具
+Tests/MelismaKitTests/        macOS 与 iOS XCTest 测试套件
 Fixtures/                     可复现的合成 TTML 语料库
-Documentation/                文档
-script/                       基准门禁、截图与辅助脚本
+Documentation/                技术文档与预览素材
+script/                       性能门禁与辅助脚本
 ```
 
-## 4. 测试
+## 4. 提交前测试
 
-提交前至少运行：
+### macOS
 
 ```sh
 swift build --configuration debug -Xswiftc -warnings-as-errors
 swift test --configuration debug
+git diff --check
 ```
 
-改性能相关代码时：
+### iOS / iPadOS
+
+修改涉及公共 API、排版、图层渲染、模糊、辉光或触控交互时，一并验证 iOS 构建与模拟器测试：
+
+```sh
+xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' \
+  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' \
+  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+
+DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
+xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,name=$DEVICE"
+```
+
+### 性能与视觉改动
+
+- 性能改动请运行并附上前后对比：
 
 ```sh
 swift run -c release MelismaKitBench --scale 120 --json > /tmp/bench.json
 python3 script/bench_gate.py /tmp/bench.json
 ```
 
-改视觉行为时，附上同一输入的前后截图/GIF，并运行：
+- 视觉或动效改动请附上同一输入的前后截图或录屏，并运行 Probe 冒烟：
 
 ```sh
 swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/probe 10 760 720 --paused
 ```
 
-测试的完整说明见 [测试指南](Documentation/TESTING.md)。
+完整测试说明见 [测试指南](Documentation/TESTING.md)。
 
-## 5. 代码约定
+## 5. 代码与文档约定
 
-- 使用 Swift 6.1 tools version，包保持 `swiftLanguageModes: [.v5]`。
-- 视图与 UI 状态在 `@MainActor`；纯值模型保持 `Sendable`。
-- 优先使用值类型和纯函数。组件只接收宿主传入的值、配置与回调。
-- 依赖保持在 macOS 自带框架内；系统框架够用时直接使用。
-- 宿主接口保持为 `LyricsConfiguration` 与明确的视图方法；内部图层的 API 留在组件内部。需要新能力时先扩展配置或视图方法。
-- 日志使用 `OSLog`。
-- API 需要文档注释；参数单位、默认值和线程约束要写清楚。
-- 文档使用中文；代码注释沿用所在文件的现有语言，统一语言时以局部修改为主。
+- 使用 Swift 6.1 tools version，包维持 `swiftLanguageModes: [.v5]`。
+- 视图与渲染状态统一标注 `@MainActor`，纯值模型保持 `Sendable`。
+- 依赖限于系统框架；双端共享逻辑优先放在公共路径，平台差异封装在 `Platform.swift` 及清晰的 `#if os(...)` 边界内。
+- 宿主接口通过 `LyricsConfiguration` 与明确的 `LyricsView` 方法暴露，避免泄露内部 `CALayer` 结构。
+- 日志使用 `OSLog`，不留临时 `print`。
+- 新增公共 API 时补充文档注释，写明参数单位、默认值与线程约束，并同步更新 `README.md`、`Documentation/` 与 `CHANGELOG.md`。
+- 文档使用中文，代码注释沿用所在文件既有语言。
 
 ### 性能约定
 
-- 改有性能含义的路径前，先记录当前数字。
-- 纯性能改动与视觉改动分开提交。
-- 解析可以移到后台；安装与图层操作留在主线程。
-- 新增缓存必须有明确预算与清理路径。
+- 修改性能敏感路径前先记录基线数字；纯性能优化与视觉行为改动尽量拆分为独立提交。
+- 解析可放后台线程，安装与图层提交留在主线程。
+- 新增缓存须带明确容量预算与清理路径（配合 `pruneTransientCaches()` / `releaseRenderingResources()`）。
 
-### 许可证约定
+### 许可证与归属
 
-从 AMLL 或其他 AGPL 代码转译的代码，必须在同一次提交中：
+本项目采用 **AGPL-3.0** 分发。引入来自 AMLL 或其他兼容开源项目的代码时，请遵循原许可证要求，在 [NOTICE](NOTICE) 及相应源文件头部保留必要的版权与修改声明。
 
-1. 在 [Documentation/PROVENANCE.md](Documentation/PROVENANCE.md) 增加符号条目；
-2. 在 [NOTICE](NOTICE) 增加归属说明；
-3. 在相关源文件头部加派生声明。
+## 6. 提交与 PR 规范
 
-转译上游结构时，在同一次提交中记录来源；这是许可证合规要求。
+- 单次提交聚焦一件事，提交信息清晰描述可观察变化。
+- 格式化、重命名与行为改动尽量分开提交。
+- PR 说明包含：改动内容、动机、关键取舍、实际执行的验证命令，以及尚未覆盖的边界。
+- 行为或视觉改动附截图/录屏；性能改动附同环境基准前后数据。
+- 请勿提交 `.build/`、DerivedData、临时截图或本机路径。
 
-## 6. 提交与 PR
+## 7. 发布流程
 
-- 一个提交只做一件事。标题描述可观察行为，例如 `Keep the last line visible at the end of a song`。
-- 格式化、重命名与行为改动分别提交。
-- PR 说明：改了什么、为什么、关键取舍、待验证的边界、实际运行的验证命令。
-- 行为或视觉改动附截图/视频；性能改动附前后数字。
-- 新增 API 或修改配置语义时，同步更新 `README.md`、`Documentation/` 与 `CHANGELOG.md`。
-- 提交内容保持为源码与文档；`.build/`、DerivedData、临时截图与本机路径留在工作区。
+发布由维护者执行：
 
-### Issue
-
-Bug 报告请包含：
-
-- macOS 与 Swift/Xcode 版本；
-- 最小复现（TTML 片段、配置、视图尺寸）；
-- 期望行为与实际行为；
-- 如果是视觉问题，附截图或录屏；
-- 如果是性能问题，附 `MelismaKitBench` 或 Instruments 的相关数字。
-
-## 7. 发布
-
-发布由维护者执行。流程：
-
-1. 确认 `main` 通过 CI，工作树干净。
-2. 更新 `CHANGELOG.md`，写清用户可见的变化、破坏性变更与迁移方式。
-3. 确认 `README.md` 中的安装版本与最低系统要求仍然准确。
-4. 打 annotated tag：
+1. 确认 `main` 分支的 macOS 与 iOS CI 全部通过且工作树干净。
+2. 更新 `CHANGELOG.md`，列出用户可见变更、破坏性改动与迁移指引。
+3. 核对 `README.md` 中的安装版本示例与最低系统要求。
+4. 创建 annotated tag 并推送：
 
    ```sh
-   git tag -a v0.3.0 -m "MelismaKit v0.3.0"
+   git tag -a v0.5.3 -m "MelismaKit v0.5.3"
    git push origin main
-   git push origin v0.3.0
+   git push origin v0.5.3
    ```
 
-5. 在 GitHub 创建 Release，正文使用 `CHANGELOG.md` 对应段落，附上迁移说明与已知问题。
-6. 如果宿主使用远程依赖，提醒接入方更新 `Package.resolved` 并重新验证。
+5. 在 GitHub 发布 Release，正文引用 `CHANGELOG.md` 对应版本条目。
 
-版本规则：`0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。标签格式为 `vX.Y.Z`，从 `v0.2.0` 起使用 annotated tag。
+版本规则：`0.x` 阶段破坏性 API 变更提升次版本号，补丁版本保持源码兼容；标签统一采用 `vX.Y.Z` annotated tag。
 
-## 8. 文档
+## 8. 文档入口
 
-- 用户接入看 [README](README.md)、[接入指南](Documentation/INTEGRATION.md)、[配置参考](Documentation/CONFIGURATION.md)。
-- 维护者看 [架构](Documentation/ARCHITECTURE.md)、[测试指南](Documentation/TESTING.md)、[性能](Documentation/PERFORMANCE.md)。
-- 许可证与溯源看 [LICENSING](Documentation/LICENSING.md)、[PROVENANCE](Documentation/PROVENANCE.md)、[NOTICE](NOTICE)。
-
-文档面向第一次见到 MelismaKit 的开发者，聚焦组件本身的用法与实现；内部阶段编号、临时计划、个人机器路径与宿主应用的实现细节留在维护者手中。
+- 使用与接入：[README](README.md)、[接入指南](Documentation/INTEGRATION.md)、[配置参考](Documentation/CONFIGURATION.md)
+- 架构与维护：[架构](Documentation/ARCHITECTURE.md)、[性能与基准](Documentation/PERFORMANCE.md)、[测试指南](Documentation/TESTING.md)
+- 许可与归属：[LICENSE](LICENSE)、[NOTICE](NOTICE)

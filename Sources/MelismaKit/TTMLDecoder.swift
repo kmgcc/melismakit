@@ -1,5 +1,5 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and modified for native AppKit. See Documentation/PROVENANCE.md.
+// licensed AGPL-3.0-only, and adapted for native Apple platforms. See NOTICE.
 
 import Foundation
 
