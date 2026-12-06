@@ -1266,4 +1266,59 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertTrue(view.blurBakedGroupIndices.contains(1), "Exiting row should reuse its warm blur ladder immediately")
     }
     #endif
+
+    @MainActor
+    func testFocusInterludeSlotPromotesMidSongInterludeToActiveAnchor() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+        <p begin='0s' end='2s'>First long lyric line that completes before the instrumental break</p>
+        <p begin='9s' end='12s'>Next line after interlude</p>
+        </div></body></tt>
+        """.utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
+        view.automaticDisplayUpdates = false
+        view.configuration.timing.enabled = false
+        view.configuration.preserveCompletedHighlight = false
+        view.configuration.spring = false
+        view.configuration.blur = false
+        view.configuration.alignAnchor = .top
+        view.configuration.alignPosition = 0.075
+        view.configuration.motion.focusInterludeSlot = true
+        try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
+
+        let playing = view.render(at: 0.5)
+        let alignY = Double(view.bounds.height) * view.configuration.alignPosition
+        XCTAssertEqual(playing.groups[0].y, alignY, accuracy: 0.5)
+
+        // Check the 20 ms pre-exit lookahead right before row 0 finishes:
+        // row 1 must NEVER move downward before the stack shifts up.
+        let preExit = view.render(at: 1.49) // media = 1.99s
+        XCTAssertLessThanOrEqual(preExit.groups[1].y, playing.groups[1].y + 0.01)
+
+        // Enter the mid-song interlude: row 0 must scroll UP out of the focus
+        // slot, and the interlude dots must occupy the top focus slot directly
+        // above row 1.
+        let inGap = view.render(at: 4.0)
+        let dots = try XCTUnwrap(inGap.interlude)
+        XCTAssertLessThan(inGap.groups[0].y, playing.groups[0].y - 20)
+        XCTAssertLessThan(inGap.groups[1].y, playing.groups[1].y - 1)
+        let markerHeight = view.configuration.fontSize
+        let markerMargin = markerHeight * 0.4
+        XCTAssertEqual(dots.y, alignY + markerMargin + markerHeight / 2, accuracy: 0.5)
+        XCTAssertEqual(inGap.groups[1].y, alignY + markerHeight + markerMargin * 2, accuracy: 0.5)
+
+        // During the 0.25 s window after `interlude.range.end` (media = 8.75..9.0)
+        // and before row 1 starts singing, row 0 must NOT drop back down and
+        // row 1 must move strictly upward into `alignY`.
+        let postGapBeforeLine1 = view.render(at: 8.35) // media = 8.85s
+        XCTAssertNil(postGapBeforeLine1.interlude)
+        XCTAssertEqual(postGapBeforeLine1.groups[0].y, inGap.groups[0].y, accuracy: 0.5)
+        XCTAssertEqual(postGapBeforeLine1.groups[1].y, alignY, accuracy: 0.5)
+
+        // When row 1 starts singing, it stays cleanly at `alignY` with zero bounce.
+        let nextPlaying = view.render(at: 9.0)
+        XCTAssertNil(nextPlaying.interlude)
+        XCTAssertEqual(nextPlaying.groups[0].y, inGap.groups[0].y, accuracy: 0.5)
+        XCTAssertEqual(nextPlaying.groups[1].y, alignY, accuracy: 0.5)
+    }
 }

@@ -196,4 +196,65 @@ final class TimingPolicyTests: XCTestCase {
         XCTAssertEqual(words[1].range.start, 0.8925, accuracy: 0.0001)
         XCTAssertEqual(words[1].range.end, 1.4, accuracy: 0.0001)
     }
+
+    func testBridgeShortGapClosesBriefInterLinePausesWithoutTouchingWordsOrLongGaps() {
+        let line0 = LyricLine(
+            id: "l0",
+            range: .init(1.0, 3.2),
+            words: [LyricWord(id: "w0", text: "First", range: .init(1.0, 3.2))],
+            isWordTimed: true
+        )
+        // 0.8s gap -> should be bridged (<= 2.0s)
+        let line1 = LyricLine(
+            id: "l1",
+            range: .init(4.0, 6.5),
+            words: [LyricWord(id: "w1", text: "Second", range: .init(4.0, 6.5))],
+            isWordTimed: true
+        )
+        // 3.0s gap -> should NOT be bridged (> 2.0s)
+        let line2 = LyricLine(
+            id: "l2",
+            range: .init(9.5, 11.0),
+            words: [LyricWord(id: "w2", text: "Third", range: .init(9.5, 11.0))],
+            isWordTimed: true
+        )
+        // 5.0s interlude gap -> must remain open even if maxGap > 4.0
+        let line3 = LyricLine(
+            id: "l3",
+            range: .init(16.0, 18.0),
+            words: [LyricWord(id: "w3", text: "Fourth", range: .init(16.0, 18.0))],
+            isWordTimed: true
+        )
+        let document = LyricsDocument(
+            groups: [line0, line1, line2, line3].map { LyricGroup(main: $0) },
+            title: "bridge-short-gap",
+            duration: 20,
+            diagnostics: []
+        )
+        var configuration = LyricsConfiguration()
+        configuration.timing.enabled = false
+        configuration.timing.bridgeShortGap = 2.0
+
+        let prepared = TimingPolicy.prepare(document, configuration)
+        XCTAssertEqual(prepared[0].main.range.end, 4.0, accuracy: 0.0001)
+        // Word range stays untouched so karaoke highlight timing is unchanged.
+        XCTAssertEqual(prepared[0].main.words[0].range.end, 3.2, accuracy: 0.0001)
+        // Long pause (> 2.0s) and interlude (>= 4.0s) remain untouched.
+        XCTAssertEqual(prepared[1].main.range.end, 6.5, accuracy: 0.0001)
+        XCTAssertEqual(prepared[2].main.range.end, 11.0, accuracy: 0.0001)
+        // Seamless single-frame handoff across the bridged gap.
+        var timeline = LyricsTimeline(
+            bounds: prepared.map(\.range),
+            profile: configuration.profile,
+            preserveParallelHighlight: false
+        )
+        let duringGap = timeline.update(3.6)
+        XCTAssertEqual(duringGap.playing, [0])
+        XCTAssertEqual(duringGap.focus, 0)
+        let atNextStart = timeline.update(4.0)
+        XCTAssertEqual(atNextStart.playing, [1])
+        XCTAssertEqual(atNextStart.focus, 1)
+        // Interlude between line2 (11.0) and line3 (16.0) is preserved.
+        XCTAssertFalse(timeline.interludes.isEmpty)
+    }
 }

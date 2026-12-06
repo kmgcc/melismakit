@@ -241,6 +241,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// AMLL's delta-driven InterludeDots and prevents a second scale-in.
     private var gapLastMedia = -Double.infinity
     private var lastFocus = -1
+    private var lastFocusedInterlude = false
+    private var postInterludeFocusIndex: Int?
     private var lastFocusTime: Double?
     /// A document load starts rows below the viewport. A surface that was
     /// hidden and becomes visible again uses the separate gather animation so
@@ -374,7 +376,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         layoutEngine.beginInstall()
         self.document = document
         groups.forEach { $0.teardown() }; groups.removeAll()
-        rebuildTimeline(); interaction.resume(); gapIdentity = nil; gapLastMedia = -Double.infinity; lastFocus = -1
+        rebuildTimeline(); interaction.resume(); gapIdentity = nil; gapLastMedia = -Double.infinity; lastFocus = -1; lastFocusedInterlude = false; postInterludeFocusIndex = nil
         pendingEntryAnimation = .load
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
@@ -402,7 +404,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         setDotsHidden(true)
         bottom.string = nil
         clock.synchronize(time:time,playing:playing,host:hostTime,force:true)
-        interaction.resume(); gapIdentity = nil; gapLastMedia = -Double.infinity; lastFocus = -1
+        interaction.resume(); gapIdentity = nil; gapLastMedia = -Double.infinity; lastFocus = -1; lastFocusedInterlude = false; postInterludeFocusIndex = nil
         pendingEntryAnimation = nil
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
@@ -837,14 +839,40 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let gap = snapshot.interlude
         let introInterlude = gap?.anchor == -1
         let focusIndex = min(max(0,focus),groups.count)
-        // An interlude is a real slot in the vertical stack. For a normal
-        // gap the marker sits between two real row boundaries. At the start
-        // of a song, however, the marker is centred on the virtual active
-        // row, so the inserted distance must also include half of that
-        // row's measured height. This is the part the old font-size-only
-        // offset missed: a tall first row could consume the entire gap.
+        let interludeSlotsEmpty = snapshot.playing.isEmpty && snapshot.highlighted.isEmpty
+        if seek || !interludeSlotsEmpty || !configuration.motion.focusInterludeSlot {
+            postInterludeFocusIndex = nil
+        }
+        // When `focusInterludeSlot` is enabled (Apple Music iOS style):
+        // 1. Wait until the outgoing line actually leaves `playing`/`highlighted`
+        //    before inserting `gapHeight` (avoids the 20 ms pre-exit lookahead
+        //    pushing the next row downward before the stack shifts up).
+        // 2. Once a mid-song interlude finishes (0.25 s before the next line's
+        //    authored start), keep the stack anchored on `anchor + 1` via
+        //    `postInterludeFocusIndex` instead of snapping back to `anchor` and
+        //    dropping the completed row back down into view.
+        let activeMidSongInterlude = configuration.motion.focusInterludeSlot
+            && gap != nil
+            && !introInterlude
+            && interludeSlotsEmpty
+            && (gap!.anchor + 1) < offsets.count
+        if activeMidSongInterlude {
+            postInterludeFocusIndex = gap!.anchor + 1
+        }
+        let heldPostInterludeIndex: Int? = {
+            guard configuration.motion.focusInterludeSlot,
+                  gap == nil,
+                  interludeSlotsEmpty,
+                  let next = postInterludeFocusIndex,
+                  next < offsets.count else { return nil }
+            return next
+        }()
+        let shouldInsertInterludeGap = gap != nil && (!configuration.motion.focusInterludeSlot || introInterlude || activeMidSongInterlude)
         let gapHeight: Double = {
-            guard gap != nil else { return 0 }
+            guard shouldInsertInterludeGap else { return 0 }
+            if configuration.motion.focusInterludeSlot {
+                return interludeSlotHeight
+            }
             guard introInterlude, focusIndex < heights.count else {
                 return interludeSlotHeight
             }
@@ -852,30 +880,34 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 + interludeMarkerHeight / 2
                 + interludeMarkerMargin
         }()
-        if let gap {
+        if shouldInsertInterludeGap, let gap {
             for i in offsets.indices where i>=gap.anchor+1 { offsets[i] += gapHeight }
         }
         let alignOffset = configuration.alignOffset.isFinite ? configuration.alignOffset : 0
+        let focusInterlude = activeMidSongInterlude
+        let effectiveAnchorIndex = heldPostInterludeIndex ?? focusIndex
+        let focusInterludeChanged = (focusInterlude != lastFocusedInterlude)
+        lastFocusedInterlude = focusInterlude
+        let focusTransition = focusChanged || focusInterludeChanged
+        if focusInterludeChanged { lastFocusTime = now }
+        let interludeSlotTop = focusInterlude ? (offsets[gap!.anchor + 1] - gapHeight) : 0
+        let anchorOffset = focusInterlude ? interludeSlotTop : offsets[effectiveAnchorIndex]
         // For an intro gap the marker owns the active height. Keep the stack
         // origin at the normal active anchor instead of subtracting the
         // inserted spacing; the first lyric then lands directly below it.
         let baseOrigin = bounds.height*configuration.alignPosition
-            - offsets[focusIndex]
+            - anchorOffset
             + (introInterlude ? gapHeight : 0)
-        // The interlude is an inserted slot between two rows. Subtracting its
-        // height from the entire stack origin moves the completed row upward
-        // exactly when the gap starts, which is the visible jump seen after
-        // “阖上眼我就是自由灵魂”. When the next row becomes the focus its
-        // offset already includes the slot, so no special origin shift is
-        // needed here.
         // Keep the same boundary model as AMLL's LayoutCalculator: the
         // minimum reaches the first group before focus, while the maximum
         // places the end of the lyric stack around the viewport midpoint.
-        scrollBoundary.min = -offsets[focusIndex]
-        scrollBoundary.max = max(scrollBoundary.min,baseOrigin+(offsets.last ?? 0)-bounds.height/2)
+        scrollBoundary.min = min(0, -anchorOffset)
+        scrollBoundary.max = max(0, scrollBoundary.min, baseOrigin+(offsets.last ?? 0)-bounds.height/2)
         interaction.offset = max(scrollBoundary.min,min(scrollBoundary.max,interaction.offset))
         var origin = baseOrigin
-        let anchorHeight = focusIndex<heights.count ? heights[focusIndex] : configuration.fontSize*2
+        let anchorHeight = focusInterlude
+            ? gapHeight
+            : (effectiveAnchorIndex<heights.count ? heights[effectiveAnchorIndex] : configuration.fontSize*2)
         if configuration.alignAnchor == .center { origin -= anchorHeight/2 }
         if configuration.alignAnchor == .bottom { origin -= anchorHeight }
         origin -= interaction.offset + alignOffset
@@ -892,8 +924,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         } else if !startingEntry, runningEntryAnimation == nil, !reflowInProgress, !focusChanged, !seek, !groups.isEmpty {
             prewarmUpcomingContent(focus: focus, origin: origin, offsets: offsets, now: now, scale: scale)
         }
-        let focusVisualLineWeight = groups.indices.contains(focusIndex)
-            ? groups[focusIndex].layout.visualLineWeight
+        let focusVisualLineWeight = groups.indices.contains(effectiveAnchorIndex)
+            ? groups[effectiveAnchorIndex].layout.visualLineWeight
             : 1.0
         let configuredSpring = configuration.effectivePositionSpring(visualLineWeight: focusVisualLineWeight)
         let position = seekPreview
@@ -937,7 +969,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // Snapshot capture stays on the main thread. Keep only one row per view
         // in flight, and defer baking across the opening 60 ms of a focus switch
         // so 120 Hz spring starts never hitch on synchronous layer capture.
-        let deferBakeForFocus = focusChanged || (clock.isPlaying && lastFocusTime.map { (now - $0) < 0.06 } == true)
+        let deferBakeForFocus = focusTransition || (clock.isPlaying && lastFocusTime.map { (now - $0) < 0.06 } == true)
         var bakeBudget = (deferBakeForFocus || groups.contains(where: \.isBlurBakePending)) ? 0 : 1
         let bakeContentVariant = clock.isPlaying ? 1 : 0
         let maxBlur = max(configuration.motion.blurRadius, configuration.motion.maximumBlurRadius)
@@ -1009,7 +1041,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                         delay = min(0.55, forwardFocusBaseDelay + Double(i - focusIndex) * configuration.motion.clickStagger)
                     }
                 } else {
-                    delay = focusChanged && !seekPreview ? stagger : 0
+                    delay = focusTransition && !seekPreview ? stagger : 0
                 }
                 if seekCascade { group.cascadeStart = now+delay }
                 let remainingDelay = now < cascadeUntil ? max(0,group.cascadeStart-now) : delay
@@ -1443,6 +1475,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
         let introMarkerY: Double? = {
             guard introInterlude else { return nil }
+            if configuration.motion.focusInterludeSlot, configuration.alignAnchor == .top {
+                let slotTop = bounds.height * configuration.alignPosition - interaction.offset - alignOffset
+                return slotTop + interludeMarkerMargin + interludeMarkerHeight / 2
+            }
             // `LyricsInterludeFrame.y` is a center coordinate. Resolve the
             // normal focused row first, then remove the intro virtual slot
             // from its offset. This keeps .top/.center/.bottom semantics
@@ -1455,14 +1491,19 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // first lyric will use after the intro slot is removed.
             return normalOrigin + anchorHeight/2 - interaction.offset - alignOffset
         }()
-        let interludeFrame = updateDots(
-            snapshot,
-            media: media,
-            now: now,
-            frames: frames,
-            leadingXs: leadingXs,
-            introMarkerY: introMarkerY
-        )
+        let interludeFrame = shouldInsertInterludeGap
+            ? updateDots(
+                snapshot,
+                media: media,
+                now: now,
+                frames: frames,
+                leadingXs: leadingXs,
+                introMarkerY: introMarkerY
+            )
+            : {
+                setDotsHidden(true)
+                return nil
+            }()
         let bottomText = configuration.bottomText
         if lastBottomText != bottomText {
             bottom.string = bottomText

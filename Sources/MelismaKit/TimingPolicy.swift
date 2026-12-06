@@ -77,6 +77,9 @@ enum TimingPolicy {
         convertExcessiveBackgroundLines(&flat)
         syncMainAndBackgroundTimes(&flat)
         cleanUnintentionalLineOverlaps(&flat)
+        if timing.bridgeShortGap.isFinite, timing.bridgeShortGap > 0 {
+            bridgeShortInterLineGaps(&flat, maxGap: timing.bridgeShortGap)
+        }
 
         guard timing.enabled, !flat.isEmpty else {
             restore(flat, into: &groups)
@@ -265,6 +268,28 @@ enum TimingPolicy {
             let attachedBackground = index + 1
             if attachedBackground < lines.count, lines[attachedBackground].line.isBackground {
                 lines[attachedBackground].line.range.end = max(lines[attachedBackground].line.range.start,boundary)
+            }
+        }
+    }
+
+    /// Extend a foreground line's active end across a brief inter-line breath
+    /// (`0 < gap <= maxGap`) to meet the next foreground line's start so the
+    /// row does not shrink and blur in place right before scrolling away.
+    /// Word timestamps remain untouched and longer pauses / interludes remain open.
+    private static func bridgeShortInterLineGaps(_ lines: inout [FlatLine], maxGap: Double) {
+        guard lines.count > 1, maxGap > 0 else { return }
+        let limit = min(maxGap, 3.5)
+        for index in lines.indices.dropLast() {
+            guard !lines[index].line.isBackground else { continue }
+            var nextMain = index + 1
+            while nextMain < lines.count, lines[nextMain].line.isBackground { nextMain += 1 }
+            guard nextMain < lines.count else { continue }
+            let end = lines[index].line.range.end
+            let nextStart = lines[nextMain].line.range.start
+            guard end.isFinite, nextStart.isFinite else { continue }
+            let gap = nextStart - end
+            if gap > 0, gap <= limit {
+                lines[index].line.range.end = nextStart
             }
         }
     }

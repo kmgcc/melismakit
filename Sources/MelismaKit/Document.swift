@@ -483,6 +483,10 @@ public struct LyricsMotionConfiguration: Equatable, Sendable {
     /// count (shorter for single-line lyrics, longer for 2-3+ wrapped lines),
     /// matching Apple Music's dynamic line-switch rhythm.
     public var dynamicSpringDuration: Bool = true
+    /// Promotes mid-song interludes into the active focus slot by scrolling the
+    /// completed lyric row upward out of focus (matching Apple Music on iOS)
+    /// instead of leaving the completed row pinned above the interlude dots.
+    public var focusInterludeSlot: Bool = false
     public var clickStagger: Double = 0.055
     public var backgroundTransition: Double = 0.35
     /// Resize/configuration reflow uses a critically damped track by default.
@@ -522,6 +526,12 @@ public struct LyricsTimingConfiguration: Equatable, Sendable {
     public var globalAdvance: Double = 0
     public var leadIn: Double = 0.6
     public var nearSwitchGap: Double = 0.16
+    /// Maximum inter-line gap (in seconds) to bridge by extending the outgoing
+    /// foreground line's active end to meet the next line's start. Applies even
+    /// when `enabled == false` so hosts managing their own clock advance avoid
+    /// brief empty-focus gaps without shifting word timestamps or swallowing
+    /// longer pauses / interludes (capped below 3.5 s). Defaults to `0` (off).
+    public var bridgeShortGap: Double = 0
     public init() {}
 }
 
