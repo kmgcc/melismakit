@@ -67,124 +67,15 @@ dependencies: [
 
 ## 快速接入
 
-### SwiftUI（macOS / iOS / iPadOS 通用）
+`LyricsView` 统一提供 macOS（`NSView`）与 iOS / iPadOS（`UIView`）原生视图，SwiftUI 通过 `MelismaKitViewRepresentable` 挂载；宿主只需传入 TTML 数据与当前播放时间（秒），并响应 `onSeek`、`onUserScroll`、`onLongPress` 等交互回调。
 
-`LyricsView` 持有渲染、计时与交互状态。在控制器或模型中持有该视图实例，SwiftUI 通过 `MelismaKitViewRepresentable` 直接挂载：
-
-```swift
-import MelismaKit
-import MelismaKitSwiftUI
-import SwiftUI
-
-@MainActor
-final class LyricsController: ObservableObject {
-    let view = LyricsView(frame: .zero)
-    var onSeek: ((Double) -> Void)?
-
-    init() {
-        var configuration = LyricsConfiguration()
-        configuration.fontSize = 32
-        configuration.showTranslation = true
-        view.configuration = configuration
-        view.onSeek = { [weak self] mediaTime in
-            self?.onSeek?(mediaTime)
-        }
-    }
-
-    func load(_ ttml: Data, at mediaTime: Double, playing: Bool) throws {
-        try view.load(ttml: ttml, time: mediaTime, playing: playing)
-    }
-
-    func update(mediaTime: Double, playing: Bool) {
-        view.synchronize(time: mediaTime, playing: playing)
-    }
-}
-
-struct LyricsPanel: View {
-    @StateObject private var controller = LyricsController()
-    let ttml: Data
-
-    var body: some View {
-        MelismaKitViewRepresentable(view: controller.view)
-            .task { try? controller.load(ttml, at: 0, playing: false) }
-    }
-}
-```
-
-### AppKit 与 UIKit
-
-`LyricsView` 继承自 `MelismaPlatformView`（macOS 为 `NSView`，iOS / iPadOS 为 `UIView`），两端的加载与同步接口完全一致：
-
-```swift
-import MelismaKit
-
-let lyricsView = LyricsView(frame: .zero)
-try lyricsView.load(ttml: ttmlData, time: mediaTime, playing: isPlaying)
-
-// 播放、暂停或进度更新时同步当前媒体时间（单位：秒）
-lyricsView.synchronize(time: mediaTime, playing: isPlaying)
-```
-
-### 同步时间与点击跳转
-
-`load`、`install` 与 `synchronize` 均接收单位为秒的媒体时间。`LyricsView` 会在两次采样之间按 `hostTime` 自动插值，宿主只需在状态变化或常规进度回调时同步，无需自行起高频定时器：
-
-```swift
-func seek(to mediaTime: Double, cascade: Bool = false) {
-    player.seek(to: mediaTime)
-    lyricsView.synchronize(
-        time: mediaTime,
-        playing: player.isPlaying,
-        seek: true,
-        motion: cascade ? .cascade : .immediate
-    )
-}
-```
-
-- 拖动进度条时使用 `motion: .immediate`，歌词栈立即对齐。
-- 响应 `onSeek` 点击歌词跳转时使用 `motion: .cascade`，播放级联跟进动画。
-
-### 后台异步解码
-
-较大的 TTML 文件可在后台线程解码，完成后再安装到视图：
-
-```swift
-@MainActor
-func loadInBackground(_ data: Data, into view: LyricsView) async throws {
-    let document = try await TTMLDecoder().decodeAsync(data)
-    view.install(document: document, time: 0, playing: false)
-}
-```
-
-解码失败时抛出 `LyricsError.invalidTTML`，原有歌词画面保持不变。更多生命周期管理、缓存释放、多视图同步与 iOS ProMotion 配置见 [接入指南](Documentation/INTEGRATION.md)。
+完整的 SwiftUI / AppKit / UIKit 接入示例、播放时间同步、点击级联跳转、后台异步解码、生命周期管理及 iOS ProMotion 120 Hz 配置，请参阅 **[接入指南](Documentation/INTEGRATION.md)**。
 
 ## 自定义配置
 
-所有外观、排版、色彩与动画参数都通过值类型 `LyricsConfiguration` 配置，修改后即时生效：
+字号与中英文字体、色板、景深模糊、滚动弹簧、对唱/伴唱与 Ruby 显隐、间奏焦点、渲染倍率与帧率上限均通过值类型 `LyricsConfiguration` 实时调整。
 
-```swift
-var configuration = LyricsConfiguration()
-configuration.fontName = LyricsConfiguration.systemFontName
-configuration.fontNameCJK = "PingFang SC"
-configuration.fontSize = 34
-configuration.alignPosition = 0.32
-configuration.springDuration = 0.55
-configuration.springBounce = 0.75
-configuration.showTranslation = true
-configuration.showRuby = true
-configuration.palette.mainActive = .white
-configuration.palette.mainInactive = LyricsColor(0.52, 0.55, 0.60)
-configuration.inactiveRowOpacity = 0.9
-configuration.motion.focusInterludeSlot = true
-configuration.fpsCap = 60
-configuration.renderScale = 0.75
-lyricsView.configuration = configuration
-```
-
-- 滚动弹簧默认随当前行实际显示行数动态调节时长，可通过 `springDuration`、`springBounce` 与 `motion.dynamicSpringDuration` 调整；如需完全接管物理参数，可直接指定 `positionSpring`。
-- 手动滚动浏览时可通过 `onUserScroll` 联动隐藏或恢复播放器控件；长按歌词行默认提供复制菜单（支持通过 `contextMenuItems` 追加自定义菜单项），也可设置 `onLongPress` 接管长按事件以实现歌词分享等交互。
-
-完整配置项、平台默认值与常用预设见 [配置参考](Documentation/CONFIGURATION.md)。
+全部配置项、macOS / iOS 默认值差异与常用预设组合，请参阅 **[配置参考](Documentation/CONFIGURATION.md)**。
 
 ## 歌词格式支持
 
