@@ -6,7 +6,9 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从应�
 
 歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 AppKit / UIKit、Core Text 与 Core Animation 上。
 
-![MelismaKit 渲染对唱歌词：注音、罗马音、翻译与逐字高亮](Documentation/images/hero.png)
+<img src="Documentation/images/playback-preview.webp" width="688" alt="两首歌的歌词截图，展示逐字高亮、对唱和中文翻译">
+
+<img src="Documentation/images/playback.gif" width="688" alt="两首歌的并排歌词播放预览">
 
 ## 特性
 
