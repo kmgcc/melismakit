@@ -258,6 +258,8 @@ final class GlyphLayers {
                 highlightOpacity = highlightVisible ? opacity*(background ? config.palette.backgroundKaraokeOpacity : 1) : 0
             } else {
                 let color = background ? config.palette.backgroundKaraoke : config.palette.mainActive
+                let bgScale = background ? Curves.clamp(config.palette.backgroundKaraokeOpacity) : 1
+                let scaledOpacity = opacity * bgScale
                 baseColor = color
                 highColor = color
 
@@ -265,11 +267,11 @@ final class GlyphLayers {
                 // it in whichever ink channel is currently visible so the same
                 // renderer works for both the window and fullscreen surfaces.
                 if baseVisible {
-                    baseOpacity = opacity
+                    baseOpacity = scaledOpacity
                     highlightOpacity = 0
                 } else if highlightVisible {
                     baseOpacity = 0
-                    highlightOpacity = opacity
+                    highlightOpacity = scaledOpacity
                 } else {
                     baseOpacity = 0
                     highlightOpacity = 0
@@ -292,6 +294,7 @@ final class GlyphLayers {
             baseOpacity = baseVisible ? (subline ? 1 : background ? config.palette.backgroundBaseOpacity : 1) : 0
             highlightOpacity = highlightVisible && !subline ? lifetime*(background ? config.palette.backgroundKaraokeOpacity : 1) : 0
         } else {
+            let bgScale = background ? Curves.clamp(config.palette.backgroundKaraokeOpacity) : 1
             if lineTimed && !subline {
                 // A line-level LRC span still needs a visible left-to-right
                 // sweep. Keep its inactive ink opaque and use the same mask
@@ -299,24 +302,28 @@ final class GlyphLayers {
                 // to a flat, already-bright colour.
                 baseColor = config.palette.mainInactive
                 highColor = config.palette.mainActive
-                baseOpacity = baseVisible ? 1 : 0
-                highlightOpacity = highlightVisible ? lifetime : 0
+                baseOpacity = baseVisible ? bgScale : 0
+                highlightOpacity = highlightVisible ? lifetime * bgScale : 0
             } else if subline {
                 // Respect `config.palette.translation` uniformly across both
                 // word-timed and line-timed documents so translation opacity
                 // never diverges between lyric sources.
                 baseColor = config.palette.translation
                 highColor = config.palette.translation
-                baseOpacity = baseVisible ? 1 : 0
+                baseOpacity = baseVisible ? bgScale : 0
                 highlightOpacity = 0
             } else {
                 // Dynamic rows retain the composited alpha model used by the
-                // native window surface.
+                // native window surface, scaling background vocals by
+                // `palette.backgroundKaraokeOpacity` so they sit below the
+                // main line consistently across macOS and iOS.
+                let scaledDark = darkAlpha * bgScale
+                let scaledBright = brightAlpha * bgScale
                 baseColor = config.palette.mainActive
                 highColor = config.palette.mainActive
-                baseOpacity = baseVisible ? darkAlpha : 0
+                baseOpacity = baseVisible ? scaledDark : 0
                 highlightOpacity = highlightVisible
-                    ? max(0,(brightAlpha-darkAlpha)/max(0.0001,1-darkAlpha))
+                    ? max(0,(scaledBright-scaledDark)/max(0.0001,1-scaledDark))
                     : 0
             }
         }

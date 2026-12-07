@@ -506,4 +506,29 @@ final class LayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(naturalRows, balancedRows)
         XCTAssertLessThanOrEqual(naturalRows, 3)
     }
+
+    func testNaturalBreaksPreventSingleCharacterCJKOrphan() {
+        // 7 CJK characters in a 6-character column: greedy wrapping would leave
+        // "身" alone on line 2; anti-orphan pulls "身外" down to form "身外身".
+        let texts = ["还要", "见", "那", "身外", "身"]
+        let widths = [60.0, 30.0, 30.0, 60.0, 30.0]
+        let breaks = naturalBreaks(widths: widths, texts: texts, width: 180.0)
+        XCTAssertEqual(breaks, [3])
+    }
+
+    func testNaturalBreaksPreventSingleShortLatinWordOrphan() {
+        // Greedy wrapping would leave "me" alone on line 2; anti-orphan pulls "on" down.
+        let texts = ["You", " ", "should", " ", "bet", " ", "on", " ", "me"]
+        let widths = [45.0, 10.0, 75.0, 10.0, 40.0, 10.0, 30.0, 10.0, 35.0]
+        let breaks = naturalBreaks(widths: widths, texts: texts, width: 230.0)
+        XCTAssertEqual(breaks, [6])
+    }
+
+    func testNaturalBreaksKeepWideSingleWordOnLastLine() {
+        // A single long word taking >= 45% of the line width is not treated as an orphan.
+        let texts = ["Beyond", " ", "the", " ", "extraordinary"]
+        let widths = [80.0, 10.0, 40.0, 10.0, 140.0]
+        let breaks = naturalBreaks(widths: widths, texts: texts, width: 220.0)
+        XCTAssertEqual(breaks, [4])
+    }
 }

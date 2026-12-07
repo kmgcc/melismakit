@@ -818,6 +818,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
         var heights: [Double] = []
         heights.reserveCapacity(groups.count)
+        var layoutHeights: [Double] = []
+        layoutHeights.reserveCapacity(groups.count)
         for (i,group) in groups.enumerated() {
             let active = snapshot.playing.contains(i)
             // AMLL's buffered foreground rows are presentation-active even
@@ -837,9 +839,22 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             if seek { group.reveal.snap(expanded ? 1 : 0) }
             group.scale.resolve(now)
             let reveal = group.reveal.value(now)
-            heights.append(group.layout.collapsedHeight+(group.layout.expandedHeight-group.layout.collapsedHeight)*reveal)
+            let visualHeight = group.layout.collapsedHeight+(group.layout.expandedHeight-group.layout.collapsedHeight)*reveal
+            heights.append(visualHeight)
+            // When spring positioning is active, stack targets must use the
+            // target expanded/collapsed height immediately instead of chasing
+            // `reveal` frame-by-frame. Otherwise, rows below an activating
+            // background group initially aim at the collapsed Y, lose their
+            // stagger delay on the very next frame as `reveal` ticks up (under
+            // `.top` alignment, before the active row itself starts moving),
+            // and overshoot into the background line before bouncing back down.
+            layoutHeights.append(
+                configuration.spring
+                    ? (expanded ? group.layout.expandedHeight : group.layout.collapsedHeight)
+                    : visualHeight
+            )
         }
-        var offsets = [0.0]; offsets.reserveCapacity(heights.count + 1); for height in heights { offsets.append(offsets.last!+height) }
+        var offsets = [0.0]; offsets.reserveCapacity(layoutHeights.count + 1); for height in layoutHeights { offsets.append(offsets.last!+height) }
         let gap = snapshot.interlude
         let introInterlude = gap?.anchor == -1
         let focusIndex = min(max(0,focus),groups.count)
@@ -874,13 +889,13 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let shouldInsertInterludeGap = gap != nil && (!configuration.motion.focusInterludeSlot || introInterlude || activeMidSongInterlude)
         let gapHeight: Double = {
             guard shouldInsertInterludeGap else { return 0 }
-            if configuration.motion.focusInterludeSlot {
+            if configuration.motion.focusInterludeSlot, configuration.alignAnchor == .top {
                 return interludeSlotHeight
             }
-            guard introInterlude, focusIndex < heights.count else {
+            guard introInterlude, focusIndex < layoutHeights.count else {
                 return interludeSlotHeight
             }
-            return heights[focusIndex] / 2
+            return layoutHeights[focusIndex] / 2
                 + interludeMarkerHeight / 2
                 + interludeMarkerMargin
         }()
@@ -911,7 +926,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         var origin = baseOrigin
         let anchorHeight = focusInterlude
             ? gapHeight
-            : (effectiveAnchorIndex<heights.count ? heights[effectiveAnchorIndex] : configuration.fontSize*2)
+            : (effectiveAnchorIndex<layoutHeights.count ? layoutHeights[effectiveAnchorIndex] : configuration.fontSize*2)
         if configuration.alignAnchor == .center { origin -= anchorHeight/2 }
         if configuration.alignAnchor == .bottom { origin -= anchorHeight }
         origin -= interaction.offset + alignOffset
@@ -928,10 +943,17 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         } else if !startingEntry, runningEntryAnimation == nil, !reflowInProgress, !focusChanged, !seek, !groups.isEmpty {
             prewarmUpcomingContent(focus: focus, origin: origin, offsets: offsets, now: now, scale: scale)
         }
-        let focusVisualLineWeight = groups.indices.contains(effectiveAnchorIndex)
-            ? groups[effectiveAnchorIndex].layout.visualLineWeight
-            : 1.0
-        let configuredSpring = configuration.effectivePositionSpring(visualLineWeight: focusVisualLineWeight)
+        let focusInterLineGap: Double? = {
+            guard !seek, !returning,
+                  let document,
+                  effectiveAnchorIndex > 0,
+                  effectiveAnchorIndex < document.groups.count else { return nil }
+            let previousEnd = document.groups[effectiveAnchorIndex - 1].main.range.end
+            let currentStart = document.groups[effectiveAnchorIndex].main.range.start
+            guard previousEnd.isFinite, currentStart.isFinite else { return nil }
+            return max(0, currentStart - previousEnd)
+        }()
+        let configuredSpring = configuration.effectivePositionSpring(interLineGap: focusInterLineGap)
         let position = seekPreview
             ? .nonBouncyPosition(from: configuredSpring)
             : configuredSpring
@@ -944,7 +966,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         if immediateSeek { cascadeUntil = 0 }
         let firstCurrentVisible = groups.firstIndex { $0.y.value(now)+$0.layout.expandedHeight >= 0 }
         let lastCurrentVisible = groups.lastIndex { $0.y.value(now) <= bounds.height }
-        let firstTargetVisible = groups.indices.first { origin+offsets[$0]+heights[$0] >= 0 }
+        let firstTargetVisible = groups.indices.first { origin+offsets[$0]+layoutHeights[$0] >= 0 }
         let lastTargetVisible = groups.indices.last { origin+offsets[$0] <= bounds.height }
         let focusCurrentY = groups.indices.contains(focusIndex) ? groups[focusIndex].y.value(now) : 0
         let focusTargetY = offsets.indices.contains(focusIndex) ? origin+offsets[focusIndex] : focusCurrentY
@@ -1367,7 +1389,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     }
                     group.main.ensureContent(cache:cache,scale:scale,config:configuration,now:now)
                     group.background?.ensureContent(cache:cache,scale:scale,config:configuration,now:now)
-                        group.main.update(now:now,media:animationTime,floatTime:floatTime,active:group.active,alpha:group.alpha,background:false,config:configuration,playing:clock.isPlaying,seek:seek,highlightHold:highlightHold,highlightCatchUpProgress:highlightCatchUpProgress,highlightFadeDuration:highlightFadeDuration,preserveHighlight:parallelHighlight)
+                        group.main.update(now:now,media:animationTime,floatTime:floatTime,active:group.active,alpha:group.alpha,background:prepared[i].main.isBackground,config:configuration,playing:clock.isPlaying,seek:seek,highlightHold:highlightHold,highlightCatchUpProgress:highlightCatchUpProgress,highlightFadeDuration:highlightFadeDuration,preserveHighlight:parallelHighlight)
                 }
                 if let background = group.background {
                     // For a background-first group, AMLL's negative margin
@@ -1392,7 +1414,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                         position: CGPoint(x:duet ? background.layout.width : 0,y:0),
                         scale: bs
                     )
-                    background.setOpacity(configuration.usesOpaqueCompositing ? 1 : 0.4)
+                    background.setOpacity(1)
                     if !canReuseRasterizedContent {
                         background.update(now:now,media:animationTime,floatTime:floatTime,active:group.active,alpha:group.alpha,background:true,config:configuration,playing:clock.isPlaying,seek:seek,highlightHold:highlightHold,highlightCatchUpProgress:highlightCatchUpProgress,highlightFadeDuration:highlightFadeDuration,preserveHighlight:parallelHighlight)
                     }
@@ -1462,7 +1484,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 }
             }
             frames.append(.init(index:i,y:y,height:heights[i],scale:ms,backgroundScale:bs,backgroundSlide:0,opacity:group.opacity.value(now),blur:blur,active:group.active,maskPosition:group.main.renderedCursor))
-            if target+heights[i]>=0 && !seekCascade { stagger += baseDelay; if i>=focus { baseDelay /= 1.05 } }
+            if target+layoutHeights[i]>=0 && !seekCascade { stagger += baseDelay; if i>=focus { baseDelay /= 1.05 } }
         }
         if runningEntryAnimation != nil,
            groups.allSatisfy({ $0.y.settled(now) && $0.scale.settled(now) }) {

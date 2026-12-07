@@ -1,9 +1,11 @@
 #if os(macOS)
 import AppKit
 import AVFoundation
+import MelismaBackground
 import MelismaKit
 import QuartzCore
 import OSLog
+import UniformTypeIdentifiers
 
 @MainActor final class DemoController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private enum Sample: Int, CaseIterable {
@@ -29,7 +31,28 @@ import OSLog
         var usesAudio: Bool { self == .library }
     }
 
+    private enum BackdropArtworkPreset: Int, CaseIterable {
+        case sunsetNeon
+        case oceanAurora
+        case crimsonVelvet
+        case snowWhite
+
+        var title: String {
+            switch self {
+            case .sunsetNeon: return "Sunset Neon"
+            case .oceanAurora: return "Ocean Aurora"
+            case .crimsonVelvet: return "Crimson Velvet"
+            case .snowWhite: return "Snow White (Legibility)"
+            }
+        }
+    }
+
     private var window: NSWindow!
+    private let backdropView = FluidBackdropView(frame: .zero)
+    private let fluidBackdropToggle = NSButton(checkboxWithTitle: "Fluid backdrop", target: nil, action: nil)
+    private let artworkPresetPopup = NSPopUpButton()
+    private let simulateBeatToggle = NSButton(checkboxWithTitle: "Simulate beat", target: nil, action: nil)
+    private var beatTimer: Timer?
     private let lyrics = LyricsView(frame:.zero)
     private let play = NSButton(title:"Play",target:nil,action:nil)
     private let slider = NSSlider(value:0,minValue:0,maxValue:70,target:nil,action:nil)
@@ -109,16 +132,47 @@ import OSLog
         controls.addArrangedSubview(blends)
         let blendTest = NSButton(checkboxWithTitle:"Colored blend test",target:self,action:#selector(toggleBlendTest(_:)))
         controls.addArrangedSubview(blendTest)
-        lyrics.configuration.backdropColor = LyricsColor(0.055,0.075,0.12)
 
-        for view in [titleLabel,lyrics,controls] { view.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(view) }
+        let backdropRow = NSStackView(); backdropRow.orientation = .horizontal; backdropRow.spacing = 8
+        fluidBackdropToggle.target = self; fluidBackdropToggle.action = #selector(toggleFluidBackdrop(_:)); fluidBackdropToggle.state = .on
+        backdropRow.addArrangedSubview(fluidBackdropToggle)
+        artworkPresetPopup.addItems(withTitles: BackdropArtworkPreset.allCases.map(\.title))
+        artworkPresetPopup.target = self; artworkPresetPopup.action = #selector(changeBackdropArtwork(_:))
+        backdropRow.addArrangedSubview(artworkPresetPopup)
+        backdropRow.addArrangedSubview(NSButton(title: "Open Artwork…", target: self, action: #selector(openArtwork)))
+        simulateBeatToggle.target = self; simulateBeatToggle.action = #selector(toggleSimulateBeat(_:)); simulateBeatToggle.state = .on
+        backdropRow.addArrangedSubview(simulateBeatToggle)
+        controls.addArrangedSubview(backdropRow)
+
+        let controlsCard = NSView()
+        controlsCard.wantsLayer = true
+        controlsCard.layer?.backgroundColor = NSColor(srgbRed: 0.05, green: 0.06, blue: 0.09, alpha: 0.72).cgColor
+        controlsCard.layer?.cornerRadius = 12
+        controlsCard.translatesAutoresizingMaskIntoConstraints = false
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        controlsCard.addSubview(controls)
+
+        backdropView.translatesAutoresizingMaskIntoConstraints = false
+        backdropView.configuration = .standard
+        backdropView.isPlaying = false
+        backdropView.setArtwork(makeProceduralArtwork(for: .sunsetNeon), animated: false)
+        root.addSubview(backdropView)
+
+        lyrics.configuration.backdropColor = nil
+
+        for view in [titleLabel, lyrics, controlsCard] { view.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(view) }
         titleLabel.font = .systemFont(ofSize:14,weight:.semibold); titleLabel.lineBreakMode = .byTruncatingTail
         status.font = .monospacedSystemFont(ofSize:10,weight:.regular); status.textColor = .secondaryLabelColor
         clockLabel.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
         NSLayoutConstraint.activate([
+            backdropView.topAnchor.constraint(equalTo: root.topAnchor),
+            backdropView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            backdropView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            backdropView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             titleLabel.topAnchor.constraint(equalTo:root.topAnchor,constant:12),titleLabel.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),titleLabel.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),
-            lyrics.topAnchor.constraint(equalTo:titleLabel.bottomAnchor,constant:5),lyrics.leadingAnchor.constraint(equalTo:root.leadingAnchor),lyrics.trailingAnchor.constraint(equalTo:root.trailingAnchor),lyrics.bottomAnchor.constraint(equalTo:controls.topAnchor,constant:-10),
-            controls.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:18),controls.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-18),controls.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-18),
+            lyrics.topAnchor.constraint(equalTo:titleLabel.bottomAnchor,constant:5),lyrics.leadingAnchor.constraint(equalTo:root.leadingAnchor),lyrics.trailingAnchor.constraint(equalTo:root.trailingAnchor),lyrics.bottomAnchor.constraint(equalTo:controlsCard.topAnchor,constant:-10),
+            controlsCard.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:14),controlsCard.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-14),controlsCard.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14),
+            controls.topAnchor.constraint(equalTo:controlsCard.topAnchor,constant:10),controls.leadingAnchor.constraint(equalTo:controlsCard.leadingAnchor,constant:12),controls.trailingAnchor.constraint(equalTo:controlsCard.trailingAnchor,constant:-12),controls.bottomAnchor.constraint(equalTo:controlsCard.bottomAnchor,constant:-10),
             timing.widthAnchor.constraint(equalTo:controls.widthAnchor),slider.widthAnchor.constraint(greaterThanOrEqualToConstant:120)
         ])
         lyrics.onSeek = { [weak self] in self?.seek($0,motion:.cascade,playAfter:true) }
@@ -149,7 +203,14 @@ import OSLog
         RunLoop.main.add(timer!,forMode:.common)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func windowWillClose(_ notification: Notification) { timer?.invalidate(); catalogTask?.cancel(); lyrics.releaseRenderingResources(); player?.stop() }
+    func windowWillClose(_ notification: Notification) {
+        timer?.invalidate()
+        beatTimer?.invalidate()
+        catalogTask?.cancel()
+        lyrics.releaseRenderingResources()
+        backdropView.releaseRenderingResources()
+        player?.stop()
+    }
     private func makeMenu() {
         let menu = NSMenu(), app = NSMenuItem(); menu.addItem(app); let submenu = NSMenu(); app.submenu = submenu
         submenu.addItem(withTitle:"Quit MelismaKit Demo",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -215,13 +276,17 @@ import OSLog
         let now = CACurrentMediaTime(), current = time, playing = !clock.isPlaying
         clock.synchronize(time:current,playing:playing,host:now)
         if playing { player?.play() } else { player?.pause() }
-        lyrics.synchronize(time:current,playing:playing,hostTime:now); updateControls()
+        lyrics.synchronize(time:current,playing:playing,hostTime:now)
+        syncBackdropPlaybackState()
+        updateControls()
     }
     private func seek(_ time: Double, motion: LyricsSeekMotion = .immediate, playAfter: Bool = false) {
         let value = max(0,min(duration,time)), now = CACurrentMediaTime()
         player?.currentTime = value; clock.synchronize(time:value,playing:playAfter || clock.isPlaying,host:now)
         if playAfter { player?.play() }
-        lyrics.synchronize(time:value,playing:clock.isPlaying,seek:true,motion:motion,hostTime:now); updateControls()
+        lyrics.synchronize(time:value,playing:clock.isPlaying,seek:true,motion:motion,hostTime:now)
+        syncBackdropPlaybackState()
+        updateControls()
     }
     @objc private func scrub() { seek(slider.doubleValue) }
     @objc private func changeChannelBlend(_ sender: NSPopUpButton) {
@@ -263,12 +328,161 @@ import OSLog
         } else { window.backgroundColor = NSColor(srgbRed:0.055,green:0.075,blue:0.12,alpha:1) }
         lyrics.configuration.palette = palette
         let bg = window.backgroundColor.usingColorSpace(.sRGB)!
-        lyrics.configuration.backdropColor = LyricsColor(bg.redComponent,bg.greenComponent,bg.blueComponent)
+        lyrics.configuration.backdropColor = fluidBackdropToggle.state == .on ? nil : LyricsColor(bg.redComponent,bg.greenComponent,bg.blueComponent)
     }
     @objc private func toggleBlendTest(_ sender: NSButton) {
         let enabled = sender.state == .on
-        lyrics.configuration.backdropColor = enabled ? LyricsColor(0.36,0.2,0.3) : LyricsColor(0.055,0.075,0.12)
+        if enabled {
+            fluidBackdropToggle.state = .off
+            backdropView.isHidden = true
+            syncBackdropPlaybackState()
+        }
+        lyrics.configuration.backdropColor = enabled ? LyricsColor(0.36,0.2,0.3) : (fluidBackdropToggle.state == .on ? nil : LyricsColor(0.055,0.075,0.12))
         lyrics.configuration.palette.mainActive = enabled ? LyricsColor(0.25,0.7,0.6) : .white
+    }
+    @objc private func toggleFluidBackdrop(_ sender: NSButton) {
+        let enabled = sender.state == .on
+        backdropView.isHidden = !enabled
+        if enabled {
+            lyrics.configuration.backdropColor = nil
+        } else {
+            let bg = window.backgroundColor.usingColorSpace(.sRGB)!
+            lyrics.configuration.backdropColor = LyricsColor(bg.redComponent, bg.greenComponent, bg.blueComponent)
+        }
+        syncBackdropPlaybackState()
+    }
+    @objc private func changeBackdropArtwork(_ sender: NSPopUpButton) {
+        guard let preset = BackdropArtworkPreset(rawValue: sender.indexOfSelectedItem) else { return }
+        backdropView.setArtwork(makeProceduralArtwork(for: preset), animated: true)
+    }
+    @objc private func toggleSimulateBeat(_ sender: NSButton) {
+        syncBackdropPlaybackState()
+    }
+    @objc private func openArtwork() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .bmp]
+        panel.message = "Choose an artwork image (PNG/JPEG) to crossfade into FluidBackdropView"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
+            self?.artworkPresetPopup.selectItem(at: -1)
+            self?.backdropView.setArtwork(image, animated: true)
+        }
+    }
+    private func syncBackdropPlaybackState() {
+        let enabled = fluidBackdropToggle.state == .on
+        let active = enabled && clock.isPlaying
+        backdropView.isPlaying = active
+        if active && simulateBeatToggle.state == .on {
+            if beatTimer == nil {
+                let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updateSimulatedBeat() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                beatTimer = timer
+            }
+            updateSimulatedBeat()
+        } else {
+            beatTimer?.invalidate()
+            beatTimer = nil
+            backdropView.audioEnergy = .zero
+        }
+    }
+    private func updateSimulatedBeat() {
+        let t = max(0, time)
+        // 120 BPM = 2 beats per second (0.5s per beat)
+        let beats = t * 2.0
+        let beatPhase = beats - floor(beats)
+        let barBeat = Int(floor(beats)) % 4
+
+        // Punchy kick decay on every quarter beat (stronger on downbeats 0 & 2)
+        let kickAccent: Double = (barBeat == 0 || barBeat == 2) ? 1.0 : 0.72
+        let bass = Float(kickAccent * exp(-beatPhase * 6.5))
+
+        // Warm low-mid pulse following the groove
+        let lowMid = Float(0.32 + 0.50 * exp(-beatPhase * 3.8))
+
+        // Snare / vocal swell on beats 1 & 3 plus slow phrasing arc
+        let snareAccent: Double = (barBeat == 1 || barBeat == 3) ? 0.92 : 0.25
+        let phrase = 0.5 + 0.5 * sin(t * 0.85)
+        let midHigh = Float(min(1.0, snareAccent * exp(-beatPhase * 5.0) + 0.25 * phrase))
+
+        // Crisp 8th-note hi-hat presence shimmer
+        let eighthPhase = (beats * 2.0) - floor(beats * 2.0)
+        let presence = Float(0.22 + 0.58 * exp(-eighthPhase * 8.0))
+
+        backdropView.audioEnergy = BackdropAudioEnergy(
+            bass: bass,
+            lowMid: lowMid,
+            midHigh: midHigh,
+            presence: presence
+        )
+    }
+    private func makeProceduralArtwork(for preset: BackdropArtworkPreset) -> CGImage? {
+        let size = 256
+        let bytesPerRow = size * 4
+        var pixels = [UInt8](repeating: 0, count: size * bytesPerRow)
+
+        for y in 0..<size {
+            let fy = Float(y) / Float(size - 1)
+            for x in 0..<size {
+                let fx = Float(x) / Float(size - 1)
+                let r: Float
+                let g: Float
+                let b: Float
+
+                switch preset {
+                case .sunsetNeon:
+                    let sun = exp(-((fx - 0.30) * (fx - 0.30) + (fy - 0.28) * (fy - 0.28)) / 0.14)
+                    let magenta = exp(-((fx - 0.75) * (fx - 0.75) + (fy - 0.35) * (fy - 0.35)) / 0.18)
+                    let indigo = exp(-((fx - 0.50) * (fx - 0.50) + (fy - 0.82) * (fy - 0.82)) / 0.22)
+                    r = 0.16 + 0.84 * sun + 0.65 * magenta
+                    g = 0.08 + 0.48 * sun + 0.12 * magenta + 0.10 * indigo
+                    b = 0.26 + 0.18 * sun + 0.70 * magenta + 0.68 * indigo
+                case .oceanAurora:
+                    let cyan = exp(-((fx - 0.28) * (fx - 0.28) + (fy - 0.32) * (fy - 0.32)) / 0.16)
+                    let emerald = exp(-((fx - 0.72) * (fx - 0.72) + (fy - 0.60) * (fy - 0.60)) / 0.18)
+                    let cobalt = exp(-((fx - 0.45) * (fx - 0.45) + (fy - 0.80) * (fy - 0.80)) / 0.20)
+                    r = 0.04 + 0.12 * cyan + 0.18 * emerald + 0.14 * cobalt
+                    g = 0.14 + 0.72 * cyan + 0.76 * emerald + 0.26 * cobalt
+                    b = 0.28 + 0.70 * cyan + 0.42 * emerald + 0.74 * cobalt
+                case .crimsonVelvet:
+                    let ruby = exp(-((fx - 0.34) * (fx - 0.34) + (fy - 0.38) * (fy - 0.38)) / 0.16)
+                    let gold = exp(-((fx - 0.74) * (fx - 0.74) + (fy - 0.26) * (fy - 0.26)) / 0.14)
+                    let plum = exp(-((fx - 0.58) * (fx - 0.58) + (fy - 0.78) * (fy - 0.78)) / 0.22)
+                    r = 0.18 + 0.78 * ruby + 0.76 * gold + 0.42 * plum
+                    g = 0.04 + 0.12 * ruby + 0.54 * gold + 0.06 * plum
+                    b = 0.12 + 0.24 * ruby + 0.14 * gold + 0.56 * plum
+                case .snowWhite:
+                    // Pure white cover to verify lyric legibility luminance clamping
+                    r = 1.0
+                    g = 1.0
+                    b = 1.0
+                }
+
+                let offset = y * bytesPerRow + x * 4
+                pixels[offset + 0] = UInt8((min(max(r, 0), 1) * 255).rounded())
+                pixels[offset + 1] = UInt8((min(max(g, 0), 1) * 255).rounded())
+                pixels[offset + 2] = UInt8((min(max(b, 0), 1) * 255).rounded())
+                pixels[offset + 3] = 255
+            }
+        }
+
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
     }
     @objc private func changeMode(_ sender: NSPopUpButton) { lyrics.configuration.lineTimingOnly = sender.indexOfSelectedItem == 2; lyrics.configuration.highlightMode = sender.indexOfSelectedItem == 1 ? .discrete : .smooth }
     @objc private func fontSize(_ sender: NSSlider) { lyrics.configuration.fontSize = sender.doubleValue }
@@ -372,7 +586,7 @@ import OSLog
     }
     private func updateControls() {
         var current = time
-        if current >= duration && clock.isPlaying { current = duration; player?.pause(); clock.synchronize(time:current,playing:false,host:CACurrentMediaTime()) }
+        if current >= duration && clock.isPlaying { current = duration; player?.pause(); clock.synchronize(time:current,playing:false,host:CACurrentMediaTime()); syncBackdropPlaybackState() }
         if player != nil && clock.isPlaying { lyrics.synchronize(time:current,playing:true) }
         slider.doubleValue = current; play.title = clock.isPlaying ? "Pause" : "Play"
         func format(_ t: Double) -> String {

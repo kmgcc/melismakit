@@ -42,13 +42,21 @@
 |---|---|---|---|
 | `horizontalPadding` | `Double?` | `nil` | 左右水平内边距（point）；`nil` 时在宽度 `<= 500pt` 下使用 `20pt`，更宽时使用 `max(10, fontSize)` |
 | `lineWrapping` | `LyricsLineWrapping` | `.automatic` | 换行策略：`.automatic` 在紧凑宽度（`<= 500pt`）使用自然排版，在更宽画面使用均衡断行 |
-| `alignPosition` | `Double` | `0.35` | 焦点行在视图高度中的相对位置 |
+| `alignPosition` | `Double` | `0.35` | 焦点行在视图高度中的相对位置（参考线位置，`0` 为顶部，`1` 为底部） |
 | `alignOffset` | `Double` | `0` | 叠加在焦点几何后的固定偏移（point），不触发二次弹簧 |
-| `alignAnchor` | `LyricAlignment` | `.center` | 焦点行的垂直对齐锚点 |
+| `alignAnchor` | `LyricAlignment` | `.center` | 焦点行贴合参考线的垂直锚点（`.top` / `.center` / `.bottom`） |
 | `wordFadeWidth` | `Double` | `0.5` | 逐字扫亮边缘的柔化宽度 |
 | `overscan` | `Double` | `300` | 视口外保留的布局与图层预渲染范围（point） |
 | `hidePassedLines` | `Bool` | `false` | 播放时隐藏已经过去的行 |
 | `interludeDotScale` | `Double` | `1.15` | 间奏三点指示器的相对直径倍率 |
+
+**如何选择 `alignAnchor`（与 `alignPosition` 配合）**
+
+`alignPosition` 决定视口中焦点参考线的高度，`alignAnchor` 决定焦点行的哪一条边贴在这条参考线上：
+
+- **`.top`（顶部对齐）**：焦点行的顶边固定在参考线上，多行折行、译文或背景歌词展开时统一向下延伸。适合**大字号全屏布局**或**参考线靠上**（如 `alignPosition = 0.18`–`0.25`）的页面，可保证顶部留白与首行基线始终齐整，长句也不会往上顶入顶部遮罩。
+- **`.center`（居中对齐，默认）**：焦点行的垂直中心对齐到参考线上，行高变化时向上下两侧均匀扩展。适合**窗口面板、移动播放页**或**参考线偏中**（如 `alignPosition = 0.28`–`0.45`）的布局，长短句都能落在视觉中央。
+- **`.bottom`（底部对齐）**：焦点行的底边固定在参考线上，行高增加时向上延伸。适合**底部字幕条**或焦点贴近下沿的布局。
 
 ### 外观与动效开关
 

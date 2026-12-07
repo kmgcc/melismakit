@@ -282,12 +282,12 @@ public struct LyricsPalette: Equatable, Sendable {
     public var lineTimingInactive = LyricsColor(0.42,0.44,0.49)
     public var translation = LyricsColor(0.48,0.50,0.55)
     public var lineTimingSubInactive = LyricsColor(0.48,0.50,0.55)
-    public var backgroundActive = LyricsColor(0.84,0.84,0.84)
+    public var backgroundActive = LyricsColor(0.72,0.73,0.76)
     public var backgroundInactive = LyricsColor(0.38,0.40,0.44)
-    public var backgroundKaraoke = LyricsColor(0.90,0.91,0.93)
+    public var backgroundKaraoke = LyricsColor(0.84,0.85,0.88)
     public var emphasisGlow = LyricsColor.white
-    public var backgroundBaseOpacity = 0.38
-    public var backgroundKaraokeOpacity = 0.84
+    public var backgroundBaseOpacity = 0.36
+    public var backgroundKaraokeOpacity = 0.52
     public init() {}
 }
 
@@ -394,7 +394,7 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var maskCharacter = "*"
     public var timing = LyricsTimingConfiguration()
     /// Position spring duration in seconds.
-    public var springDuration: Double = 0.55
+    public var springDuration: Double = 0.50
     /// Position spring bounce.
     public var springBounce: Double = 0.75
     /// Low-level position spring override. When set, it takes precedence over
@@ -416,14 +416,31 @@ public struct LyricsConfiguration: Equatable, Sendable {
         positionSpring ?? .position(duration: springDuration, bounce: springBounce)
     }
 
-    func effectivePositionSpring(visualLineWeight: Double) -> SpringParameters {
+    func effectivePositionSpring(interLineGap: Double?) -> SpringParameters {
         if let positionSpring { return positionSpring }
-        guard motion.dynamicSpringDuration else {
+        guard motion.dynamicSpringDuration,
+              let gap = interLineGap,
+              gap.isFinite else {
             return .position(duration: springDuration, bounce: springBounce)
         }
-        let clampedLines = min(3.2, max(1.0, visualLineWeight.isFinite ? visualLineWeight : 1.0))
-        let factor = 0.86 + (clampedLines - 1.0) * 0.10
-        return .position(duration: springDuration * factor, bounce: springBounce)
+        // Interpolate across inter-line gaps in [0.20s, 0.75s].
+        // Because `positionOverride` maps duration=0.50s to omega=10 rad/s
+        // (response ~0.628s), scaling 0.87x..1.20x around the 0.50s default
+        // keeps tight consecutive lines crisp (0.435s) while capping long
+        // pauses at 0.60s (response ~0.754s) so slow lyrics do not drag.
+        let t = min(1.0, max(0.0, (gap - 0.20) / 0.55))
+        let durationScale = 0.87 + t * 0.33
+        var spring = SpringParameters.position(
+            duration: springDuration * durationScale,
+            bounce: springBounce
+        )
+        let dampingScale = (0.78 + (1.0 - t) * 0.12) / 0.78
+        let criticalDamping = 2 * sqrt(spring.mass * spring.stiffness)
+        let scaledDamping = spring.damping * dampingScale
+        spring.damping = spring.damping < criticalDamping
+            ? min(criticalDamping, scaledDamping)
+            : scaledDamping
+        return spring
     }
 
     var usesCoverBlurCompositing: Bool {
@@ -475,9 +492,9 @@ public struct LyricsMotionConfiguration: Equatable, Sendable {
     /// Seconds to stay in manual browsing mode after the user stops scrolling
     /// before returning to the playing line and restoring blur.
     public var browseResumeDelay: Double = 4.0
-    /// Scales the position spring duration with the active row's rendered line
-    /// count (shorter for single-line lyrics, longer for 2-3+ wrapped lines),
-    /// matching Apple Music's dynamic line-switch rhythm.
+    /// Scales the position spring duration and damping with the inter-line
+    /// pause between consecutive lyric rows (faster and tighter for back-to-back
+    /// lines, smoother for longer pauses).
     public var dynamicSpringDuration: Bool = true
     /// Promotes mid-song interludes into the active focus slot by scrolling the
     /// completed lyric row upward out of focus (matching Apple Music on iOS)

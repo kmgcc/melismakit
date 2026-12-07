@@ -73,11 +73,12 @@ final class MotionTests: XCTestCase {
     }
     func testLyricsSpringDefaultsMatchPlayerSettings() {
         let configuration = LyricsConfiguration()
-        XCTAssertEqual(configuration.springDuration, 0.55, accuracy: 1e-12)
+        XCTAssertEqual(configuration.springDuration, 0.50, accuracy: 1e-12)
         XCTAssertEqual(configuration.springBounce, 0.75, accuracy: 1e-12)
+        XCTAssertTrue(configuration.motion.dynamicSpringDuration)
         XCTAssertEqual(
             configuration.effectivePositionSpring,
-            SpringParameters.position(duration: 0.55, bounce: 0.75)
+            SpringParameters.position(duration: 0.50, bounce: 0.75)
         )
     }
     func testLowLevelPositionSpringTakesPrecedence() {
@@ -85,24 +86,43 @@ final class MotionTests: XCTestCase {
         let override = SpringParameters(mass: 2, damping: 30, stiffness: 200)
         configuration.positionSpring = override
         XCTAssertEqual(configuration.effectivePositionSpring, override)
-        XCTAssertEqual(configuration.effectivePositionSpring(visualLineWeight: 3), override)
+        XCTAssertEqual(configuration.effectivePositionSpring(interLineGap: 0.1), override)
+        XCTAssertEqual(configuration.effectivePositionSpring(interLineGap: 1.0), override)
     }
 
-    func testDynamicSpringDurationScalesWithVisualLineCount() {
+    func testDynamicSpringDurationScalesWithInterLineGap() {
         var configuration = LyricsConfiguration()
         configuration.springDuration = 0.50
-        configuration.springBounce = 0.34
-        let oneLine = configuration.effectivePositionSpring(visualLineWeight: 1.0)
-        let twoLines = configuration.effectivePositionSpring(visualLineWeight: 2.0)
-        let threeLines = configuration.effectivePositionSpring(visualLineWeight: 3.0)
-        // Shorter duration yields higher stiffness.
-        XCTAssertGreaterThan(oneLine.stiffness, twoLines.stiffness)
-        XCTAssertGreaterThan(twoLines.stiffness, threeLines.stiffness)
+        configuration.springBounce = 0.75
+        let tight = configuration.effectivePositionSpring(interLineGap: 0.10)
+        let boundaryLow = configuration.effectivePositionSpring(interLineGap: 0.20)
+        let mid = configuration.effectivePositionSpring(interLineGap: 0.475)
+        let boundaryHigh = configuration.effectivePositionSpring(interLineGap: 0.75)
+        let longPause = configuration.effectivePositionSpring(interLineGap: 1.50)
+
+        // Clamped outside [0.20s, 0.75s].
+        XCTAssertEqual(tight, boundaryLow)
+        XCTAssertEqual(boundaryHigh, longPause)
+
+        // Tighter gaps produce shorter duration (higher stiffness) and higher damping ratio.
+        XCTAssertGreaterThan(tight.stiffness, mid.stiffness)
+        XCTAssertGreaterThan(mid.stiffness, longPause.stiffness)
+        let tightRatio = tight.damping / (2 * sqrt(tight.mass * tight.stiffness))
+        let midRatio = mid.damping / (2 * sqrt(mid.mass * mid.stiffness))
+        let longRatio = longPause.damping / (2 * sqrt(longPause.mass * longPause.stiffness))
+        XCTAssertGreaterThan(tightRatio, midRatio)
+        XCTAssertGreaterThan(midRatio, longRatio)
+
+        // Nil gap (first line / seek) falls back to the base spring.
+        XCTAssertEqual(
+            configuration.effectivePositionSpring(interLineGap: nil),
+            configuration.effectivePositionSpring
+        )
 
         configuration.motion.dynamicSpringDuration = false
         XCTAssertEqual(
-            configuration.effectivePositionSpring(visualLineWeight: 1.0),
-            configuration.effectivePositionSpring(visualLineWeight: 3.0)
+            configuration.effectivePositionSpring(interLineGap: 0.10),
+            configuration.effectivePositionSpring(interLineGap: 1.50)
         )
     }
     func testPositionConvenienceMatchesPositionOverride() {

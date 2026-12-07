@@ -1,0 +1,120 @@
+import Foundation
+
+/// Four-band audio energy input driving subtle musical motion and breathing in `FluidBackdropView`.
+///
+/// Each band expects normalized energy in `0...1` (values outside are clamped internally).
+public struct BackdropAudioEnergy: Equatable, Sendable {
+    public var bass: Float
+    public var lowMid: Float
+    public var midHigh: Float
+    public var presence: Float
+
+    public static let zero = BackdropAudioEnergy()
+
+    public init(
+        bass: Float = 0,
+        lowMid: Float = 0,
+        midHigh: Float = 0,
+        presence: Float = 0
+    ) {
+        self.bass = bass
+        self.lowMid = lowMid
+        self.midHigh = midHigh
+        self.presence = presence
+    }
+
+    /// Convenience initializer for hosts providing a single scalar loudness / level in `0...1`.
+    public init(level: Float) {
+        let clamped = Self.clampUnit(level)
+        self.bass = clamped
+        self.lowMid = clamped * 0.85
+        self.midHigh = clamped * 0.70
+        self.presence = clamped * 0.55
+    }
+
+    internal var sanitized: BackdropAudioEnergy {
+        BackdropAudioEnergy(
+            bass: Self.clampUnit(bass),
+            lowMid: Self.clampUnit(lowMid),
+            midHigh: Self.clampUnit(midHigh),
+            presence: Self.clampUnit(presence)
+        )
+    }
+
+    internal var peak: Float {
+        max(max(bass, lowMid), max(midHigh, presence))
+    }
+
+    private static func clampUnit(_ value: Float) -> Float {
+        guard value.isFinite else { return 0 }
+        return min(max(value, 0), 1)
+    }
+}
+
+/// Visual grading, pinch-wave motion, and power-management configuration for `FluidBackdropView`.
+public struct BackdropConfiguration: Equatable, Sendable {
+    /// Rec.709 color saturation multiplier applied in perceptual sRGB space (`1.80` default).
+    public var saturation: Float
+    /// Gentle darkening applied before saturation so bright covers stay luminous and readable (`0.30` default).
+    public var dimAmount: Float
+    /// Soft atmospheric mist lift toward white (`0.08` default) keeping shadows luminous and velvety.
+    public var shadowLift: Float
+    /// Overall luminance multiplier applied after perceptual gamut taming (`1.0` default, clamped `0.1...2.0`).
+    public var brightness: Float
+    /// Multiplier on quarter-resolution Gaussian blur sigma (`0.75` default, clamped `0.25...2.0`).
+    public var blurScale: Float
+    /// Sweeping monotonic pinch-wave intensity (`0.0` open blurred wash, `1.0` full wave composition, clamped `0...1`).
+    public var foldIntensity: Float
+    /// Orbital rotation and pinch-wave breathing speed multiplier (`1.0` default).
+    public var flowSpeed: Float
+    /// Intensity multiplier for audio-reactive pulse scale, contrast, and saturation (`0.85` default).
+    public var audioReactivity: Float
+    /// Crossfade duration in seconds when transitioning between artworks (`0.8` default).
+    public var crossfadeDuration: Double
+    /// Preferred Metal render frame rate, automatically clamped to `1...120`.
+    public var preferredFramesPerSecond: Int {
+        didSet {
+            preferredFramesPerSecond = Self.clampFPS(preferredFramesPerSecond)
+        }
+    }
+    /// When `true`, smoothly relaxes toward an open wide wash and pauses the display loop once `isPlaying` is `false`
+    /// and transitions/audio energy have settled.
+    public var pauseWhenIdle: Bool
+    /// Triangular-PDF dither strength (`1.0` applies `±0.5/255` at full output resolution).
+    public var ditherStrength: Float
+
+    /// Balanced standard configuration designed to look airy, velvety, and lyric-friendly across all covers.
+    public static let standard = BackdropConfiguration()
+
+    public init(
+        saturation: Float = 1.80,
+        dimAmount: Float = 0.30,
+        shadowLift: Float = 0.08,
+        brightness: Float = 1.0,
+        blurScale: Float = 0.75,
+        foldIntensity: Float = 1.0,
+        flowSpeed: Float = 1.0,
+        audioReactivity: Float = 0.85,
+        crossfadeDuration: Double = 0.8,
+        preferredFramesPerSecond: Int = 60,
+        pauseWhenIdle: Bool = true,
+        ditherStrength: Float = 1.0
+    ) {
+        self.saturation = saturation
+        self.dimAmount = dimAmount
+        self.shadowLift = shadowLift
+        self.brightness = brightness
+        self.blurScale = blurScale
+        self.foldIntensity = foldIntensity
+        self.flowSpeed = flowSpeed
+        self.audioReactivity = audioReactivity
+        self.crossfadeDuration = crossfadeDuration
+        self.preferredFramesPerSecond = Self.clampFPS(preferredFramesPerSecond)
+        self.pauseWhenIdle = pauseWhenIdle
+        self.ditherStrength = ditherStrength
+    }
+
+    internal static func clampFPS(_ fps: Int) -> Int {
+        min(max(fps, 1), 120)
+    }
+}

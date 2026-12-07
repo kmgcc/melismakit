@@ -721,6 +721,55 @@ final class BehaviorRegressionTests: XCTestCase {
         }
         XCTAssertEqual(previous,collapsed,accuracy:0.001)
     }
+    @MainActor func testTopAlignedBackgroundActivationKeepsStaggerAndAvoidsNextRowBounceBack() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'>
+          <body><div>
+            <p begin='0s' end='1s'><span begin='0s' end='1s'>First line</span></p>
+            <p begin='1s' end='4s'><span begin='1s' end='4s'>Second line</span><span ttm:role='x-bg' begin='1s' end='4s'>Background echo</span></p>
+            <p begin='4s' end='6s'><span begin='4s' end='6s'>Third line</span></p>
+          </div></body>
+        </tt>
+        """.utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
+        view.automaticDisplayUpdates = false
+        view.configuration.timing.enabled = false
+        view.configuration.alignAnchor = .top
+        view.configuration.alignPosition = 0.18
+        view.configuration.spring = true
+        // Use a critically damped spring so any downward reversal of row 2
+        // proves a moving layout target rather than elastic spring bounce.
+        view.configuration.positionSpring = .nonBouncyPosition()
+        try view.load(ttml: data, playing: true, hostTime: 0)
+
+        let beforeSwitch = view.render(at: 0.99)
+        let initialRow1Y = beforeSwitch.groups[1].y
+        let initialRow2Y = beforeSwitch.groups[2].y
+
+        // Focus transitions from row 0 -> row 1 at t = 1.0s.
+        _ = view.render(at: 1.0)
+        // Two 120Hz frames later, row 1 is still in its stagger delay; row 2
+        // must keep its stagger delay too instead of launching early ahead of row 1.
+        let earlyFrame = view.render(at: 1.0 + 2.0 / 120.0)
+        let row1EarlyDelta = abs(earlyFrame.groups[1].y - initialRow1Y)
+        let row2EarlyDelta = abs(earlyFrame.groups[2].y - initialRow2Y)
+        XCTAssertLessThanOrEqual(row2EarlyDelta, row1EarlyDelta + 0.01)
+
+        // Advance through the full background reveal and spring settle.
+        // Row 2 must move monotonically upward toward its final expanded slot
+        // without overshooting into row 1's background lyric and bouncing back down.
+        var previousRow2Y = initialRow2Y
+        var minRow2Y = initialRow2Y
+        for tick in 123...300 {
+            let frame = view.render(at: Double(tick) / 120.0)
+            let row2Y = frame.groups[2].y
+            XCTAssertLessThanOrEqual(row2Y, previousRow2Y + 0.05)
+            previousRow2Y = row2Y
+            minRow2Y = min(minRow2Y, row2Y)
+        }
+        let settled = view.render(at: 3.5)
+        XCTAssertGreaterThanOrEqual(minRow2Y, settled.groups[2].y - 0.1)
+    }
     func testExitAccelerationStartsAtPlaybackRateAndFinishesOnDeadline() {
         let start = 2.0, end = 3.0, duration = 0.28
         let first = exitCatchUpTime(start:start,end:end,elapsed:0.00001,duration:duration)
@@ -1332,5 +1381,93 @@ final class BehaviorRegressionTests: XCTestCase {
         let replayedLater = try XCTUnwrap(view.render(at: 13.0).interlude)
         XCTAssertLessThan(replayedStart.walk[2], 0.5)
         XCTAssertGreaterThan(replayedLater.walk[1], replayedStart.walk[1])
+    }
+
+    @MainActor
+    func testFocusInterludeSlotWorksWithCenterAlignmentForIntroAndMidSongInterludes() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+        <p begin='6s' end='8s'>First long lyric line that wraps across multiple rows before the instrumental break</p>
+        <p begin='15s' end='18s'>Next line after interlude</p>
+        </div></body></tt>
+        """.utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 420, height: 700))
+        view.automaticDisplayUpdates = false
+        view.configuration.timing.enabled = false
+        view.configuration.preserveCompletedHighlight = false
+        view.configuration.spring = false
+        view.configuration.blur = false
+        view.configuration.alignAnchor = .center
+        view.configuration.alignPosition = 0.27
+        view.configuration.motion.focusInterludeSlot = true
+        try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
+
+        let alignY = Double(view.bounds.height) * view.configuration.alignPosition
+        let markerHeight = view.configuration.fontSize
+        let markerMargin = markerHeight * 0.4
+
+        // Intro interlude with `.center` anchor: dots sit at `alignY` and row 0
+        // starts cleanly below the marker margin without overlapping.
+        let intro = view.render(at: 0.5)
+        let introDots = try XCTUnwrap(intro.interlude)
+        XCTAssertEqual(introDots.y, alignY, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(
+            intro.groups[0].y,
+            introDots.y + markerHeight / 2 + markerMargin - 0.5
+        )
+
+        // Playing row 0: centered at `alignY`.
+        let playing = view.render(at: 6.5) // media = 7.0s
+        XCTAssertEqual(playing.groups[0].y + playing.groups[0].height / 2, alignY, accuracy: 0.5)
+
+        // Enter mid-song interlude: row 0 moves UP out of focus, dots take `alignY`,
+        // and row 1 moves upward (never pushed down).
+        let inGap = view.render(at: 10.0) // media = 10.5s
+        let midDots = try XCTUnwrap(inGap.interlude)
+        XCTAssertEqual(midDots.y, alignY, accuracy: 0.5)
+        XCTAssertLessThan(inGap.groups[0].y, playing.groups[0].y - 20)
+        XCTAssertLessThan(inGap.groups[1].y, playing.groups[1].y)
+
+        // Exit interlude into the 0.25 s handoff window before row 1 starts:
+        // row 0 stays up (no downward bounce) and row 1 centers at `alignY`.
+        let postGap = view.render(at: 14.35) // media = 14.85s
+        XCTAssertNil(postGap.interlude)
+        XCTAssertLessThanOrEqual(postGap.groups[0].y, inGap.groups[0].y + 0.5)
+        XCTAssertEqual(postGap.groups[1].y + postGap.groups[1].height / 2, alignY, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testBackgroundVocalHighlightIsSofterThanMainAcrossWindowAndOpaqueSurfaces() throws {
+        let words = [
+            LyricWord(id: "bg-0", text: "Oh", range: .init(0, 1)),
+            LyricWord(id: "bg-1", text: "yeah", range: .init(1, 2))
+        ]
+        let line = LyricLine(id: "bg", range: .init(0, 2), words: words, isWordTimed: true, isBackground: true)
+        let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
+
+        // Window (non-opaque) surface used by macOS main panel and iOS.
+        var windowConfig = LyricsConfiguration()
+        windowConfig.surface = .window
+        XCTAssertLessThan(windowConfig.palette.backgroundKaraokeOpacity, 0.65)
+        let windowLayout = TextLayoutEngine().group(prepared, width: 420, config: windowConfig, dynamic: true, hasDuet: false).main
+        let mainWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
+        let bgWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
+        mainWindow.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: windowConfig, seek: true)
+        bgWindow.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: true, config: windowConfig, seek: true)
+        let mainGlyph = try XCTUnwrap(mainWindow.words.first?.glyphs.first)
+        let bgGlyph = try XCTUnwrap(bgWindow.words.first?.glyphs.first)
+        let mainLitAlpha = mainGlyph.highlightOpacity + mainGlyph.baseOpacity * (1 - mainGlyph.highlightOpacity)
+        let bgLitAlpha = bgGlyph.highlightOpacity + bgGlyph.baseOpacity * (1 - bgGlyph.highlightOpacity)
+        XCTAssertEqual(mainLitAlpha, 1.0, accuracy: 0.001)
+        XCTAssertEqual(bgLitAlpha, windowConfig.palette.backgroundKaraokeOpacity, accuracy: 0.001)
+
+        // Opaque surface (macOS fullscreen / custom skins).
+        var opaqueConfig = LyricsConfiguration()
+        opaqueConfig.surface = .appleStyle
+        let opaqueLayout = TextLayoutEngine().group(prepared, width: 420, config: opaqueConfig, dynamic: true, hasDuet: false).main
+        let bgOpaque = LineLayers(opaqueLayout, cache: GlyphCache(), scale: 2, config: opaqueConfig, previous: nil, now: 0)
+        bgOpaque.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: true, config: opaqueConfig, seek: true)
+        let bgOpaqueGlyph = try XCTUnwrap(bgOpaque.words.first?.glyphs.first)
+        XCTAssertEqual(bgOpaqueGlyph.highlightOpacity, opaqueConfig.palette.backgroundKaraokeOpacity, accuracy: 0.001)
     }
 }

@@ -788,7 +788,7 @@ func balancedBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int
             result.insert(cursor)
         }
     }
-    return result
+    return preventOrphanBreak(breaks: result, widths: widths, texts: texts, width: width)
 }
 
 /// Natural left-to-right greedy wrapping for compact mobile widths, packing each
@@ -823,7 +823,84 @@ func naturalBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int>
             hasContent = true
         }
     }
-    return result
+    return preventOrphanBreak(breaks: result, widths: widths, texts: texts, width: width)
+}
+
+/// Pulls the trailing chunk of the penultimate row onto the final row when
+/// soft wrapping would otherwise strand a single CJK character (孤字) or a
+/// single short Latin word (孤词) on the last line of a paragraph.
+func preventOrphanBreak(breaks: Set<Int>, widths: [Double], texts: [String], width: Double) -> Set<Int> {
+    let n = widths.count
+    guard n > 1, !breaks.isEmpty else { return breaks }
+    let lineStartForbidden = CharacterSet(charactersIn: ",.;:!?，。；：！？、）】》」』’”)]}>~…")
+
+    // Partition chunks into paragraphs separated by explicit hard newlines.
+    var paragraphs: [Range<Int>] = []
+    var paraStart = 0
+    for i in 0..<n where texts[i] == "\n" {
+        if paraStart < i { paragraphs.append(paraStart..<i) }
+        paraStart = i + 1
+    }
+    if paraStart < n { paragraphs.append(paraStart..<n) }
+
+    var adjusted = breaks
+    for para in paragraphs {
+        var rowStarts = [para.lowerBound]
+        for i in (para.lowerBound + 1)..<para.upperBound where adjusted.contains(i) {
+            rowStarts.append(i)
+        }
+        guard rowStarts.count >= 2 else { continue }
+        let lastRowStart = rowStarts[rowStarts.count - 1]
+        let prevRowStart = rowStarts[rowStarts.count - 2]
+
+        let lastRange = lastRowStart..<para.upperBound
+        let prevRange = prevRowStart..<lastRowStart
+
+        let lastNonSpace = lastRange.filter { !texts[$0].allSatisfy(\.isWhitespace) }
+        let prevNonSpace = prevRange.filter { !texts[$0].allSatisfy(\.isWhitespace) }
+        guard let lastFirst = lastNonSpace.first,
+              let lastLast = lastNonSpace.last,
+              prevNonSpace.count >= 2,
+              let candidate = prevNonSpace.last else { continue }
+
+        let lastText = lastNonSpace.map { texts[$0] }.joined()
+        let lastIsCJK = isCJK(lastText)
+        let lastMeaningfulCount = lastText.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+                && !CharacterSet.punctuationCharacters.contains($0)
+        }.count
+        let lastWidth = (lastFirst...lastLast).reduce(0.0) { $0 + widths[$1] }
+
+        let isOrphan: Bool = lastIsCJK
+            ? (lastMeaningfulCount == 1)
+            : (lastNonSpace.count == 1 && lastWidth < width * 0.45)
+        guard isOrphan else { continue }
+
+        // Respect kinsoku / punctuation rules: do not pull a punctuation-only
+        // or closing-punctuation chunk to the start of the last line.
+        let candidateText = texts[candidate]
+        if let firstScalar = candidateText.unicodeScalars.first,
+           lineStartForbidden.contains(firstScalar) {
+            continue
+        }
+
+        // Do not create a 1-character CJK orphan on the penultimate line either.
+        if lastIsCJK {
+            let remainingPrevText = prevNonSpace.dropLast().map { texts[$0] }.joined()
+            let remainingPrevMeaningful = remainingPrevText.unicodeScalars.filter {
+                !CharacterSet.whitespacesAndNewlines.contains($0)
+                    && !CharacterSet.punctuationCharacters.contains($0)
+            }.count
+            if remainingPrevMeaningful < 2 { continue }
+        }
+
+        let newLastWidth = (candidate...lastLast).reduce(0.0) { $0 + widths[$1] }
+        guard newLastWidth <= width + 0.5 else { continue }
+
+        adjusted.remove(lastRowStart)
+        adjusted.insert(candidate)
+    }
+    return adjusted
 }
 
 struct MaskPath {
