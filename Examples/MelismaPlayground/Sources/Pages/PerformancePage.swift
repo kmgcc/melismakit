@@ -77,6 +77,14 @@ struct PerformancePage: View {
         state.currentDocument ?? PlaygroundLyricSample.all[0].makeDocument()
     }
 
+    private var effectiveProbeLyricsConfiguration: LyricsConfiguration {
+        var config = state.lyricsConfiguration
+        if config.appearance.palette == nil {
+            config.appearance.palette = .dark
+        }
+        return config
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             metricsHeader
@@ -93,14 +101,14 @@ struct PerformancePage: View {
                         Color(red: 0.08, green: 0.09, blue: 0.12)
                         PerformanceProbeView(
                             document: probeDocument,
-                            configuration: state.lyricsConfiguration,
+                            configuration: effectiveProbeLyricsConfiguration,
                             time: simulatedTime,
                             isPlaying: isStressPlaying,
                             mediaDuration: probeDocument.mediaDuration ?? 60,
                             store: probeStore
                         )
                     }
-                    .preferredColorScheme(.dark)
+                    .environment(\.colorScheme, .dark)
                 }
 
                 Divider()
@@ -122,12 +130,12 @@ struct PerformancePage: View {
                         Color(red: 0.08, green: 0.09, blue: 0.12)
                         ZeroRedrawHarnessView(
                             controller: zeroRedrawDriver.controller,
-                            configuration: state.lyricsConfiguration,
+                            configuration: effectiveProbeLyricsConfiguration,
                             counter: zeroRedrawDriver.counter
                         )
                         .equatable()
                     }
-                    .preferredColorScheme(.dark)
+                    .environment(\.colorScheme, .dark)
                 }
             }
         }

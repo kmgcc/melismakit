@@ -29,6 +29,22 @@ enum PlaygroundPage: String, CaseIterable, Identifiable {
     }
 }
 
+enum PlaygroundWindowAppearance: String, CaseIterable, Identifiable {
+    case system = "跟随系统"
+    case dark = "深色"
+    case light = "浅色"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+}
+
 enum StageBackdropMode: String, CaseIterable, Identifiable {
     case fluid = "流体背景"
     case dark = "深色纯底"
@@ -40,6 +56,11 @@ enum StageBackdropMode: String, CaseIterable, Identifiable {
 @MainActor
 final class PlaygroundState: ObservableObject {
     @Published var selectedPage: PlaygroundPage = .lyrics
+    @Published var windowAppearance: PlaygroundWindowAppearance = .system {
+        didSet {
+            UserDefaults.standard.set(windowAppearance.rawValue, forKey: windowAppearanceDefaultsKey)
+        }
+    }
     @Published var lyricsConfiguration = LyricsConfiguration()
     @Published var backdropConfiguration = BackdropConfiguration.standard
     @Published var controlConfiguration = ControlConfiguration()
@@ -53,7 +74,8 @@ final class PlaygroundState: ObservableObject {
     @Published var currentDocument: LyricsDocument?
     @Published var activeOutroState = LyricsOutroState()
     @Published var stageBackdrop: StageBackdropMode = .fluid
-    @Published var selectedArtworkPreset: PlaygroundArtworkPreset = .sunsetNeon
+    @Published var selectedArtworkPreset: PlaygroundArtworkPreset? = .sunsetNeon
+    @Published var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.rawValue
     @Published var artworkImage: CGImage?
     @Published var savedPresets: [SavedLyricsPreset] = []
     @Published var statusBanner: String?
@@ -65,9 +87,14 @@ final class PlaygroundState: ObservableObject {
 
     private let presetsDefaultsKey = "MelismaPlayground.SavedLyricsPresets.v1"
     private let lastSongFolderDefaultsKey = "MelismaPlayground.LastSongFolderPath.v1"
+    private let windowAppearanceDefaultsKey = "MelismaPlayground.WindowAppearance.v1"
 
     init() {
-        artworkImage = selectedArtworkPreset.makeImage()
+        if let rawAppearance = UserDefaults.standard.string(forKey: windowAppearanceDefaultsKey),
+           let savedAppearance = PlaygroundWindowAppearance(rawValue: rawAppearance) {
+            windowAppearance = savedAppearance
+        }
+        artworkImage = PlaygroundArtworkPreset.sunsetNeon.makeImage()
         loadSavedPresets()
         audioEngine.onTick = { [weak self] time, playing, isSeek in
             guard let self else { return }
@@ -161,9 +188,14 @@ final class PlaygroundState: ObservableObject {
         currentDocumentSubtitle = item.summaryBadge
 
         if let artworkURL = item.artworkURL, let img = loadCGImage(from: artworkURL) {
+            selectedArtworkPreset = nil
+            artworkSourceLabel = item.displayTitle
             artworkImage = img
         } else {
-            artworkImage = selectedArtworkPreset.makeImage()
+            let fallback = selectedArtworkPreset ?? .sunsetNeon
+            selectedArtworkPreset = fallback
+            artworkSourceLabel = fallback.rawValue
+            artworkImage = fallback.makeImage()
         }
 
         var authoritativeDuration: Double?
@@ -231,6 +263,14 @@ final class PlaygroundState: ObservableObject {
               let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             return nil
         }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1024,
+        ]
+        if let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            return thumb
+        }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
@@ -283,6 +323,7 @@ final class PlaygroundState: ObservableObject {
 
     func selectArtworkPreset(_ preset: PlaygroundArtworkPreset) {
         selectedArtworkPreset = preset
+        artworkSourceLabel = preset.rawValue
         artworkImage = preset.makeImage()
     }
 
@@ -315,15 +356,13 @@ final class PlaygroundState: ObservableObject {
     func importArtworkFile(from url: URL) {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            if let source = CGImageSourceCreateWithData(data as CFData, nil),
-               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-                artworkImage = image
-                statusBanner = "已载入封面 \(url.lastPathComponent)"
-            }
-        } catch {
-            statusBanner = "导入封面失败：\(error.localizedDescription)"
+        if let img = loadCGImage(from: url) {
+            selectedArtworkPreset = nil
+            artworkSourceLabel = url.lastPathComponent
+            artworkImage = img
+            statusBanner = "已载入封面 \(url.lastPathComponent)"
+        } else {
+            statusBanner = "导入封面失败：无法解析图片文件"
         }
     }
 

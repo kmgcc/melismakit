@@ -48,7 +48,7 @@ struct NowPlayingPage: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .sheet(
             isPresented: Binding(
                 get: { state.longPressedLyricText != nil },
@@ -185,11 +185,19 @@ struct NowPlayingPage: View {
         }
     }
 
+    private var effectiveNowPlayingLyricsConfiguration: LyricsConfiguration {
+        var config = state.lyricsConfiguration
+        if config.appearance.palette == nil {
+            config.appearance.palette = .dark
+        }
+        return config
+    }
+
     private var lyricsColumn: some View {
         ZStack {
             LyricsPlayer(
                 controller: state.lyricsController,
-                configuration: state.lyricsConfiguration
+                configuration: effectiveNowPlayingLyricsConfiguration
             )
             .onLineTap { event in
                 state.seek(to: event.seekTime, motion: .cascade, playAfter: audioEngine.isPlaying)

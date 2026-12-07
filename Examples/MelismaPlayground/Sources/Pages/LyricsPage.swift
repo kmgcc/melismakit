@@ -137,6 +137,14 @@ struct LyricsPage: View {
     private var topToolbar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                if let cgImage = state.artworkImage {
+                    Image(decorative: cgImage, scale: 1.0)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+
                 if !state.loadedSongFolders.isEmpty {
                     Button {
                         state.switchActiveTrack(offset: -1)
@@ -148,7 +156,15 @@ struct LyricsPage: View {
                 }
 
                 Menu {
-                    if !state.loadedSongFolders.isEmpty {
+                    if let cgImage = state.artworkImage {
+                    Image(decorative: cgImage, scale: 1.0)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+
+                if !state.loadedSongFolders.isEmpty {
                         Section("测试文件夹（\(state.loadedSongFolders.count) 首）") {
                             ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
                                 Button {
@@ -185,6 +201,14 @@ struct LyricsPage: View {
                 }
                 .controlSize(.small)
 
+                if let cgImage = state.artworkImage {
+                    Image(decorative: cgImage, scale: 1.0)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+
                 if !state.loadedSongFolders.isEmpty {
                     Button {
                         state.switchActiveTrack(offset: 1)
@@ -218,7 +242,15 @@ struct LyricsPage: View {
                     Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
                         showFolderImporter = true
                     }
-                    if !state.loadedSongFolders.isEmpty {
+                    if let cgImage = state.artworkImage {
+                    Image(decorative: cgImage, scale: 1.0)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+
+                if !state.loadedSongFolders.isEmpty {
                         Button("移除测试文件夹（恢复内置样例）", role: .destructive) {
                             state.clearSongFolder()
                         }
@@ -268,6 +300,14 @@ struct LyricsPage: View {
 
     // MARK: - Stage
 
+    private var effectiveStageLyricsConfiguration: LyricsConfiguration {
+        var config = state.lyricsConfiguration
+        if config.appearance.palette == nil {
+            config.appearance.palette = (state.stageBackdrop == .light) ? .light : .dark
+        }
+        return config
+    }
+
     private var stageArea: some View {
         ViewportSimulatorContainer(preset: viewportPreset) {
             ZStack {
@@ -275,7 +315,7 @@ struct LyricsPage: View {
 
                 LyricsPlayer(
                     controller: state.lyricsController,
-                    configuration: state.lyricsConfiguration
+                    configuration: effectiveStageLyricsConfiguration
                 )
                 .onLineTap { event in
                     state.seek(to: event.seekTime, motion: .cascade, playAfter: audioEngine.isPlaying)
@@ -287,7 +327,7 @@ struct LyricsPage: View {
                     state.activeOutroState = outroState
                 }
             }
-            .preferredColorScheme(stagePreferredColorScheme)
+            .environment(\.colorScheme, stageColorScheme)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -309,7 +349,7 @@ struct LyricsPage: View {
         }
     }
 
-    private var stagePreferredColorScheme: ColorScheme? {
+    private var stageColorScheme: ColorScheme {
         switch state.stageBackdrop {
         case .fluid, .dark: return .dark
         case .light: return .light

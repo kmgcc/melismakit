@@ -51,8 +51,66 @@ struct BackgroundPage: View {
                         .controlSize(.small)
                     }
 
+                    HStack(spacing: 10) {
+                        if let cgImage = state.artworkImage {
+                            Image(decorative: cgImage, scale: 1.0)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+                                )
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("当前封面")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(state.artworkSourceLabel)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                    }
+                    .padding(8)
+                    .background(Color.primary.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    if !state.loadedSongFolders.isEmpty {
+                        HStack(spacing: 6) {
+                            Button {
+                                state.switchActiveTrack(offset: -1)
+                            } label: {
+                                Image(systemName: "chevron.left")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Menu {
+                                ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
+                                    Button("\(idx + 1). \(item.displayTitle)") {
+                                        state.selectSongFolderItem(item)
+                                    }
+                                }
+                            } label: {
+                                Label("测试歌曲（\(state.loadedSongFolders.count) 首）", systemImage: "photo.stack")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small)
+
+                            Button {
+                                state.switchActiveTrack(offset: 1)
+                            } label: {
+                                Image(systemName: "chevron.right")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("封面预设")
+                        Text("合成封面预设")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
@@ -69,19 +127,6 @@ struct BackgroundPage: View {
                             showArtworkImporter = true
                         }
                         .controlSize(.small)
-
-                        if !state.loadedSongFolders.isEmpty {
-                            Menu {
-                                ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
-                                    Button("\(idx + 1). \(item.displayTitle)") {
-                                        state.selectSongFolderItem(item)
-                                    }
-                                }
-                            } label: {
-                                Label("切换测试歌曲封面（\(state.loadedSongFolders.count) 首）", systemImage: "photo.stack")
-                            }
-                            .controlSize(.small)
-                        }
                     }
 
                     Divider()

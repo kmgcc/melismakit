@@ -43,24 +43,44 @@ struct PlaygroundRootView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .preferredColorScheme(state.windowAppearance.colorScheme)
         .animation(.easeInOut(duration: 0.2), value: state.statusBanner)
     }
 
     private var splitViewShell: some View {
         NavigationSplitView {
-            List(
-                PlaygroundPage.allCases,
-                selection: Binding<PlaygroundPage?>(
-                    get: { state.selectedPage },
-                    set: { if let page = $0 { state.selectedPage = page } }
-                )
-            ) { page in
-                Label(page.rawValue, systemImage: page.systemImage)
-                    .tag(page)
+            VStack(spacing: 0) {
+                List(
+                    PlaygroundPage.allCases,
+                    selection: Binding<PlaygroundPage?>(
+                        get: { state.selectedPage },
+                        set: { if let page = $0 { state.selectedPage = page } }
+                    )
+                ) { page in
+                    Label(page.rawValue, systemImage: page.systemImage)
+                        .tag(page)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("窗口外观")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Picker("窗口外观", selection: $state.windowAppearance) {
+                        ForEach(PlaygroundWindowAppearance.allCases) { appearance in
+                            Text(appearance.rawValue).tag(appearance)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                }
+                .padding(10)
             }
             .navigationTitle("MelismaKit 1.0")
             #if os(macOS)
-            .navigationSplitViewColumnWidth(min: 165, ideal: 190, max: 230)
+            .navigationSplitViewColumnWidth(min: 185, ideal: 210, max: 245)
             #endif
         } detail: {
             pageContent(for: state.selectedPage)

@@ -158,7 +158,7 @@ struct ControlsPage: View {
                 }
             }
         }
-        .preferredColorScheme(backdropMode == .light ? .light : .dark)
+        .environment(\.colorScheme, backdropMode == .light ? .light : .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
