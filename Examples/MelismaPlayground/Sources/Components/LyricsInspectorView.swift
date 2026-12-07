@@ -21,7 +21,8 @@ struct LyricsConfigJSONDocument: FileDocument {
 }
 
 /// Complete 8-group live inspector covering EVERY public property of `LyricsConfiguration`.
-/// Common controls stay expanded at top; advanced compositing & performance stay collapsed cleanly.
+/// Every slider displays a default marker dot with magnetic snap, and every section has
+/// an independent top-right "恢复默认" button.
 struct LyricsInspectorView: View {
     @ObservedObject var state: PlaygroundState
     @Binding var showCodeSheet: Bool
@@ -32,9 +33,8 @@ struct LyricsInspectorView: View {
     @State private var showAdvancedCompositing = false
     @State private var showAdvancedTiming = false
     @State private var showPerformance = false
-    @State private var customFontFamily = ""
-    @State private var customCJKFamily = ""
-    @State private var customSecondaryFamily = ""
+
+    private let defaults = LyricsConfiguration()
 
     private var configBinding: Binding<LyricsConfiguration> {
         $state.lyricsConfiguration
@@ -61,14 +61,35 @@ struct LyricsInspectorView: View {
                 Divider()
                 interactionSection
                 Divider()
-                DisclosureGroup("高级计时 (Behavior.Timing)", isExpanded: $showAdvancedTiming) {
+                DisclosureGroup(isExpanded: $showAdvancedTiming) {
                     advancedTimingSection.padding(.top, 8)
+                } label: {
+                    sectionHeader(
+                        "高级计时 (Behavior.Timing)",
+                        isModified: state.lyricsConfiguration.behavior.timing != defaults.behavior.timing
+                    ) {
+                        state.lyricsConfiguration.behavior.timing = defaults.behavior.timing
+                    }
                 }
-                DisclosureGroup("高级合成 (Appearance.Compositing)", isExpanded: $showAdvancedCompositing) {
+                DisclosureGroup(isExpanded: $showAdvancedCompositing) {
                     advancedCompositingSection.padding(.top, 8)
+                } label: {
+                    sectionHeader(
+                        "高级合成 (Appearance.Compositing)",
+                        isModified: state.lyricsConfiguration.appearance.compositing != defaults.appearance.compositing
+                    ) {
+                        state.lyricsConfiguration.appearance.compositing = defaults.appearance.compositing
+                    }
                 }
-                DisclosureGroup("性能预算 (Performance)", isExpanded: $showPerformance) {
+                DisclosureGroup(isExpanded: $showPerformance) {
                     performanceSection.padding(.top, 8)
+                } label: {
+                    sectionHeader(
+                        "性能预算 (Performance)",
+                        isModified: state.lyricsConfiguration.performance != defaults.performance
+                    ) {
+                        state.lyricsConfiguration.performance = defaults.performance
+                    }
                 }
             }
             .padding(14)
@@ -99,8 +120,12 @@ struct LyricsInspectorView: View {
 
     private var presetsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("预设与配置导出")
-                .font(.headline)
+            sectionHeader(
+                "预设与配置导出",
+                isModified: state.lyricsConfiguration != defaults
+            ) {
+                state.resetLyricsConfiguration()
+            }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                 ForEach(CandidateComparisonPreset.allCases) { preset in
@@ -112,15 +137,15 @@ struct LyricsInspectorView: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                Button("恢复默认") { state.resetLyricsConfiguration() }
-                    .controlSize(.small)
+            FlowLayout(spacing: 6, lineSpacing: 6) {
                 Button("复制 Swift") { showCodeSheet = true }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                 Button("导出 JSON") { showJSONExporter = true }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
-                Button("导入") { showJSONImporter = true }
+                Button("导入 JSON") { showJSONImporter = true }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
             }
 
@@ -166,13 +191,19 @@ struct LyricsInspectorView: View {
 
     private var typographySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("排版 (Typography)").font(.subheadline.bold())
+            sectionHeader(
+                "排版 (Typography)",
+                isModified: state.lyricsConfiguration.typography != defaults.typography
+            ) {
+                state.lyricsConfiguration.typography = defaults.typography
+            }
 
             optionalSlider(
                 title: "主字号",
                 value: configBinding.typography.fontSize,
                 defaultFallback: 36,
                 range: 14...96,
+                step: 1,
                 format: "%.0f pt"
             )
             optionalSlider(
@@ -180,6 +211,7 @@ struct LyricsInspectorView: View {
                 value: configBinding.typography.secondaryFontSize,
                 defaultFallback: 20,
                 range: 10...60,
+                step: 1,
                 format: "%.0f pt"
             )
 
@@ -220,7 +252,12 @@ struct LyricsInspectorView: View {
 
     private var layoutSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("布局 (Layout)").font(.subheadline.bold())
+            sectionHeader(
+                "布局 (Layout)",
+                isModified: state.lyricsConfiguration.layout != defaults.layout
+            ) {
+                state.lyricsConfiguration.layout = defaults.layout
+            }
 
             optionalSlider(
                 title: "焦点位置",
@@ -237,12 +274,21 @@ struct LyricsInspectorView: View {
             .pickerStyle(.segmented)
             .controlSize(.small)
 
-            labeledSlider("焦点偏移", value: configBinding.layout.focusOffset, range: -120...120, format: "%.0f pt")
+            SnapSliderRow(
+                title: "焦点偏移",
+                value: configBinding.layout.focusOffset,
+                range: -120...120,
+                defaultValue: defaults.layout.focusOffset,
+                step: 1,
+                format: "%.0f",
+                suffix: " pt"
+            )
             optionalSlider(
                 title: "水平边距",
                 value: configBinding.layout.horizontalPadding,
                 defaultFallback: 24,
                 range: 0...120,
+                step: 1,
                 format: "%.0f pt"
             )
 
@@ -254,7 +300,14 @@ struct LyricsInspectorView: View {
             .pickerStyle(.segmented)
             .controlSize(.small)
 
-            labeledSlider("间奏点倍率", value: configBinding.layout.interludeDotScale, range: 0.5...2.5, format: "%.2f×")
+            SnapSliderRow(
+                title: "间奏点倍率",
+                value: configBinding.layout.interludeDotScale,
+                range: 0.5...2.5,
+                defaultValue: defaults.layout.interludeDotScale,
+                format: "%.2f",
+                suffix: "×"
+            )
             Toggle("隐藏已过去的行", isOn: configBinding.layout.hidesPassedLines)
             Toggle("伴唱始终后置", isOn: configBinding.layout.alwaysPostpositionsBackground)
         }
@@ -264,15 +317,54 @@ struct LyricsInspectorView: View {
 
     private var motionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("动效与弹簧 (Motion)").font(.subheadline.bold())
+            sectionHeader(
+                "动效与弹簧 (Motion)",
+                isModified: state.lyricsConfiguration.motion != defaults.motion
+            ) {
+                state.lyricsConfiguration.motion = defaults.motion
+            }
             Toggle("启用弹簧动画", isOn: configBinding.motion.isSpringEnabled)
-            labeledSlider("弹簧时长", value: configBinding.motion.springDuration, range: 0.25...1.2, format: "%.2f s")
-            labeledSlider("弹簧弹性", value: configBinding.motion.springBounce, range: -0.25...1.5, format: "%.2f")
+            SnapSliderRow(
+                title: "弹簧时长",
+                value: configBinding.motion.springDuration,
+                range: 0.25...1.2,
+                defaultValue: defaults.motion.springDuration,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "弹簧弹性",
+                value: configBinding.motion.springBounce,
+                range: -0.25...1.5,
+                defaultValue: defaults.motion.springBounce,
+                format: "%.2f"
+            )
             Toggle("按行间隔动态缩放弹簧", isOn: configBinding.motion.dynamicSpringDuration)
             Toggle("间奏占据焦点槽位", isOn: configBinding.motion.focusesInterludeSlot)
-            labeledSlider("点击级联间隔", value: configBinding.motion.clickStagger, range: 0...0.15, format: "%.3f s")
-            labeledSlider("伴唱展开时长", value: configBinding.motion.backgroundTransition, range: 0.1...1.0, format: "%.2f s")
-            labeledSlider("退场淡出", value: configBinding.motion.exitFade, range: 0.05...1.0, format: "%.2f s")
+            SnapSliderRow(
+                title: "点击级联间隔",
+                value: configBinding.motion.clickStagger,
+                range: 0...0.15,
+                defaultValue: defaults.motion.clickStagger,
+                format: "%.3f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "伴唱展开时长",
+                value: configBinding.motion.backgroundTransition,
+                range: 0.1...1.0,
+                defaultValue: defaults.motion.backgroundTransition,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "退场淡出",
+                value: configBinding.motion.exitFade,
+                range: 0.05...1.0,
+                defaultValue: defaults.motion.exitFade,
+                format: "%.2f",
+                suffix: " s"
+            )
         }
     }
 
@@ -280,7 +372,12 @@ struct LyricsInspectorView: View {
 
     private var effectsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("效果 (Effects)").font(.subheadline.bold())
+            sectionHeader(
+                "效果 (Effects)",
+                isModified: state.lyricsConfiguration.effects != defaults.effects
+            ) {
+                state.lyricsConfiguration.effects = defaults.effects
+            }
             Picker("高亮模式", selection: configBinding.effects.highlightMode) {
                 Text("Smooth 扫亮").tag(LyricsHighlightMode.smooth)
                 Text("Discrete 逐词").tag(LyricsHighlightMode.discrete)
@@ -289,19 +386,54 @@ struct LyricsInspectorView: View {
             .controlSize(.small)
 
             Toggle("强制逐行计时", isOn: configBinding.effects.forcesLineTiming)
-            labeledSlider("扫亮柔化宽度", value: configBinding.effects.wordFadeWidth, range: 0.1...1.5, format: "%.2f×")
+            SnapSliderRow(
+                title: "扫亮柔化宽度",
+                value: configBinding.effects.wordFadeWidth,
+                range: 0.1...1.5,
+                defaultValue: defaults.effects.wordFadeWidth,
+                format: "%.2f",
+                suffix: "×"
+            )
             Toggle("景深模糊", isOn: configBinding.effects.isBlurEnabled)
             if state.lyricsConfiguration.effects.isBlurEnabled {
-                labeledSlider("基础模糊", value: configBinding.effects.blurRadius, range: 0...10, format: "%.2f pt")
-                labeledSlider("最大模糊", value: configBinding.effects.maxBlurRadius, range: 0...14, format: "%.2f pt")
-                labeledSlider("模糊过渡", value: configBinding.effects.blurTransition, range: 0.05...1.2, format: "%.2f s")
+                SnapSliderRow(
+                    title: "基础模糊",
+                    value: configBinding.effects.blurRadius,
+                    range: 0...10,
+                    defaultValue: defaults.effects.blurRadius,
+                    format: "%.2f",
+                    suffix: " pt"
+                )
+                SnapSliderRow(
+                    title: "最大模糊",
+                    value: configBinding.effects.maxBlurRadius,
+                    range: 0...14,
+                    defaultValue: defaults.effects.maxBlurRadius,
+                    format: "%.2f",
+                    suffix: " pt"
+                )
+                SnapSliderRow(
+                    title: "模糊过渡",
+                    value: configBinding.effects.blurTransition,
+                    range: 0.05...1.2,
+                    defaultValue: defaults.effects.blurTransition,
+                    format: "%.2f",
+                    suffix: " s"
+                )
                 Toggle("静止模糊烘焙 (macOS)", isOn: configBinding.effects.bakesSettledBlur)
             }
             Toggle("焦点缩放差异", isOn: configBinding.effects.isScaleEnabled)
             Toggle("长音节重音", isOn: configBinding.effects.isEmphasisEnabled)
             Toggle("重音辉光", isOn: configBinding.effects.isGlowEnabled)
             if state.lyricsConfiguration.effects.isGlowEnabled {
-                labeledSlider("辉光半径倍率", value: configBinding.effects.glowRadiusScale, range: 0.2...2.5, format: "%.2f×")
+                SnapSliderRow(
+                    title: "辉光半径倍率",
+                    value: configBinding.effects.glowRadiusScale,
+                    range: 0.2...2.5,
+                    defaultValue: defaults.effects.glowRadiusScale,
+                    format: "%.2f",
+                    suffix: "×"
+                )
             }
         }
     }
@@ -310,11 +442,39 @@ struct LyricsInspectorView: View {
 
     private var outroSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("长尾奏自动隐藏 (Behavior.Outro)").font(.subheadline.bold())
+            sectionHeader(
+                "长尾奏自动隐藏 (Behavior.Outro)",
+                isModified: state.lyricsConfiguration.behavior.outro != defaults.behavior.outro
+            ) {
+                state.lyricsConfiguration.behavior.outro = defaults.behavior.outro
+            }
             Toggle("启用长尾奏自动隐藏", isOn: configBinding.behavior.outro.autoHide)
-            labeledSlider("最小尾奏时长", value: configBinding.behavior.outro.minimumDuration, range: 2...30, format: "%.1f s")
-            labeledSlider("末句保持延时", value: configBinding.behavior.outro.hideDelay, range: 0...8, format: "%.1f s")
-            labeledSlider("淡出时长", value: configBinding.behavior.outro.fadeDuration, range: 0.1...3.0, format: "%.2f s")
+            SnapSliderRow(
+                title: "最小尾奏时长",
+                value: configBinding.behavior.outro.minimumDuration,
+                range: 2...30,
+                defaultValue: defaults.behavior.outro.minimumDuration,
+                step: 0.5,
+                format: "%.1f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "末句保持延时",
+                value: configBinding.behavior.outro.hideDelay,
+                range: 0...8,
+                defaultValue: defaults.behavior.outro.hideDelay,
+                step: 0.1,
+                format: "%.1f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "淡出时长",
+                value: configBinding.behavior.outro.fadeDuration,
+                range: 0.1...3.0,
+                defaultValue: defaults.behavior.outro.fadeDuration,
+                format: "%.2f",
+                suffix: " s"
+            )
         }
     }
 
@@ -322,7 +482,12 @@ struct LyricsInspectorView: View {
 
     private var contentSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("内容与副行 (Content)").font(.subheadline.bold())
+            sectionHeader(
+                "内容与副行 (Content)",
+                isModified: state.lyricsConfiguration.content != defaults.content
+            ) {
+                state.lyricsConfiguration.content = defaults.content
+            }
             Toggle("显示翻译", isOn: configBinding.content.showsTranslation)
             Toggle("显示罗马音", isOn: configBinding.content.showsRomanization)
             Toggle("显示 Ruby 注音", isOn: configBinding.content.showsRuby)
@@ -358,9 +523,24 @@ struct LyricsInspectorView: View {
 
     // MARK: - 3. Appearance
 
+    private var isAppearanceBaseModified: Bool {
+        let current = state.lyricsConfiguration.appearance
+        let base = defaults.appearance
+        return current.palette != base.palette ||
+            current.contentOpacity != base.contentOpacity ||
+            current.inactiveRowOpacity != base.inactiveRowOpacity
+    }
+
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("外观与色板 (Appearance)").font(.subheadline.bold())
+            sectionHeader(
+                "外观与色板 (Appearance)",
+                isModified: isAppearanceBaseModified
+            ) {
+                state.lyricsConfiguration.appearance.palette = defaults.appearance.palette
+                state.lyricsConfiguration.appearance.contentOpacity = defaults.appearance.contentOpacity
+                state.lyricsConfiguration.appearance.inactiveRowOpacity = defaults.appearance.inactiveRowOpacity
+            }
             Picker("色板模式", selection: Binding<Int>(
                 get: {
                     if state.lyricsConfiguration.appearance.palette == nil { return 0 }
@@ -389,8 +569,20 @@ struct LyricsInspectorView: View {
             .pickerStyle(.segmented)
             .controlSize(.small)
 
-            labeledSlider("内容不透明度", value: configBinding.appearance.contentOpacity, range: 0.1...1.0, format: "%.2f")
-            labeledSlider("非焦点行不透明度", value: configBinding.appearance.inactiveRowOpacity, range: 0.1...1.0, format: "%.2f")
+            SnapSliderRow(
+                title: "内容不透明度",
+                value: configBinding.appearance.contentOpacity,
+                range: 0.1...1.0,
+                defaultValue: defaults.appearance.contentOpacity,
+                format: "%.2f"
+            )
+            SnapSliderRow(
+                title: "非焦点行不透明度",
+                value: configBinding.appearance.inactiveRowOpacity,
+                range: 0.1...1.0,
+                defaultValue: defaults.appearance.inactiveRowOpacity,
+                format: "%.2f"
+            )
         }
     }
 
@@ -398,15 +590,28 @@ struct LyricsInspectorView: View {
 
     private var interactionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("交互 (Behavior.Interaction)").font(.subheadline.bold())
+            sectionHeader(
+                "交互 (Behavior.Interaction)",
+                isModified: state.lyricsConfiguration.behavior.interaction != defaults.behavior.interaction
+            ) {
+                state.lyricsConfiguration.behavior.interaction = defaults.behavior.interaction
+            }
             optionalSlider(
                 title: "浏览自动回位",
                 value: configBinding.behavior.interaction.browseResumeDelay,
                 defaultFallback: 4.0,
                 range: 0.5...12.0,
+                step: 0.5,
                 format: "%.1f s"
             )
-            labeledSlider("指针移出延迟", value: configBinding.behavior.interaction.pointerExitDelay, range: 0...3.0, format: "%.2f s")
+            SnapSliderRow(
+                title: "指针移出延迟",
+                value: configBinding.behavior.interaction.pointerExitDelay,
+                range: 0...3.0,
+                defaultValue: defaults.behavior.interaction.pointerExitDelay,
+                format: "%.2f",
+                suffix: " s"
+            )
             Toggle("悬停背景 (macOS)", isOn: configBinding.behavior.interaction.showsHoverBackground)
         }
     }
@@ -424,12 +629,54 @@ struct LyricsInspectorView: View {
             .pickerStyle(.segmented)
             .controlSize(.small)
 
-            labeledSlider("单曲偏移 (trackOffset)", value: configBinding.behavior.timing.trackOffset, range: -5...5, format: "%.2f s")
-            labeledSlider("视觉提前 (visualAdvance)", value: configBinding.behavior.timing.visualAdvance, range: -2...2, format: "%.2f s")
-            labeledSlider("点击跳转偏移 (seekOffset)", value: configBinding.behavior.timing.seekOffset, range: -2...2, format: "%.2f s")
-            labeledSlider("近切换提前 (leadIn)", value: configBinding.behavior.timing.leadIn, range: 0...1.5, format: "%.2f s")
-            labeledSlider("短间隙桥接 (bridgeShortGap)", value: configBinding.behavior.timing.bridgeShortGap, range: 0...3.5, format: "%.2f s")
-            labeledSlider("词间前向预测", value: configBinding.behavior.timing.highlightAnticipation, range: 0...0.4, format: "%.2f s")
+            SnapSliderRow(
+                title: "单曲偏移 (trackOffset)",
+                value: configBinding.behavior.timing.trackOffset,
+                range: -5...5,
+                defaultValue: defaults.behavior.timing.trackOffset,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "视觉提前 (visualAdvance)",
+                value: configBinding.behavior.timing.visualAdvance,
+                range: -2...2,
+                defaultValue: defaults.behavior.timing.visualAdvance,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "点击跳转偏移 (seekOffset)",
+                value: configBinding.behavior.timing.seekOffset,
+                range: -2...2,
+                defaultValue: defaults.behavior.timing.seekOffset,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "近切换提前 (leadIn)",
+                value: configBinding.behavior.timing.leadIn,
+                range: 0...1.5,
+                defaultValue: defaults.behavior.timing.leadIn,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "短间隙桥接 (bridgeShortGap)",
+                value: configBinding.behavior.timing.bridgeShortGap,
+                range: 0...3.5,
+                defaultValue: defaults.behavior.timing.bridgeShortGap,
+                format: "%.2f",
+                suffix: " s"
+            )
+            SnapSliderRow(
+                title: "词间前向预测",
+                value: configBinding.behavior.timing.highlightAnticipation,
+                range: 0...0.4,
+                defaultValue: defaults.behavior.timing.highlightAnticipation,
+                format: "%.2f",
+                suffix: " s"
+            )
             Toggle("并行行保留完成高亮", isOn: configBinding.behavior.timing.preservesCompletedParallelHighlight)
         }
     }
@@ -459,8 +706,23 @@ struct LyricsInspectorView: View {
 
     private var performanceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            labeledSlider("渲染倍率", value: configBinding.performance.renderScale, range: 0.35...1.0, format: "%.2f×")
-            labeledSlider("视口外预渲染", value: configBinding.performance.overscan, range: 0...800, format: "%.0f pt")
+            SnapSliderRow(
+                title: "渲染倍率",
+                value: configBinding.performance.renderScale,
+                range: 0.35...1.0,
+                defaultValue: defaults.performance.renderScale,
+                format: "%.2f",
+                suffix: "×"
+            )
+            SnapSliderRow(
+                title: "视口外预渲染",
+                value: configBinding.performance.overscan,
+                range: 0...800,
+                defaultValue: defaults.performance.overscan,
+                step: 10,
+                format: "%.0f",
+                suffix: " pt"
+            )
             Picker("帧率上限", selection: configBinding.performance.fpsCap) {
                 Text("原生 (0)").tag(0)
                 Text("60 Hz").tag(60)
@@ -474,16 +736,17 @@ struct LyricsInspectorView: View {
 
     // MARK: - Control Helpers
 
-    private func labeledSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, format: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(String(format: format, value.wrappedValue))
-                    .font(.caption.monospacedDigit())
-            }
-            Slider(value: value, in: range)
-                .controlSize(.small)
+    private func sectionHeader(_ title: String, isModified: Bool, onReset: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.subheadline.bold())
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button("恢复默认", action: onReset)
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .tint(isModified ? .accentColor : .secondary)
+                .disabled(!isModified)
         }
     }
 
@@ -492,6 +755,7 @@ struct LyricsInspectorView: View {
         value: Binding<Double?>,
         defaultFallback: Double,
         range: ClosedRange<Double>,
+        step: Double? = nil,
         format: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -499,7 +763,9 @@ struct LyricsInspectorView: View {
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if let current = value.wrappedValue {
-                    Text(String(format: format, current)).font(.caption.monospacedDigit())
+                    Text(String(format: format, current))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Color.accentColor)
                     Button("自动") { value.wrappedValue = nil }
                         .buttonStyle(.borderless)
                         .font(.caption2)
@@ -511,14 +777,15 @@ struct LyricsInspectorView: View {
                 }
             }
             if value.wrappedValue != nil {
-                Slider(
+                DefaultSnapSlider(
                     value: Binding(
                         get: { value.wrappedValue ?? defaultFallback },
                         set: { value.wrappedValue = $0 }
                     ),
-                    in: range
+                    range: range,
+                    defaultValue: defaultFallback,
+                    step: step
                 )
-                .controlSize(.small)
             }
         }
     }

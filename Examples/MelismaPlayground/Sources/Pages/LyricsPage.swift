@@ -135,8 +135,8 @@ struct LyricsPage: View {
     // MARK: - Top Toolbar
 
     private var topToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+        FlowLayout(spacing: 8, lineSpacing: 6) {
+            HStack(spacing: 6) {
                 if let cgImage = state.artworkImage {
                     Image(decorative: cgImage, scale: 1.0)
                         .resizable()
@@ -156,15 +156,7 @@ struct LyricsPage: View {
                 }
 
                 Menu {
-                    if let cgImage = state.artworkImage {
-                    Image(decorative: cgImage, scale: 1.0)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-
-                if !state.loadedSongFolders.isEmpty {
+                    if !state.loadedSongFolders.isEmpty {
                         Section("测试文件夹（\(state.loadedSongFolders.count) 首）") {
                             ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
                                 Button {
@@ -201,14 +193,6 @@ struct LyricsPage: View {
                 }
                 .controlSize(.small)
 
-                if let cgImage = state.artworkImage {
-                    Image(decorative: cgImage, scale: 1.0)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-
                 if !state.loadedSongFolders.isEmpty {
                     Button {
                         state.switchActiveTrack(offset: 1)
@@ -218,84 +202,77 @@ struct LyricsPage: View {
                     .controlSize(.small)
                     .help("下一首测试歌曲")
                 }
-
-                Picker("视口", selection: $viewportPreset) {
-                    ForEach(PlaygroundViewportPreset.allCases) { preset in
-                        Text(preset.rawValue).tag(preset)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-
-                Picker("底图", selection: $state.stageBackdrop) {
-                    ForEach(StageBackdropMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 210)
-                .controlSize(.small)
-
-                Menu {
-                    Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
-                        showFolderImporter = true
-                    }
-                    if let cgImage = state.artworkImage {
-                    Image(decorative: cgImage, scale: 1.0)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-
-                if !state.loadedSongFolders.isEmpty {
-                        Button("移除测试文件夹（恢复内置样例）", role: .destructive) {
-                            state.clearSongFolder()
-                        }
-                    }
-                    Divider()
-                    Button("导入单个歌词文件 (TTML/LRC/YRC/QRC…)", systemImage: "doc.text") {
-                        showLyricImporter = true
-                    }
-                    Button("导入单个音频 (MP3/M4A/FLAC/WAV)", systemImage: "waveform") {
-                        showAudioImporter = true
-                    }
-                    Button("导入单个封面图片", systemImage: "photo") {
-                        showArtworkImporter = true
-                    }
-                    if audioEngine.loadedAudioName != nil {
-                        Divider()
-                        Button("卸载音频（改用合成时钟）", role: .destructive) {
-                            audioEngine.clearAudio()
-                        }
-                    }
-                } label: {
-                    Label("导入", systemImage: "square.and.arrow.down")
-                }
-                .controlSize(.small)
-
-                Toggle("尾奏调试条", isOn: $showOutroBar)
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-
-                Button {
-                    if isCompactLayout {
-                        showInspectorSheet = true
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showInspector.toggle()
-                        }
-                    }
-                } label: {
-                    Label("参数面板", systemImage: "slider.horizontal.3")
-                }
-                .controlSize(.small)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+
+            Picker("视口", selection: $viewportPreset) {
+                ForEach(PlaygroundViewportPreset.allCases) { preset in
+                    Text(preset.rawValue).tag(preset)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+
+            Picker("底图", selection: $state.stageBackdrop) {
+                ForEach(StageBackdropMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 210)
+            .controlSize(.small)
+
+            Menu {
+                Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
+                    showFolderImporter = true
+                }
+                if !state.loadedSongFolders.isEmpty {
+                    Button("移除测试文件夹（恢复内置样例）", role: .destructive) {
+                        state.clearSongFolder()
+                    }
+                }
+                Divider()
+                Button("导入单个歌词文件 (TTML/LRC/YRC/QRC…)", systemImage: "doc.text") {
+                    showLyricImporter = true
+                }
+                Button("导入单个音频 (MP3/M4A/FLAC/WAV)", systemImage: "waveform") {
+                    showAudioImporter = true
+                }
+                Button("导入单个封面图片", systemImage: "photo") {
+                    showArtworkImporter = true
+                }
+                if audioEngine.loadedAudioName != nil {
+                    Divider()
+                    Button("卸载音频（改用合成时钟）", role: .destructive) {
+                        audioEngine.clearAudio()
+                    }
+                }
+            } label: {
+                Label("导入", systemImage: "square.and.arrow.down")
+            }
+            .controlSize(.small)
+
+            Toggle("尾奏调试条", isOn: $showOutroBar)
+                .toggleStyle(.button)
+                .controlSize(.small)
+
+            Button {
+                if isCompactLayout {
+                    showInspectorSheet = true
+                } else {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showInspector.toggle()
+                    }
+                }
+            } label: {
+                Label("参数面板", systemImage: "slider.horizontal.3")
+            }
+            .controlSize(.small)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Stage
@@ -364,73 +341,68 @@ struct LyricsPage: View {
         let outro = state.activeOutroState
         let hideDelay = state.lyricsConfiguration.behavior.outro.hideDelay
 
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Text("尾奏验证")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+        return FlowLayout(spacing: 8, lineSpacing: 6) {
+            Text("尾奏验证")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
 
-                if let anchor = reliableEnd ?? lastKnown {
-                    Button("末句前 5s") {
-                        state.seek(to: max(0, anchor - 5), motion: .immediate)
-                    }
-                    Button("末句结束") {
-                        state.seek(to: anchor, motion: .immediate)
-                    }
-                    Button("淡出起点") {
-                        state.seek(to: anchor + hideDelay, motion: .immediate)
-                    }
-                    Button("尾奏中段") {
-                        let target = min(max(anchor + hideDelay + 4, (anchor + audioEngine.duration) * 0.5), audioEngine.duration - 0.5)
-                        state.seek(to: max(0, target), motion: .immediate)
-                    }
+            if let anchor = reliableEnd ?? lastKnown {
+                Button("末句前 5s") {
+                    state.seek(to: max(0, anchor - 5), motion: .immediate)
                 }
-
-                Divider().frame(height: 16)
-
-                Toggle("提供 mediaDuration", isOn: $mediaDurationEnabled)
-                    .toggleStyle(.checkboxOrSwitch)
-                    .controlSize(.mini)
-                    .onChange(of: mediaDurationEnabled) { _, enabled in
-                        state.updateMediaDurationLive(enabled ? customMediaDuration : nil)
-                    }
-
-                if mediaDurationEnabled {
-                    HStack(spacing: 6) {
-                        Text("\(Int(customMediaDuration))s")
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 34, alignment: .trailing)
-                        Slider(value: $customMediaDuration, in: 10...180, step: 1) { _ in }
-                            .frame(width: 110)
-                            .onChange(of: customMediaDuration) { _, newValue in
-                                state.updateMediaDurationLive(newValue)
-                            }
-                    }
+                Button("末句结束") {
+                    state.seek(to: anchor, motion: .immediate)
                 }
-
-                Divider().frame(height: 16)
-
-                statusPill(
-                    title: "reliableEnd",
-                    value: reliableEnd.map { String(format: "%.1fs", $0) } ?? "nil",
-                    tint: reliableEnd == nil ? .orange : .green
-                )
-                statusPill(
-                    title: "phase",
-                    value: outro.phase.rawValue,
-                    tint: outro.phase == .outro ? .purple : .blue
-                )
-                statusPill(
-                    title: "visibility",
-                    value: outro.visibility.rawValue,
-                    tint: outro.visibility == .hidden ? .pink : .secondary
-                )
+                Button("淡出起点") {
+                    state.seek(to: anchor + hideDelay, motion: .immediate)
+                }
+                Button("尾奏中段") {
+                    let target = min(max(anchor + hideDelay + 4, (anchor + audioEngine.duration) * 0.5), audioEngine.duration - 0.5)
+                    state.seek(to: max(0, target), motion: .immediate)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+
+            Toggle("提供 mediaDuration", isOn: $mediaDurationEnabled)
+                .toggleStyle(.checkboxOrSwitch)
+                .controlSize(.mini)
+                .onChange(of: mediaDurationEnabled) { _, enabled in
+                    state.updateMediaDurationLive(enabled ? customMediaDuration : nil)
+                }
+
+            if mediaDurationEnabled {
+                HStack(spacing: 6) {
+                    Text("\(Int(customMediaDuration))s")
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 34, alignment: .trailing)
+                    Slider(value: $customMediaDuration, in: 10...600, step: 1) { _ in }
+                        .frame(width: 110)
+                        .onChange(of: customMediaDuration) { _, newValue in
+                            state.updateMediaDurationLive(newValue)
+                        }
+                }
+            }
+
+            statusPill(
+                title: "reliableEnd",
+                value: reliableEnd.map { String(format: "%.1fs", $0) } ?? "nil",
+                tint: reliableEnd == nil ? .orange : .green
+            )
+            statusPill(
+                title: "phase",
+                value: outro.phase.rawValue,
+                tint: outro.phase == .outro ? .purple : .blue
+            )
+            statusPill(
+                title: "visibility",
+                value: outro.visibility.rawValue,
+                tint: outro.visibility == .hidden ? .pink : .secondary
+            )
         }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.03))
     }
 

@@ -62,69 +62,66 @@ struct FormatsPage: View {
     }
 
     private var toolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Menu {
-                    ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { idx, sample in
-                        Button("[\(sample.format)] \(sample.title)") {
-                            selectedDirtySampleIndex = idx
-                            rawInputText = sample.content
-                        }
-                    }
-                } label: {
-                    let current = PlaygroundLyricSample.dirtyFormatSamples.indices.contains(selectedDirtySampleIndex)
-                        ? PlaygroundLyricSample.dirtyFormatSamples[selectedDirtySampleIndex].title
-                        : "自定义文本"
-                    Label(current, systemImage: "doc.badge.gearshape")
-                }
-                .controlSize(.small)
-
-                Button("导入文件", systemImage: "square.and.arrow.down") {
-                    showFileImporter = true
-                }
-                .controlSize(.small)
-
-                Picker("预设", selection: $pipelinePreset) {
-                    ForEach(FormatsPipelinePreset.allCases) { preset in
-                        Text(preset.rawValue).tag(preset)
+        FlowLayout(spacing: 8, lineSpacing: 6) {
+            Menu {
+                ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { idx, sample in
+                    Button("[\(sample.format)] \(sample.title)") {
+                        selectedDirtySampleIndex = idx
+                        rawInputText = sample.content
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 310)
-                .controlSize(.small)
-
-                if let detectedFormat {
-                    Text("检测: \(detectedFormat.rawValue.uppercased())")
-                        .font(.caption.monospaced().weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(0.15))
-                        .clipShape(Capsule())
-                }
-
-                Spacer(minLength: 12)
-
-                Button {
-                    guard let doc = pipelineResult?.document else { return }
-                    let duration = doc.mediaDuration ?? ((doc.lastKnownLyricTime ?? 25) + 6)
-                    state.installDocument(
-                        doc,
-                        title: doc.resolvedTitle ?? "Formats 实验室文档",
-                        mediaDuration: duration,
-                        initialTime: 0,
-                        switchToLyricsPage: true
-                    )
-                } label: {
-                    Label("在 Lyrics 页实时播放", systemImage: "play.circle.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(pipelineResult == nil)
+            } label: {
+                let current = PlaygroundLyricSample.dirtyFormatSamples.indices.contains(selectedDirtySampleIndex)
+                    ? PlaygroundLyricSample.dirtyFormatSamples[selectedDirtySampleIndex].title
+                    : "自定义文本"
+                Label(current, systemImage: "doc.badge.gearshape")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .controlSize(.small)
+
+            Button("导入文件", systemImage: "square.and.arrow.down") {
+                showFileImporter = true
+            }
+            .controlSize(.small)
+
+            Picker("预设", selection: $pipelinePreset) {
+                ForEach(FormatsPipelinePreset.allCases) { preset in
+                    Text(preset.rawValue).tag(preset)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 290)
+            .controlSize(.small)
+
+            if let detectedFormat {
+                Text("检测: \(detectedFormat.rawValue.uppercased())")
+                    .font(.caption.monospaced().weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.15))
+                    .clipShape(Capsule())
+            }
+
+            Button {
+                guard let doc = pipelineResult?.document else { return }
+                let duration = doc.mediaDuration ?? ((doc.lastKnownLyricTime ?? 25) + 6)
+                state.installDocument(
+                    doc,
+                    title: doc.resolvedTitle ?? "Formats 实验室文档",
+                    mediaDuration: duration,
+                    initialTime: 0,
+                    switchToLyricsPage: true
+                )
+            } label: {
+                Label("在 Lyrics 页实时播放", systemImage: "play.circle.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(pipelineResult == nil)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var contentSplit: some View {

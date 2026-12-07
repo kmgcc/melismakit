@@ -136,27 +136,51 @@ struct BackgroundPage: View {
 
                     Divider()
 
-                    floatSlider("亮度 (brightness)", value: $state.backdropConfiguration.brightness, range: 0.2...1.8)
-                    floatSlider("饱和度 (saturation)", value: $state.backdropConfiguration.saturation, range: 0.4...2.6)
-                    floatSlider("压暗 (dimAmount)", value: $state.backdropConfiguration.dimAmount, range: 0.0...0.85)
-                    floatSlider("暗部雾感提亮 (shadowLift)", value: $state.backdropConfiguration.shadowLift, range: 0.0...0.35)
-                    floatSlider("模糊倍率 (blurScale)", value: $state.backdropConfiguration.blurScale, range: 0.25...2.0)
-                    floatSlider("虚实折皱 (foldIntensity)", value: $state.backdropConfiguration.foldIntensity, range: 0.0...1.0)
-                    floatSlider("流动速度 (flowSpeed)", value: $state.backdropConfiguration.flowSpeed, range: 0.0...2.5)
-                    floatSlider("音频响应 (audioReactivity)", value: $state.backdropConfiguration.audioReactivity, range: 0.0...1.5)
+                    HStack {
+                        Text("色彩与流动参数")
+                            .font(.subheadline.bold())
+                        Spacer()
+                        Button("恢复默认") {
+                            state.backdropConfiguration = .standard
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(state.backdropConfiguration == .standard)
+                    }
+
+                    floatSnapSlider("亮度 (brightness)", value: $state.backdropConfiguration.brightness, defaultValue: BackdropConfiguration.standard.brightness, range: 0.2...1.8)
+                    floatSnapSlider("饱和度 (saturation)", value: $state.backdropConfiguration.saturation, defaultValue: BackdropConfiguration.standard.saturation, range: 0.4...2.6)
+                    floatSnapSlider("压暗 (dimAmount)", value: $state.backdropConfiguration.dimAmount, defaultValue: BackdropConfiguration.standard.dimAmount, range: 0.0...0.85)
+                    floatSnapSlider("暗部雾感提亮 (shadowLift)", value: $state.backdropConfiguration.shadowLift, defaultValue: BackdropConfiguration.standard.shadowLift, range: 0.0...0.35)
+                    floatSnapSlider("模糊倍率 (blurScale)", value: $state.backdropConfiguration.blurScale, defaultValue: BackdropConfiguration.standard.blurScale, range: 0.25...2.0)
+                    floatSnapSlider("虚实折皱 (foldIntensity)", value: $state.backdropConfiguration.foldIntensity, defaultValue: BackdropConfiguration.standard.foldIntensity, range: 0.0...1.0)
+                    floatSnapSlider("流动速度 (flowSpeed)", value: $state.backdropConfiguration.flowSpeed, defaultValue: BackdropConfiguration.standard.flowSpeed, range: 0.0...2.5)
+                    floatSnapSlider("音频响应 (audioReactivity)", value: $state.backdropConfiguration.audioReactivity, defaultValue: BackdropConfiguration.standard.audioReactivity, range: 0.0...1.5)
 
                     Divider()
 
-                    Toggle("使用模拟节拍能量", isOn: $useSimulatedBeat)
+                    HStack {
+                        Text("音频能量输入")
+                            .font(.subheadline.bold())
+                        Spacer()
+                        Button("恢复默认") {
+                            useSimulatedBeat = true
+                            manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    Toggle("使用实时/模拟节拍能量", isOn: $useSimulatedBeat)
                         .onChange(of: useSimulatedBeat) { _, newValue in
                             audioEngine.simulateBeat = newValue
                         }
 
                     if !useSimulatedBeat {
-                        floatSlider("Bass", value: $manualEnergy.bass, range: 0...1)
-                        floatSlider("LowMid", value: $manualEnergy.lowMid, range: 0...1)
-                        floatSlider("MidHigh", value: $manualEnergy.midHigh, range: 0...1)
-                        floatSlider("Presence", value: $manualEnergy.presence, range: 0...1)
+                        floatSnapSlider("Bass", value: $manualEnergy.bass, defaultValue: 0.35, range: 0...1)
+                        floatSnapSlider("LowMid", value: $manualEnergy.lowMid, defaultValue: 0.25, range: 0...1)
+                        floatSnapSlider("MidHigh", value: $manualEnergy.midHigh, defaultValue: 0.20, range: 0...1)
+                        floatSnapSlider("Presence", value: $manualEnergy.presence, defaultValue: 0.15, range: 0...1)
                     }
                 }
                 .padding(14)
@@ -174,23 +198,16 @@ struct BackgroundPage: View {
         }
     }
 
-    private func floatSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(String(format: "%.2f", value.wrappedValue))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .font(.caption)
-            Slider(
-                value: Binding(
-                    get: { Double(value.wrappedValue) },
-                    set: { value.wrappedValue = Float($0) }
-                ),
-                in: Double(range.lowerBound)...Double(range.upperBound)
-            )
-        }
+    private func floatSnapSlider(_ title: String, value: Binding<Float>, defaultValue: Float, range: ClosedRange<Float>) -> some View {
+        SnapSliderRow(
+            title: title,
+            value: Binding(
+                get: { Double(value.wrappedValue) },
+                set: { value.wrappedValue = Float($0) }
+            ),
+            range: Double(range.lowerBound)...Double(range.upperBound),
+            defaultValue: Double(defaultValue),
+            format: "%.2f"
+        )
     }
 }

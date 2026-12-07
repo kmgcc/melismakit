@@ -171,7 +171,7 @@ struct NowPlayingPage: View {
                 onNext: { state.switchActiveTrack(offset: 1) }
             )
 
-            HStack(spacing: 10) {
+            FlowLayout(spacing: 8, lineSpacing: 6) {
                 Button("歌曲文件夹", systemImage: "folder") { showFolderImporter = true }
                 Button("歌词", systemImage: "doc.text") { showLyricImporter = true }
                 Button("音频", systemImage: "waveform") { showAudioImporter = true }

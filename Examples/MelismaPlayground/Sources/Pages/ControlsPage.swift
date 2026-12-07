@@ -163,7 +163,7 @@ struct ControlsPage: View {
     }
 
     private var stressTestBar: some View {
-        HStack(spacing: 12) {
+        FlowLayout(spacing: 10, lineSpacing: 6) {
             Button(rapidTestRunning ? "快速反转测试中…" : "100ms 快速连点反转 (×6)") {
                 runRapidReversalTest()
             }
@@ -179,8 +179,6 @@ struct ControlsPage: View {
             }
             .buttonStyle(.bordered)
 
-            Spacer()
-
             Text("Core Animation 原生驱动 · 零 SwiftUI @State 动画")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -188,13 +186,30 @@ struct ControlsPage: View {
         .controlSize(.small)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var controlsInspector: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Controls 参数调试")
-                    .font(.headline)
+                HStack {
+                    Text("Controls 参数调试")
+                        .font(.headline)
+                    Spacer()
+                    Button("恢复默认") {
+                        isEnabled = true
+                        canSkipPrevious = true
+                        canSkipNext = true
+                        metricsChoice = .large
+                        metricsScale = 1.0
+                        blendMode = .normal
+                        tintChoice = .pureWhite
+                        reduceMotion = .system
+                        backdropMode = .fluid
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
 
                 Picker("舞台背景", selection: $backdropMode) {
                     ForEach(StageBackdropMode.allCases) { mode in
@@ -210,17 +225,15 @@ struct ControlsPage: View {
                 }
                 .pickerStyle(.segmented)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("等比缩放 (scaled)")
-                        Spacer()
-                        Text(String(format: "%.2f×", metricsScale))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    Slider(value: $metricsScale, in: 0.75...1.6, step: 0.05)
-                }
+                SnapSliderRow(
+                    title: "等比缩放 (scaled)",
+                    value: $metricsScale,
+                    range: 0.75...1.6,
+                    defaultValue: 1.0,
+                    step: 0.05,
+                    format: "%.2f",
+                    suffix: "×"
+                )
 
                 Divider()
 

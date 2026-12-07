@@ -12,6 +12,8 @@
 		A10000030000000000000001 /* LyricsInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000030000000000000001 /* LyricsInspectorView.swift */; };
 		A10000040000000000000001 /* SwiftCodeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000040000000000000001 /* SwiftCodeSheet.swift */; };
 		A10000050000000000000001 /* ViewportSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000050000000000000001 /* ViewportSimulator.swift */; };
+		A10000180000000000000001 /* DefaultSnapSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000180000000000000001 /* DefaultSnapSlider.swift */; };
+		A10000190000000000000001 /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000190000000000000001 /* FlowLayout.swift */; };
 		A10000060000000000000001 /* BackgroundPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000060000000000000001 /* BackgroundPage.swift */; };
 		A10000070000000000000001 /* ControlsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000070000000000000001 /* ControlsPage.swift */; };
 		A10000080000000000000001 /* FormatsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000080000000000000001 /* FormatsPage.swift */; };
@@ -37,6 +39,8 @@
 		A20000030000000000000001 /* LyricsInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsInspectorView.swift; sourceTree = "<group>"; };
 		A20000040000000000000001 /* SwiftCodeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftCodeSheet.swift; sourceTree = "<group>"; };
 		A20000050000000000000001 /* ViewportSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportSimulator.swift; sourceTree = "<group>"; };
+		A20000180000000000000001 /* DefaultSnapSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultSnapSlider.swift; sourceTree = "<group>"; };
+		A20000190000000000000001 /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		A20000060000000000000001 /* BackgroundPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPage.swift; sourceTree = "<group>"; };
 		A20000070000000000000001 /* ControlsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsPage.swift; sourceTree = "<group>"; };
 		A20000080000000000000001 /* FormatsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatsPage.swift; sourceTree = "<group>"; };
@@ -111,6 +115,8 @@
 				A20000030000000000000001 /* LyricsInspectorView.swift */,
 				A20000040000000000000001 /* SwiftCodeSheet.swift */,
 				A20000050000000000000001 /* ViewportSimulator.swift */,
+				A20000180000000000000001 /* DefaultSnapSlider.swift */,
+				A20000190000000000000001 /* FlowLayout.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -226,6 +232,8 @@
 				A10000030000000000000001 /* LyricsInspectorView.swift in Sources */,
 				A10000040000000000000001 /* SwiftCodeSheet.swift in Sources */,
 				A10000050000000000000001 /* ViewportSimulator.swift in Sources */,
+				A10000180000000000000001 /* DefaultSnapSlider.swift in Sources */,
+				A10000190000000000000001 /* FlowLayout.swift in Sources */,
 				A10000060000000000000001 /* BackgroundPage.swift in Sources */,
 				A10000070000000000000001 /* ControlsPage.swift in Sources */,
 				A10000080000000000000001 /* FormatsPage.swift in Sources */,
