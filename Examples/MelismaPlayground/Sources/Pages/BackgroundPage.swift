@@ -4,25 +4,22 @@ import UniformTypeIdentifiers
 
 struct BackgroundPage: View {
     @ObservedObject var state: PlaygroundState
-    @ObservedObject var audioEngine: PlaygroundAudioEngine
 
     @State private var manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
     @State private var useSimulatedBeat = true
     @State private var isPlaying = true
     @State private var showArtworkImporter = false
 
-    private var activeEnergy: BackdropAudioEnergy {
-        useSimulatedBeat ? audioEngine.audioEnergy : manualEnergy
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                MelismaBackdropView(
+                LiveFluidBackdropLeaf(
                     artwork: state.artworkImage,
                     configuration: state.backdropConfiguration,
-                    audioEnergy: activeEnergy,
-                    isPlaying: isPlaying
+                    audioEngine: state.audioEngine,
+                    overrideIsPlaying: isPlaying,
+                    useSimulatedBeat: useSimulatedBeat,
+                    manualEnergy: manualEnergy
                 )
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -199,7 +196,7 @@ struct BackgroundPage: View {
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .onChange(of: useSimulatedBeat) { _, newValue in
-                                audioEngine.simulateBeat = newValue
+                                state.audioEngine.simulateBeat = newValue
                             }
                     }
 

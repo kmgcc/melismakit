@@ -45,6 +45,13 @@ struct PlaygroundRootView: View {
         }
         .preferredColorScheme(state.windowAppearance.colorScheme)
         .animation(.easeInOut(duration: 0.2), value: state.statusBanner)
+        .task(id: state.statusBanner) {
+            guard state.statusBanner != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            if !Task.isCancelled {
+                state.statusBanner = nil
+            }
+        }
     }
 
     private var splitViewShell: some View {
@@ -101,15 +108,15 @@ struct PlaygroundRootView: View {
     private func pageContent(for page: PlaygroundPage) -> some View {
         switch page {
         case .lyrics:
-            LyricsPage(state: state, audioEngine: state.audioEngine)
+            LyricsPage(state: state)
         case .formats:
             FormatsPage(state: state)
         case .controls:
             ControlsPage(state: state)
         case .background:
-            BackgroundPage(state: state, audioEngine: state.audioEngine)
+            BackgroundPage(state: state)
         case .nowPlaying:
-            NowPlayingPage(state: state, audioEngine: state.audioEngine)
+            NowPlayingPage(state: state)
         case .performance:
             PerformancePage(state: state)
         }

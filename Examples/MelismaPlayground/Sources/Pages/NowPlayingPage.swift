@@ -8,10 +8,7 @@ import UniformTypeIdentifiers
 /// `MelismaControls`, and `MelismaFormats` using exclusively public APIs.
 struct NowPlayingPage: View {
     @ObservedObject var state: PlaygroundState
-    @ObservedObject var audioEngine: PlaygroundAudioEngine
 
-    @State private var isScrubbing = false
-    @State private var scrubTime: Double = 0
     @State private var showFolderImporter = false
     @State private var showLyricImporter = false
     @State private var showAudioImporter = false
@@ -19,11 +16,10 @@ struct NowPlayingPage: View {
 
     var body: some View {
         ZStack {
-            MelismaBackdropView(
+            LiveFluidBackdropLeaf(
                 artwork: state.artworkImage,
                 configuration: state.backdropConfiguration,
-                audioEnergy: audioEngine.audioEnergy,
-                isPlaying: audioEngine.isPlaying
+                audioEngine: state.audioEngine
             )
             .ignoresSafeArea()
 
@@ -156,19 +152,10 @@ struct NowPlayingPage: View {
                     .multilineTextAlignment(.center)
             }
 
-            progressScrubber
-
-            TransportControls(
-                isPlaying: audioEngine.isPlaying,
-                canSkipPrevious: true,
-                canSkipNext: true,
-                configuration: ControlConfiguration(
-                    metrics: .large,
-                    style: ControlStyle(tintColor: .white(1, alpha: 0.96))
-                ),
-                onPrevious: { state.switchActiveTrack(offset: -1) },
-                onPlayPause: { audioEngine.togglePlayPause() },
-                onNext: { state.switchActiveTrack(offset: 1) }
+            LiveNowPlayingDeckControls(
+                state: state,
+                audioEngine: state.audioEngine,
+                metrics: .large
             )
 
             FlowLayout(spacing: 8, lineSpacing: 6) {
@@ -200,7 +187,7 @@ struct NowPlayingPage: View {
                 configuration: effectiveNowPlayingLyricsConfiguration
             )
             .onLineTap { event in
-                state.seek(to: event.seekTime, motion: .cascade, playAfter: audioEngine.isPlaying)
+                state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
             }
             .onLongPress { event in
                 state.longPressedLyricText = event.group.main.text
@@ -241,7 +228,7 @@ struct NowPlayingPage: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(audioEngine.loadedAudioName ?? state.selectedSample?.category ?? "MelismaKit 1.0")
+                Text(state.currentDocumentSubtitle)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
@@ -262,19 +249,11 @@ struct NowPlayingPage: View {
     }
 
     private var compactDeckFooter: some View {
-        VStack(spacing: 10) {
-            progressScrubber
-            TransportControls(
-                isPlaying: audioEngine.isPlaying,
-                configuration: ControlConfiguration(
-                    metrics: .regular,
-                    style: ControlStyle(tintColor: .white(1, alpha: 0.96))
-                ),
-                onPrevious: { state.switchActiveTrack(offset: -1) },
-                onPlayPause: { audioEngine.togglePlayPause() },
-                onNext: { state.switchActiveTrack(offset: 1) }
-            )
-        }
+        LiveNowPlayingDeckControls(
+            state: state,
+            audioEngine: state.audioEngine,
+            metrics: .regular
+        )
         .padding(.bottom, 6)
     }
 
@@ -298,40 +277,5 @@ struct NowPlayingPage: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size > 100 ? 18 : 10, style: .continuous))
         .shadow(color: .black.opacity(0.32), radius: size > 100 ? 24 : 8, y: size > 100 ? 12 : 4)
-    }
-
-    private var progressScrubber: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: Binding(
-                    get: { isScrubbing ? scrubTime : audioEngine.currentTime },
-                    set: { newValue in
-                        scrubTime = newValue
-                        state.seek(to: newValue, motion: .immediate)
-                    }
-                ),
-                in: 0...max(1, audioEngine.duration),
-                onEditingChanged: { editing in
-                    isScrubbing = editing
-                    if !editing {
-                        state.seek(to: scrubTime, motion: .immediate)
-                    }
-                }
-            )
-            .tint(.white)
-
-            HStack {
-                Text(formatTime(isScrubbing ? scrubTime : audioEngine.currentTime))
-                Spacer()
-                Text(formatTime(audioEngine.duration))
-            }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.68))
-        }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        let clamped = max(0, Int(seconds.rounded(.down)))
-        return String(format: "%d:%02d", clamped / 60, clamped % 60)
     }
 }

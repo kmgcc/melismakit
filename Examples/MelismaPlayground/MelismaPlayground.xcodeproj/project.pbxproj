@@ -15,6 +15,7 @@
 		A10000180000000000000001 /* DefaultSnapSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000180000000000000001 /* DefaultSnapSlider.swift */; };
 		A10000190000000000000001 /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000190000000000000001 /* FlowLayout.swift */; };
 		A10000200000000000000001 /* CapsuleSegmentedPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000200000000000000001 /* CapsuleSegmentedPicker.swift */; };
+		A10000210000000000000001 /* LiveAudioLeaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000210000000000000001 /* LiveAudioLeaves.swift */; };
 		A10000060000000000000001 /* BackgroundPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000060000000000000001 /* BackgroundPage.swift */; };
 		A10000070000000000000001 /* ControlsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000070000000000000001 /* ControlsPage.swift */; };
 		A10000080000000000000001 /* FormatsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000080000000000000001 /* FormatsPage.swift */; };
@@ -43,6 +44,7 @@
 		A20000180000000000000001 /* DefaultSnapSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultSnapSlider.swift; sourceTree = "<group>"; };
 		A20000190000000000000001 /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		A20000200000000000000001 /* CapsuleSegmentedPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleSegmentedPicker.swift; sourceTree = "<group>"; };
+		A20000210000000000000001 /* LiveAudioLeaves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAudioLeaves.swift; sourceTree = "<group>"; };
 		A20000060000000000000001 /* BackgroundPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPage.swift; sourceTree = "<group>"; };
 		A20000070000000000000001 /* ControlsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsPage.swift; sourceTree = "<group>"; };
 		A20000080000000000000001 /* FormatsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatsPage.swift; sourceTree = "<group>"; };
@@ -120,6 +122,7 @@
 				A20000180000000000000001 /* DefaultSnapSlider.swift */,
 				A20000190000000000000001 /* FlowLayout.swift */,
 				A20000200000000000000001 /* CapsuleSegmentedPicker.swift */,
+				A20000210000000000000001 /* LiveAudioLeaves.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -238,6 +241,7 @@
 				A10000180000000000000001 /* DefaultSnapSlider.swift in Sources */,
 				A10000190000000000000001 /* FlowLayout.swift in Sources */,
 				A10000200000000000000001 /* CapsuleSegmentedPicker.swift in Sources */,
+				A10000210000000000000001 /* LiveAudioLeaves.swift in Sources */,
 				A10000060000000000000001 /* BackgroundPage.swift in Sources */,
 				A10000070000000000000001 /* ControlsPage.swift in Sources */,
 				A10000080000000000000001 /* FormatsPage.swift in Sources */,

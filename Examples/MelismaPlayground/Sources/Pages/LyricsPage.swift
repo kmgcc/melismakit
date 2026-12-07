@@ -6,15 +6,12 @@ import UniformTypeIdentifiers
 
 struct LyricsPage: View {
     @ObservedObject var state: PlaygroundState
-    @ObservedObject var audioEngine: PlaygroundAudioEngine
 
     @State private var viewportPreset: PlaygroundViewportPreset = .actual
     @State private var showInspector = true
     @State private var showInspectorSheet = false
     @State private var showCodeSheet = false
     @State private var showOutroBar = false
-    @State private var isScrubbing = false
-    @State private var scrubTime: Double = 0
     @State private var customMediaDuration: Double = 70
     @State private var mediaDurationEnabled = true
 
@@ -50,7 +47,7 @@ struct LyricsPage: View {
                     outroQuickJumpBar
                 }
                 Divider()
-                transportFooter
+                LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
             }
 
             if !isCompactLayout && showInspector {
@@ -237,10 +234,10 @@ struct LyricsPage: View {
                 Button("导入单个封面图片", systemImage: "photo") {
                     showArtworkImporter = true
                 }
-                if audioEngine.loadedAudioName != nil {
+                if state.audioEngine.loadedAudioName != nil {
                     Divider()
                     Button("卸载音频（改用合成时钟）", role: .destructive) {
-                        audioEngine.clearAudio()
+                        state.audioEngine.clearAudio()
                     }
                 }
             } label: {
@@ -290,7 +287,7 @@ struct LyricsPage: View {
                     configuration: effectiveStageLyricsConfiguration
                 )
                 .onLineTap { event in
-                    state.seek(to: event.seekTime, motion: .cascade, playAfter: audioEngine.isPlaying)
+                    state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
                 }
                 .onLongPress { event in
                     state.longPressedLyricText = event.group.main.text
@@ -308,11 +305,10 @@ struct LyricsPage: View {
     private var stageBackdropView: some View {
         switch state.stageBackdrop {
         case .fluid:
-            MelismaBackdropView(
+            LiveFluidBackdropLeaf(
                 artwork: state.artworkImage,
                 configuration: state.backdropConfiguration,
-                audioEnergy: audioEngine.audioEnergy,
-                isPlaying: audioEngine.isPlaying
+                audioEngine: state.audioEngine
             )
         case .dark:
             Color(red: 0.08, green: 0.09, blue: 0.12)
@@ -352,7 +348,8 @@ struct LyricsPage: View {
                     state.seek(to: anchor + hideDelay, motion: .immediate)
                 }
                 Button("尾奏中段") {
-                    let target = min(max(anchor + hideDelay + 4, (anchor + audioEngine.duration) * 0.5), audioEngine.duration - 0.5)
+                    let dur = state.audioEngine.duration
+                    let target = min(max(anchor + hideDelay + 4, (anchor + dur) * 0.5), dur - 0.5)
                     state.seek(to: max(0, target), motion: .immediate)
                 }
             }
@@ -399,66 +396,6 @@ struct LyricsPage: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.03))
-    }
-
-    // MARK: - Transport Footer
-
-    private var transportFooter: some View {
-        HStack(spacing: 12) {
-            PlayPauseButton(
-                isPlaying: audioEngine.isPlaying,
-                configuration: ControlConfiguration(metrics: .compact),
-                action: { audioEngine.togglePlayPause() }
-            )
-
-            Text(formatTime(isScrubbing ? scrubTime : audioEngine.currentTime))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
-
-            Slider(
-                value: Binding(
-                    get: { isScrubbing ? scrubTime : audioEngine.currentTime },
-                    set: { newValue in
-                        scrubTime = newValue
-                        state.seek(to: newValue, motion: .immediate)
-                    }
-                ),
-                in: 0...max(1, audioEngine.duration),
-                onEditingChanged: { editing in
-                    isScrubbing = editing
-                    if !editing {
-                        state.seek(to: scrubTime, motion: .immediate)
-                    }
-                }
-            )
-
-            Text(formatTime(audioEngine.duration))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
-
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                    Button(String(format: "%.2g×", rate)) {
-                        audioEngine.setPlaybackRate(rate)
-                    }
-                }
-            } label: {
-                Text(String(format: "%.2g×", audioEngine.playbackRate))
-                    .font(.caption.monospacedDigit())
-                    .frame(minWidth: 32)
-            }
-            .controlSize(.small)
-
-            Button("跟随当前") {
-                state.lyricsController.followCurrentLyrics()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Helpers
@@ -513,13 +450,8 @@ struct LyricsPage: View {
             customMediaDuration = min(max(dur, 10), 180)
         } else {
             mediaDurationEnabled = false
-            customMediaDuration = min(max(audioEngine.duration, 10), 180)
+            customMediaDuration = min(max(state.audioEngine.duration, 10), 600)
         }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        let clamped = max(0, Int(seconds.rounded(.down)))
-        return String(format: "%d:%02d", clamped / 60, clamped % 60)
     }
 }
 
