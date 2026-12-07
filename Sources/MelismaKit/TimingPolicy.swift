@@ -36,7 +36,10 @@ enum TimingPolicy {
             // unboundedly.
             let offset = min(20,max(-20,timing.trackOffset-timing.globalAdvance))
             func shift(_ range: inout LyricRange) {
-                range.start = max(0,range.start+offset); range.end = max(range.start,range.end+offset)
+                let start = max(0, (range.start.isFinite ? range.start : 0) + offset)
+                let end = range.end.map { max(start, ($0.isFinite ? $0 : start) + offset) }
+                range.start = start
+                range.end = end
             }
             func shifted(_ line: inout LyricLine) {
                 shift(&line.range)
@@ -48,10 +51,16 @@ enum TimingPolicy {
                 // with the main words; layout pairs them by time, so they must
                 // move together or every syllable lands one word off.
                 for i in line.translations.indices {
-                    for j in line.translations[i].words.indices { shift(&line.translations[i].words[j].range) }
+                    if case .timed(var words) = line.translations[i].content {
+                        for j in words.indices { shift(&words[j].range) }
+                        line.translations[i].content = .timed(words)
+                    }
                 }
                 for i in line.romanizations.indices {
-                    for j in line.romanizations[i].words.indices { shift(&line.romanizations[i].words[j].range) }
+                    if case .timed(var words) = line.romanizations[i].content {
+                        for j in words.indices { shift(&words[j].range) }
+                        line.romanizations[i].content = .timed(words)
+                    }
                 }
             }
             shifted(&main); if bg != nil { shifted(&bg!) }
@@ -61,6 +70,17 @@ enum TimingPolicy {
         }
         // Stable order is important for equal-start duet groups and seek reconstruction.
         groups = groups.enumerated().sorted { a,b in a.element.range.start == b.element.range.start ? a.offset < b.offset : a.element.range.start < b.element.range.start }.map(\.element)
+
+        // Close any open (`end == nil`) raw lines on the internal prepared copy only
+        // so rendering paths always operate on finite closed bounds without mutating source.
+        for idx in groups.indices {
+            let nextStart = idx + 1 < groups.count ? groups[idx + 1].main.range.start : nil
+            let fallbackEnd = nextStart ?? document.mediaDuration ?? (groups[idx].main.range.start + 5.0)
+            closeOpenLine(&groups[idx].main, fallbackEnd: fallbackEnd)
+            if groups[idx].background != nil {
+                closeOpenLine(&groups[idx].background!, fallbackEnd: groups[idx].main.range.resolvedEnd)
+            }
+        }
 
         // AMLL receives a flat stream (main followed by its optional
         // background), while the native model keeps that pair on one group.
@@ -89,15 +109,15 @@ enum TimingPolicy {
             var previous: LyricRange?; var union = LyricRange(0,0)
             for i in flat.indices where !flat[i].line.isBackground {
                 let raw = flat[i].line.range
-                let overlaps = previous.map { raw.start < $0.end } ?? false
+                let overlaps = previous.map { raw.start < $0.resolvedEnd } ?? false
                 let amount = overlaps ? 0.4 : 0.6
-                let boundary = overlaps ? previous!.start+previous!.duration*0.3 : union.end
+                let boundary = overlaps ? previous!.start+previous!.resolvedDuration*0.3 : union.resolvedEnd
                 let start = min(raw.start,max(0,boundary,raw.start-amount))
                 flat[i].line.range.start = start
                 if i + 1 < flat.count, flat[i + 1].line.isBackground {
                     flat[i + 1].line.range.start = start
                 }
-                union = raw.start < union.end ? LyricRange(min(union.start,raw.start),max(union.end,raw.end)) : raw
+                union = raw.start < union.resolvedEnd ? LyricRange(min(union.start,raw.start),max(union.resolvedEnd,raw.resolvedEnd)) : raw
                 previous = raw
             }
             restore(flat, into: &groups)
@@ -119,8 +139,8 @@ enum TimingPolicy {
                 previousIndex = i - 1
                 if flat[previousIndex].line.isBackground { previousIndex -= 1 }
                 if previousIndex >= 0 {
-                    previousEnd = flat[previousIndex].line.range.end
-                    previousRawEnd = raw[previousIndex].range.end
+                    previousEnd = flat[previousIndex].line.range.resolvedEnd
+                    previousRawEnd = raw[previousIndex].range.resolvedEnd
                 }
             }
             let rawStart = raw[i].range.start
@@ -133,11 +153,11 @@ enum TimingPolicy {
             let applied = max(0,rawStart-start)
 
             if near, !hasOriginalOverlap, previousIndex >= 0 {
-                let clipped = min(flat[previousIndex].line.range.end,start)
+                let clipped = min(flat[previousIndex].line.range.resolvedEnd,start)
                 caps[previousIndex] = min(caps[previousIndex] ?? .infinity,clipped)
                 let previousBackground = previousIndex + 1
                 if previousBackground < flat.count, flat[previousBackground].line.isBackground {
-                    caps[previousBackground] = min(caps[previousBackground] ?? .infinity, min(flat[previousBackground].line.range.end,start))
+                    caps[previousBackground] = min(caps[previousBackground] ?? .infinity, min(flat[previousBackground].line.range.resolvedEnd,start))
                 }
             }
 
@@ -152,11 +172,11 @@ enum TimingPolicy {
         }
         for (i,cap) in caps {
             guard flat.indices.contains(i) else { continue }
-            flat[i].line.range.end = max(flat[i].line.range.start,min(flat[i].line.range.end,cap))
-            let end = flat[i].line.range.end
+            flat[i].line.range.end = max(flat[i].line.range.start,min(flat[i].line.range.resolvedEnd,cap))
+            let end = flat[i].line.range.resolvedEnd
             let background = i + 1
             if background < flat.count, flat[background].line.isBackground {
-                flat[background].line.range.end = max(flat[background].line.range.start,min(flat[background].line.range.end,end))
+                flat[background].line.range.end = max(flat[background].line.range.start,min(flat[background].line.range.resolvedEnd,end))
             }
         }
         restore(flat, into: &groups)
@@ -169,21 +189,33 @@ enum TimingPolicy {
         // Include any leading space or finite token in the front-word
         // envelope, while anchoring the segment to the first valid word.
         let frontWords = line.words[0...last].filter {
-            $0.range.start.isFinite && $0.range.end.isFinite && $0.range.end >= $0.range.start
+            $0.range.isClosed
         }
         let first = frontWords.first ?? line.words[firstMeaningful]
         // All native lyric times are seconds; keep a 1 ms floor so short
         // front-word segments never collapse to zero duration.
-        let end = max(first.range.start+0.001,frontWords.map(\.range.end).max() ?? first.range.end)
+        let end = max(first.range.start+0.001,frontWords.map(\.range.resolvedEnd).max() ?? first.range.resolvedEnd)
         let segmentDuration = max(0.001,end-first.range.start)
         let lead = min(lead,max(0,first.range.start-line.range.start))
         guard lead>0 else { return }
         for i in 0...last {
             let range = line.words[i].range
-            guard range.start.isFinite, range.end.isFinite, range.end >= range.start else { continue }
-            let a = Curves.clamp((range.start-first.range.start)/segmentDuration), b = Curves.clamp((range.end-first.range.start)/segmentDuration)
+            guard range.isClosed else { continue }
+            let rangeEnd = range.resolvedEnd
+            let a = Curves.clamp((range.start-first.range.start)/segmentDuration), b = Curves.clamp((rangeEnd-first.range.start)/segmentDuration)
             let start = max(line.range.start,range.start-lead*(1-a))
-            line.words[i].range = LyricRange(start,max(start,range.end-lead*(1-b)))
+            line.words[i].range = LyricRange(start,max(start,rangeEnd-lead*(1-b)))
+        }
+    }
+
+    private static func closeOpenLine(_ line: inout LyricLine, fallbackEnd: Double) {
+        let safeFallback = fallbackEnd.isFinite ? max(line.range.start, fallbackEnd) : line.range.start
+        if line.range.end == nil {
+            line.range.end = safeFallback
+        }
+        for idx in line.words.indices where line.words[idx].range.end == nil {
+            let nextWordStart = idx + 1 < line.words.count ? line.words[idx + 1].range.start : line.range.resolvedEnd
+            line.words[idx].range.end = max(line.words[idx].range.start, nextWordStart)
         }
     }
 
@@ -199,17 +231,20 @@ enum TimingPolicy {
         guard !line.words.isEmpty else { return }
         if line.words.count == 1,
            abs(line.words[0].range.start) < 0.0001,
-           abs(line.words[0].range.end) < 0.0001,
-           (abs(line.range.start) > 0.0001 || abs(line.range.end) > 0.0001) {
+           abs(line.words[0].range.resolvedEnd) < 0.0001,
+           (abs(line.range.start) > 0.0001 || abs(line.range.resolvedEnd) > 0.0001) {
             line.words[0].range = line.range
             return
         }
         guard let first = line.words.first,
               let last = line.words.last,
-              first.range.start.isFinite,
-              last.range.end.isFinite
+              first.range.start.isFinite
         else { return }
-        line.range = LyricRange(first.range.start, max(first.range.start,last.range.end))
+        if let lastEnd = last.range.end, lastEnd.isFinite {
+            line.range = LyricRange(first.range.start, max(first.range.start, lastEnd))
+        } else {
+            line.range.start = first.range.start
+        }
     }
 
     private static func syncMainAndBackgroundTimes(_ lines: inout [FlatLine]) {
@@ -222,13 +257,12 @@ enum TimingPolicy {
             let background = lines[index + 1].line
             let words = (main.words + background.words).filter {
                 !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    && $0.range.start.isFinite
-                    && $0.range.end.isFinite
+                    && $0.range.isClosed
             }
             guard !words.isEmpty else { continue }
             let shared = LyricRange(
                 min(words.map(\.range.start).min() ?? min(main.range.start,background.range.start), main.range.start, background.range.start),
-                max(words.map(\.range.end).max() ?? max(main.range.end,background.range.end), main.range.end, background.range.end)
+                max(words.map(\.range.resolvedEnd).max() ?? max(main.range.resolvedEnd,background.range.resolvedEnd), main.range.resolvedEnd, background.range.resolvedEnd)
             )
             lines[index].line.range = shared
             lines[index + 1].line.range = shared
@@ -254,8 +288,8 @@ enum TimingPolicy {
             var nextMain = index + 1
             while nextMain < lines.count, lines[nextMain].line.isBackground { nextMain += 1 }
             guard nextMain < lines.count else { continue }
-            let overlap = lines[index].line.range.end - lines[nextMain].line.range.start
-            let nextDuration = lines[nextMain].line.range.duration
+            let overlap = lines[index].line.range.resolvedEnd - lines[nextMain].line.range.start
+            let nextDuration = lines[nextMain].line.range.resolvedDuration
             let intentional = overlap > 0.1 && overlap > nextDuration * 0.1
             guard overlap > 0, !intentional else { continue }
             let boundary = lines[nextMain].line.range.start
@@ -279,7 +313,7 @@ enum TimingPolicy {
             var nextMain = index + 1
             while nextMain < lines.count, lines[nextMain].line.isBackground { nextMain += 1 }
             guard nextMain < lines.count else { continue }
-            let end = lines[index].line.range.end
+            let end = lines[index].line.range.resolvedEnd
             let nextStart = lines[nextMain].line.range.start
             guard end.isFinite, nextStart.isFinite else { continue }
             let gap = nextStart - end

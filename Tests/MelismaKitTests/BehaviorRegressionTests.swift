@@ -12,8 +12,8 @@ final class BehaviorRegressionTests: XCTestCase {
         let texts = ["我想要自由，hello world", "夜に駆ける、さようなら", "Hello again, 世界！", "한글 노래"]
         for dynamic in [false, true] {
             for text in texts + Array(texts.reversed()) {
-                let word = LyricWord(id: "w", text: text, range: .init(0, 2))
-                let line = LyricLine(id: "l", range: .init(0, 2), words: [word], isWordTimed: dynamic)
+                let word = LyricWord(sourceID: "w", text: text, range: .init(0, 2))
+                let line = LyricLine(sourceID: "l", range: .init(0, 2), words: [word], isWordTimed: dynamic)
                 let fresh = makeAtoms(line, profile: .currentPlayer, dynamic: dynamic)
                 let reused = makeAtoms(line, profile: .currentPlayer, dynamic: dynamic, tokenizer: tokenizer)
                 XCTAssertEqual(reused.map(\.word.text), fresh.map(\.word.text), text)
@@ -22,9 +22,9 @@ final class BehaviorRegressionTests: XCTestCase {
                 XCTAssertEqual(reused.map(\.word.range.end), fresh.map(\.word.range.end), text)
             }
             let words = texts.enumerated().map { index, text in
-                LyricWord(id: "w\(index)", text: text, range: .init(Double(index), Double(index + 1)))
+                LyricWord(sourceID: "w\(index)", text: text, range: .init(Double(index), Double(index + 1)))
             }
-            let mixedLine = LyricLine(id: "mixed", range: .init(0, Double(words.count)), words: words, isWordTimed: dynamic)
+            let mixedLine = LyricLine(sourceID: "mixed", range: .init(0, Double(words.count)), words: words, isWordTimed: dynamic)
             let fresh = makeAtoms(mixedLine, profile: .currentPlayer, dynamic: dynamic)
             let reused = makeAtoms(mixedLine, profile: .currentPlayer, dynamic: dynamic, tokenizer: tokenizer)
             XCTAssertEqual(reused.map(\.word.text), fresh.map(\.word.text))
@@ -333,8 +333,8 @@ final class BehaviorRegressionTests: XCTestCase {
         // A line-timed LRC/TTML document keeps an opaque glyph channel in the
         // window surface. Applying the normal karaoke inactive alpha as well
         // would make the whole track appear abnormally pale.
-        let word = LyricWord(id:"line-0",text:"Blessing",range:.init(0,4))
-        let line = LyricLine(id:"line",range:.init(0,4),words:[word],isWordTimed:false)
+        let word = LyricWord(sourceID:"line-0",text:"Blessing",range:.init(0,4))
+        let line = LyricLine(sourceID:"line",range:.init(0,4),words:[word],isWordTimed:false)
         var config = LyricsConfiguration()
         config.surface = .window
         let prepared = PreparedGroup(source:.init(main:line),main:line,background:nil)
@@ -349,10 +349,10 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testDiscreteHighlightPinsEachWordToAUniformMask() throws {
         let words = [
-            LyricWord(id: "first", text: "First", range: .init(0, 1)),
-            LyricWord(id: "second", text: "Second", range: .init(1, 2))
+            LyricWord(sourceID: "first", text: "First", range: .init(0, 1)),
+            LyricWord(sourceID: "second", text: "Second", range: .init(1, 2))
         ]
-        let line = LyricLine(id: "line", range: .init(0, 2), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
         config.highlightMode = .discrete
         config.fullscreenLyricDodgeMode = true
@@ -372,10 +372,10 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testDiscreteHighlightUsesPerWordOpacityOnWindowAndFullscreenSurfaces() throws {
         let words = [
-            LyricWord(id: "first", text: "First", range: .init(0, 1)),
-            LyricWord(id: "second", text: "Second", range: .init(1, 2))
+            LyricWord(sourceID: "first", text: "First", range: .init(0, 1)),
+            LyricWord(sourceID: "second", text: "Second", range: .init(1, 2))
         ]
-        let line = LyricLine(id: "line", range: .init(0, 2), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: words, isWordTimed: true)
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
         for fullscreen in [false, true] {
@@ -411,10 +411,10 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testDiscreteExitFadesFromTheLitAmountInsteadOfFlashingToFullyLit() throws {
         let words = [
-            LyricWord(id: "first", text: "First", range: .init(0, 1)),
-            LyricWord(id: "second", text: "Second", range: .init(1, 2))
+            LyricWord(sourceID: "first", text: "First", range: .init(0, 1)),
+            LyricWord(sourceID: "second", text: "Second", range: .init(1, 2))
         ]
-        let line = LyricLine(id: "line", range: .init(0, 2), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
         config.highlightMode = .discrete
         config.fullscreenLyricDodgeMode = true
@@ -442,12 +442,12 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testDiscreteHighlightCoversEveryGlyphOfAWrappedRow() throws {
         let words = [
-            LyricWord(id: "first", text: "Alpha ", range: .init(0, 1)),
-            LyricWord(id: "second", text: "Beta ", range: .init(1, 2)),
-            LyricWord(id: "third", text: "Gamma ", range: .init(2, 3)),
-            LyricWord(id: "fourth", text: "Delta", range: .init(3, 4))
+            LyricWord(sourceID: "first", text: "Alpha ", range: .init(0, 1)),
+            LyricWord(sourceID: "second", text: "Beta ", range: .init(1, 2)),
+            LyricWord(sourceID: "third", text: "Gamma ", range: .init(2, 3)),
+            LyricWord(sourceID: "fourth", text: "Delta", range: .init(3, 4))
         ]
-        let line = LyricLine(id: "line", range: .init(0, 4), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(0, 4), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
         config.highlightMode = .discrete
         config.fullscreenLyricDodgeMode = true
@@ -474,8 +474,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testDiscreteHighlightAlsoAppliesToLineTimedRows() throws {
-        let word = LyricWord(id: "line", text: "Line timed", range: .init(0, 2))
-        let line = LyricLine(id: "line", range: .init(0, 2), words: [word], isWordTimed: false)
+        let word = LyricWord(sourceID: "line", text: "Line timed", range: .init(0, 2))
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word], isWordTimed: false)
         var config = LyricsConfiguration()
         config.highlightMode = .discrete
         config.fullscreenLyricDodgeMode = true
@@ -496,8 +496,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testLineTimedRowsKeepTheirWordFloatWhenHighlightIsSmooth() throws {
-        let word = LyricWord(id: "line", text: "Line timed", range: .init(0, 2))
-        let line = LyricLine(id: "line", range: .init(0, 2), words: [word], isWordTimed: false)
+        let word = LyricWord(sourceID: "line", text: "Line timed", range: .init(0, 2))
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word], isWordTimed: false)
         let config = LyricsConfiguration()
         let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -522,8 +522,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testDiscreteHighlightKeepsEmphasisFloatAndGlow() throws {
-        let word = LyricWord(id: "word", text: "Soooo", range: .init(0, 4))
-        let line = LyricLine(id: "line", range: .init(0, 4), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "word", text: "Soooo", range: .init(0, 4))
+        let line = LyricLine(sourceID: "line", range: .init(0, 4), words: [word], isWordTimed: true)
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
         func sample(_ mode: HighlightMode) throws -> (CGPoint, Float) {
@@ -608,7 +608,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testWhitespaceAndBackwardsWordDoNotScrambleSweep() {
         let specs: [(String,Double,Double)] = [("I",1.703,1.831),(" ",0,3),("got",0.831,2.282),(" ",0,3),("three",2.282,2.573)]
-        let placements = specs.enumerated().map { i,s in WordPlacement(atom:TextAtom(word:LyricWord(id:"\(i)",text:s.0,range:.init(s.1,s.2))),rect:.zero,pieces:[],width:s.0 == " " ? 10 : 100,fontSize:40,fadeHeight:48) }
+        let placements = specs.enumerated().map { i,s in WordPlacement(atom:TextAtom(word:LyricWord(sourceID:"\(i)",text:s.0,range:.init(s.1,s.2))),rect:.zero,pieces:[],width:s.0 == " " ? 10 : 100,fontSize:40,fadeHeight:48) }
         let path = MaskPath(placements,fadeWidth:20)
         var previous = -Double.infinity
         for i in 1700...2600 { let p = path.position(at:Double(i)/1000); XCTAssertGreaterThanOrEqual(p,previous); previous = p }
@@ -617,15 +617,15 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testAnticipationMovesForwardThroughGapWithoutLag() {
-        let words = [LyricWord(id:"a",text:"A",range:.init(1,2)),LyricWord(id:"b",text:"B",range:.init(4,5))]
+        let words = [LyricWord(sourceID:"a",text:"A",range:.init(1,2)),LyricWord(sourceID:"b",text:"B",range:.init(4,5))]
         let path = MaskPath(words.map { WordPlacement(atom:TextAtom(word:$0),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48) },fadeWidth:20)
         XCTAssertGreaterThan(path.anticipatedPosition(at:3.5,amount:0.12),path.anticipatedPosition(at:2.5,amount:0.12))
         for i in 100...500 { let t = Double(i)/100; XCTAssertGreaterThanOrEqual(path.anticipatedPosition(at:t,amount:0.12),path.position(at:t)) }
     }
 
     func testExitResetsEmphasisAndIndependentBlendChannels() {
-        let word = LyricWord(id:"a",text:"Glow",range:.init(0,4))
-        let line = LyricLine(id:"line",range:.init(0,4),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"a",text:"Glow",range:.init(0,4))
+        let line = LyricLine(sourceID:"line",range:.init(0,4),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
         config.channelBlend = .init(inactive:.normal,current:.normal,highlight:.plusLighter)
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
@@ -653,8 +653,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testExitCatchUpFadesHighlightDuringCatchUp() throws {
-        let word = LyricWord(id:"w",text:"Catch up",range:.init(0,4))
-        let line = LyricLine(id:"l",range:.init(0,4),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"w",text:"Catch up",range:.init(0,4))
+        let line = LyricLine(sourceID:"l",range:.init(0,4),words:[word],isWordTimed:true)
         let config = LyricsConfiguration()
         let layout = TextLayoutEngine().group(
             PreparedGroup(source:.init(main:line),main:line,background:nil),
@@ -813,7 +813,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     func testTimedSpacesHaveVisibleContinuousForwardLead() {
         let specs: [(String,Double,Double)] = [("night",0,1),(" ",0,5),("like",2,3)]
-        let words = specs.enumerated().map { i,s in WordPlacement(atom:TextAtom(word:LyricWord(id:"\(i)",text:s.0,range:.init(s.1,s.2))),rect:.zero,pieces:[],width:s.0 == " " ? 8 : 100,fontSize:40,fadeHeight:48) }
+        let words = specs.enumerated().map { i,s in WordPlacement(atom:TextAtom(word:LyricWord(sourceID:"\(i)",text:s.0,range:.init(s.1,s.2))),rect:.zero,pieces:[],width:s.0 == " " ? 8 : 100,fontSize:40,fadeHeight:48) }
         let path = MaskPath(words,fadeWidth:20)
         XCTAssertGreaterThan(path.anticipatedPosition(at:1.9,amount:0.12)-path.position(at:1.9),5)
         var last = path.anticipatedPosition(at:0,amount:0.12)
@@ -857,8 +857,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testExitHighlightFadesImmediatelyAndHasNoTailAfterDeadline() {
-        let word = LyricWord(id:"w",text:"Glow",range:.init(0,4))
-        let line = LyricLine(id:"l",range:.init(0,4),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"w",text:"Glow",range:.init(0,4))
+        let line = LyricLine(sourceID:"l",range:.init(0,4),words:[word],isWordTimed:true)
         let config = LyricsConfiguration()
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
         let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
@@ -872,8 +872,8 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     func testLineExitLetsEmphasisFloatDescendIndependentlyFromHighlightFade() throws {
-        let word = LyricWord(id:"w",text:"Soooo",range:.init(0,2))
-        let line = LyricLine(id:"l",range:.init(0,8),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"w",text:"Soooo",range:.init(0,2))
+        let line = LyricLine(sourceID:"l",range:.init(0,8),words:[word],isWordTimed:true)
         let config = LyricsConfiguration()
         let layout = TextLayoutEngine().group(
             PreparedGroup(source:.init(main:line),main:line,background:nil),
@@ -904,8 +904,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
     #if os(macOS)
     func testEmphasisGlowUsesTintedGlyphSourceAndBlurFilter() {
-        let word = LyricWord(id:"w",text:"Soooo",range:.init(0,5))
-        let line = LyricLine(id:"l",range:.init(0,5),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"w",text:"Soooo",range:.init(0,5))
+        let line = LyricLine(sourceID:"l",range:.init(0,5),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
         config.palette.emphasisGlow = LyricsColor(0.2,0.8,0.6)
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
@@ -921,8 +921,8 @@ final class BehaviorRegressionTests: XCTestCase {
     #endif
 
     func testGroupLayersTeardownAndUnbakeBlurReleasesResources() throws {
-        let word = LyricWord(id: "w", text: "Testing", range: .init(0, 3))
-        let line = LyricLine(id: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "w", text: "Testing", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
         let groupLayout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -954,8 +954,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor
     func testGroupLayersBakesBlurAsynchronouslyAndCanUnbakeIt() async throws {
-        let word = LyricWord(id: "w", text: "Testing", range: .init(0, 3))
-        let line = LyricLine(id: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "w", text: "Testing", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
         let groupLayout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -1057,8 +1057,8 @@ final class BehaviorRegressionTests: XCTestCase {
     #if os(iOS)
     @MainActor
     func testProgressiveBlurLadderAnimatesIntermediateStages() async throws {
-        let word = LyricWord(id: "w", text: "Blur ramp", range: .init(0, 3))
-        let line = LyricLine(id: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "w", text: "Blur ramp", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
         let groupLayout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -1116,8 +1116,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor
     func testSetRasterizedAppliesDisplayScaleFromInitialNaN() {
-        let word = LyricWord(id: "w", text: "Crisp", range: .init(0, 3))
-        let line = LyricLine(id: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "w", text: "Crisp", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
         let groupLayout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -1192,8 +1192,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor
     func testBlurLayersFollowMainScaleWithoutMismatch() async throws {
-        let word = LyricWord(id: "w", text: "Aligned blur", range: .init(0, 3))
-        let line = LyricLine(id: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "w", text: "Aligned blur", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
         let groupLayout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
@@ -1439,10 +1439,10 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testBackgroundVocalHighlightIsSofterThanMainAcrossWindowAndOpaqueSurfaces() throws {
         let words = [
-            LyricWord(id: "bg-0", text: "Oh", range: .init(0, 1)),
-            LyricWord(id: "bg-1", text: "yeah", range: .init(1, 2))
+            LyricWord(sourceID: "bg-0", text: "Oh", range: .init(0, 1)),
+            LyricWord(sourceID: "bg-1", text: "yeah", range: .init(1, 2))
         ]
-        let line = LyricLine(id: "bg", range: .init(0, 2), words: words, isWordTimed: true, isBackground: true)
+        let line = LyricLine(sourceID: "bg", range: .init(0, 2), words: words, isWordTimed: true, isBackground: true)
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
         // Window (non-opaque) surface used by macOS main panel and iOS.

@@ -92,7 +92,7 @@ private func parseArgs() -> Options {
             let url = URL(fileURLWithPath: path)
             do {
                 let document = try TTMLDecoder().decode(Data(contentsOf: url))
-                print("OK\t\(document.groups.count)\t\(String(format: "%.3f", document.duration))\t\(path)")
+                print("OK\t\(document.groups.count)\t\(String(format: "%.3f", document.mediaDuration ?? document.lastKnownLyricTime ?? 0))\t\(path)")
             } catch {
                 print("ERR\t\(error.localizedDescription)\t\(path)")
             }
@@ -134,7 +134,7 @@ private func parseArgs() -> Options {
     if let image = view.snapshotImage(),
        let dest = CGImageDestinationCreateWithURL(output.appendingPathComponent("frame.png") as CFURL, UTType.png.identifier as CFString, 1, nil) {
         CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { throw LyricsError.invalidTTML("PNG export failed") }
+        guard CGImageDestinationFinalize(dest) else { throw TTMLDecodingError.invalidXML("PNG export failed") }
     }
 
     // 装载计时（decode / install / 首帧），独立于渲染循环。

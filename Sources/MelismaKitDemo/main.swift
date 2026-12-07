@@ -235,10 +235,10 @@ import UniformTypeIdentifiers
             // Advance a small, bounded fraction into the first word so the
             // initial paused frame is visibly readable rather than sitting on
             // the mask's all-inactive leading edge.
-            let previewNudge = firstWord.map { min(0.15,max(0.06,$0.range.duration*0.5)) } ?? 0
+            let previewNudge = firstWord.map { min(0.15,max(0.06,($0.range.duration ?? 0)*0.5)) } ?? 0
             let previewTime = max(0,firstWordStart+previewNudge)
             frameCosts.removeAll(); frameIntervals.removeAll(); lastFrameHost = nil; measurementStart = nil
-            mediaURL = url; duration = max(1,lyrics.document?.duration ?? 70); slider.maxValue = duration
+            mediaURL = url; duration = max(1,lyrics.document?.mediaDuration ?? lyrics.document?.lastKnownLyricTime ?? 70); slider.maxValue = duration
             player?.stop(); player = nil; clock.synchronize(time:previewTime,playing:false,host:CACurrentMediaTime())
             if previewTime > 0.001 { lyrics.synchronize(time:previewTime,playing:false,seek:true) }
             let sidecar = sidecarTitle(for: url)
@@ -526,7 +526,7 @@ import UniformTypeIdentifiers
               let data = try? Data(contentsOf:url),
               let imported = try? DemoTTMLImporter.load(data) else { return nil }
         let audio = Bundle.main.resourceURL?.appendingPathComponent("audio.m4a")
-        return DemoLibrarySong(title: imported.document.title, subtitle: "Bundled word-timed fixture", lyricURL: url, audioURL: audio, rootLabel: "Demo")
+        return DemoLibrarySong(title: imported.document.resolvedTitle ?? "TTML Lyrics", subtitle: "Bundled word-timed fixture", lyricURL: url, audioURL: audio, rootLabel: "Demo")
     }
     private func sidecarTitle(for url: URL) -> String? {
         let metadataURL = url.deletingLastPathComponent().appendingPathComponent("meta.json")
@@ -615,10 +615,10 @@ MainActor.assumeIsolated {
         let url = URL(fileURLWithPath: CommandLine.arguments[index + 1])
         do {
             let imported = try DemoTTMLImporter.load(Data(contentsOf: url))
-            print("title=\(imported.document.title) duration=\(imported.document.duration) groups=\(imported.document.groups.count) timing=\(imported.document.timingMode.rawValue)")
+            print("title=\(imported.document.resolvedTitle ?? "") duration=\(imported.document.mediaDuration ?? imported.document.lastKnownLyricTime ?? 0) groups=\(imported.document.groups.count) timing=\(imported.document.effectiveTimingMode.rawValue)")
             for group in imported.document.groups.prefix(8) {
                 let words = group.main.words.map { $0.text.replacingOccurrences(of: " ", with: "·") }.joined(separator: "|")
-                print("\(group.main.range.start)-\(group.main.range.end) \(words)")
+                print("\(group.main.range.start)-\(group.main.range.end ?? group.main.range.start) \(words)")
             }
             exit(0)
         } catch {

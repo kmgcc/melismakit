@@ -7,8 +7,8 @@ import XCTest
 
 final class LayoutTests: XCTestCase {
     func testFlatLRCLineIsNotTreatedAsKaraokeWordTiming() {
-        let word = LyricWord(id: "line", text: "A whole LRC line", range: .init(1, 4))
-        let line = LyricLine(id: "line", range: .init(1, 4), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "line", text: "A whole LRC line", range: .init(1, 4))
+        let line = LyricLine(sourceID: "line", range: .init(1, 4), words: [word], isWordTimed: true)
         XCTAssertFalse(line.hasEffectiveWordTiming)
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         let layout = TextLayoutEngine().group(
@@ -19,14 +19,14 @@ final class LayoutTests: XCTestCase {
     }
 
     func testWordModeSingleSpanGetsVisualWordTimingOnlyInWordMode() {
-        let word = LyricWord(id: "line", text: "CB on the beat", range: .init(1, 4))
-        let line = LyricLine(id: "line", range: .init(1, 4), words: [word], isWordTimed: true)
+        let word = LyricWord(sourceID: "line", text: "CB on the beat", range: .init(1, 4))
+        let line = LyricLine(sourceID: "line", range: .init(1, 4), words: [word], isWordTimed: true)
         let wordDocument = LyricsDocument(
             groups: [LyricGroup(main: line)],
             title: "single-span-word-mode",
-            duration: 4,
-            diagnostics: [],
-            timingMode: .word
+            mediaDuration: 4,
+            declaredTimingMode: .word,
+            diagnostics: []
         )
         XCTAssertTrue(usesVisualWordTiming(line, document: wordDocument))
         let layout = TextLayoutEngine().group(
@@ -39,24 +39,24 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(layout.main.isDynamic)
 
         var lineDocument = wordDocument
-        lineDocument.timingMode = .line
+        lineDocument.declaredTimingMode = .line
         XCTAssertFalse(usesVisualWordTiming(line, document: lineDocument))
         XCTAssertEqual(line.words[0].range, .init(1, 4))
     }
 
     func testDistinctWordRangesEnableKaraokeWordTiming() {
         let words = [
-            LyricWord(id: "a", text: "One", range: .init(1, 2)),
-            LyricWord(id: "b", text: "Two", range: .init(2, 4))
+            LyricWord(sourceID: "a", text: "One", range: .init(1, 2)),
+            LyricWord(sourceID: "b", text: "Two", range: .init(2, 4))
         ]
-        let line = LyricLine(id: "line", range: .init(1, 4), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(1, 4), words: words, isWordTimed: true)
         XCTAssertTrue(line.hasEffectiveWordTiming)
     }
 
     func testIndependentFontWeightsResolveConcreteFamilyFaces() {
         guard fontFamilyAvailable("Helvetica Neue") else { return }
-        let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
-        let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
+        let word = LyricWord(sourceID: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word])
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         var thin = LyricsConfiguration(); thin.fontName = "Helvetica Neue"; thin.fontWeight = -0.6
         var bold = thin; bold.fontWeight = 0.6
@@ -77,9 +77,9 @@ final class LayoutTests: XCTestCase {
     /// The defaults are the system font (SF Pro) for Latin and PingFang for CJK,
     /// both bold-ish, with a translation at 0.55 of the main size.
     func testDefaultFontsAreSystemAndPingFang() throws {
-        let latin = LyricWord(id: "latin", text: "Sun ", range: .init(0, 1))
-        let cjk = LyricWord(id: "cjk", text: "太阳", range: .init(1, 2))
-        var line = LyricLine(id: "line", range: .init(0, 2), words: [latin, cjk])
+        let latin = LyricWord(sourceID: "latin", text: "Sun ", range: .init(0, 1))
+        let cjk = LyricWord(sourceID: "cjk", text: "太阳", range: .init(1, 2))
+        var line = LyricLine(sourceID: "line", range: .init(0, 2), words: [latin, cjk])
         line.translations = [LyricTextLayer(language: "zh-Hans", text: "太阳")]
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         let config = LyricsConfiguration()
@@ -104,8 +104,8 @@ final class LayoutTests: XCTestCase {
     /// family; a heavier lyric weight must not switch to a condensed face.
     func testHeavyWeightsKeepTheNormalWidth() {
         guard fontFamilyAvailable("Helvetica Neue") else { return }
-        let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
-        let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
+        let word = LyricWord(sourceID: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word])
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         for weight in [0.6, 0.7, 0.8, 1.0] {
             var config = LyricsConfiguration(); config.fontName = "Helvetica Neue"; config.fontWeight = weight
@@ -120,8 +120,8 @@ final class LayoutTests: XCTestCase {
     func testScriptSpecificFamiliesAndExtremeWeightsReachGlyphs() {
         guard fontFamilyAvailable("Inter"),
               fontFamilyAvailable("PingFang SC") else { return }
-        let word = LyricWord(id:"mixed",text:"Hello 世界",range:.init(0,4))
-        let line = LyricLine(id:"mixed",range:.init(0,4),words:[word])
+        let word = LyricWord(sourceID:"mixed",text:"Hello 世界",range:.init(0,4))
+        let line = LyricLine(sourceID:"mixed",range:.init(0,4),words:[word])
         let group = PreparedGroup(source:.init(main:line),main:line,background:nil)
         var config = LyricsConfiguration()
         config.fontName = "Inter"
@@ -140,7 +140,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testMaskDwellsBetweenWordsAndReachesEnd() {
-        let a = LyricWord(id:"a",text:"Alpha",range:.init(1,2)), b = LyricWord(id:"b",text:"Beta",range:.init(4,5))
+        let a = LyricWord(sourceID:"a",text:"Alpha",range:.init(1,2)), b = LyricWord(sourceID:"b",text:"Beta",range:.init(4,5))
         let placements = [a,b].map { WordPlacement(atom:TextAtom(word:$0),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48) }
         let path = MaskPath(placements,fadeWidth:20)
         XCTAssertEqual(path.position(at:0),-40)
@@ -151,9 +151,9 @@ final class LayoutTests: XCTestCase {
     }
     func testFlattenedSingleSpanStillHasAContinuousSweep() {
         let line = LyricLine(
-            id: "good-night",
+            sourceID: "good-night",
             range: .init(0, 4),
-            words: [LyricWord(id: "good-night-word", text: "good night", range: .init(0, 4))],
+            words: [LyricWord(sourceID: "good-night-word", text: "good night", range: .init(0, 4))],
             isWordTimed: false
         )
         let layout = TextLayoutEngine().group(
@@ -174,7 +174,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertGreaterThan(end, middle)
     }
     func testTimedRubyControlsBaseSweep() {
-        let word = LyricWord(id:"a",text:"星空",range:.init(1,5),ruby:[.init(text:"ほし",range:.init(1,2)),.init(text:"ぞら",range:.init(4,5))])
+        let word = LyricWord(sourceID:"a",text:"星空",range:.init(1,5),ruby:[.init(text:"ほし",range:.init(1,2)),.init(text:"ぞら",range:.init(4,5))])
         let path = MaskPath([WordPlacement(atom:TextAtom(word:word),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48)],fadeWidth:10)
         XCTAssertEqual(path.position(at:2),45); XCTAssertEqual(path.position(at:3),45); XCTAssertEqual(path.position(at:5),100)
     }
@@ -280,8 +280,8 @@ final class LayoutTests: XCTestCase {
     }
 
     func testCoverBlurRenderLayersSelectChannels() {
-        let word = LyricWord(id:"word",text:"Highlight",range:.init(0,2))
-        let line = LyricLine(id:"line",range:.init(0,2),words:[word],isWordTimed:true)
+        let word = LyricWord(sourceID:"word",text:"Highlight",range:.init(0,2))
+        let line = LyricLine(sourceID:"line",range:.init(0,2),words:[word],isWordTimed:true)
         let group = PreparedGroup(source:.init(main:line),main:line,background:nil)
         let configBase = LyricsConfiguration()
         let layout = TextLayoutEngine().group(group,width:760,config:configBase,dynamic:true,hasDuet:false).main
@@ -337,9 +337,9 @@ final class LayoutTests: XCTestCase {
             ("it", 5.3, 5.6)
         ]
         let words = rawWords.enumerated().map { i, item in
-            LyricWord(id: "w-\(i)", text: item.0, range: .init(item.1, item.2))
+            LyricWord(sourceID: "w-\(i)", text: item.0, range: .init(item.1, item.2))
         }
-        let line = LyricLine(id: "line", range: .init(1.0, 5.6), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "line", range: .init(1.0, 5.6), words: words, isWordTimed: true)
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         var config = LyricsConfiguration()
         config.fontSize = 28
@@ -464,14 +464,14 @@ final class LayoutTests: XCTestCase {
     func testRomanizationKeepsTheLyricsOwnCharacters() throws {
         // The lyric is cut the same way with or without romanization, so
         // switching it can move words but never re-split them.
-        let on = try layoutLine(longWordTTML, showRomanization: true).words.map(\.atom.word.id)
-        let off = try layoutLine(longWordTTML, showRomanization: false).words.map(\.atom.word.id)
+        let on = try layoutLine(longWordTTML, showRomanization: true).words.map(\.atom.word.sourceID)
+        let off = try layoutLine(longWordTTML, showRomanization: false).words.map(\.atom.word.sourceID)
         XCTAssertEqual(on, off)
     }
 
     func testHorizontalPaddingOverridesDefaultInset() {
-        let word = LyricWord(id: "w", text: "Aligned edge", range: .init(0, 2))
-        let line = LyricLine(id: "l", range: .init(0, 2), words: [word])
+        let word = LyricWord(sourceID: "w", text: "Aligned edge", range: .init(0, 2))
+        let line = LyricLine(sourceID: "l", range: .init(0, 2), words: [word])
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         var config = LyricsConfiguration()
         config.horizontalPadding = 32
@@ -486,9 +486,9 @@ final class LayoutTests: XCTestCase {
     func testNaturalWrappingOnCompactWidthAvoidsAggressiveLineBreaks() {
         let sentence = ["Hang", " ", "your", " ", "head", " ", "low", " ", "in", " ", "the", " ", "glow", " ", "of", " ", "the", " ", "vending", " ", "machine"]
         let words = sentence.enumerated().map { i, text in
-            LyricWord(id: "\(i)", text: text, range: .init(Double(i) * 0.2, Double(i + 1) * 0.2))
+            LyricWord(sourceID: "\(i)", text: text, range: .init(Double(i) * 0.2, Double(i + 1) * 0.2))
         }
-        let line = LyricLine(id: "l", range: .init(0, 5), words: words, isWordTimed: true)
+        let line = LyricLine(sourceID: "l", range: .init(0, 5), words: words, isWordTimed: true)
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
         var naturalConfig = LyricsConfiguration()

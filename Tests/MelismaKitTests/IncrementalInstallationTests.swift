@@ -6,13 +6,13 @@ final class IncrementalInstallationTests: XCTestCase {
         let groups = (0..<count).map { index in
             let range = LyricRange(Double(index * 3), Double(index * 3 + 3))
             let word = LyricWord(
-                id: "word-\(index)",
+                sourceID: "word-\(index)",
                 text: longLines ? String(repeating: "A long lyric line for wrapping ", count: 6) : "Upcoming line \(index)",
                 range: range
             )
-            return LyricGroup(main: LyricLine(id: "line-\(index)", range: range, words: [word]))
+            return LyricGroup(main: LyricLine(sourceID: "line-\(index)", range: range, words: [word]))
         }
-        return LyricsDocument(groups: groups, title: "Incremental layout", duration: Double(count * 3), diagnostics: [])
+        return LyricsDocument(groups: groups, title: "Incremental layout", mediaDuration: Double(count * 3), diagnostics: [])
     }
 
     @MainActor

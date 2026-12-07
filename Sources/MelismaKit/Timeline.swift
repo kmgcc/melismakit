@@ -31,7 +31,7 @@ struct LyricsTimeline {
             let gapEnd = max(end,bounds[i].start-(profile == .currentPlayer ? 0.25 : 0))
             if gapEnd-end >= 4 { gaps.append(.init(range:.init(end,gapEnd),anchor:i-1)) }
             // A union avoids phantom interludes inside a long overlapping voice.
-            end = max(end,bounds[i].end)
+            end = max(end,bounds[i].resolvedEnd)
         }
         interludes = gaps
     }
@@ -43,12 +43,12 @@ struct LyricsTimeline {
         let isSeek = seek || time < snapshot.time
         snapshot.time = time; snapshot.playing = hot
         snapshot.interlude = interludes.first { $0.range.contains(time+(profile == .currentPlayer ? 0.02 : 0)) }
-        snapshot.endOfSong = !bounds.isEmpty && time >= (bounds.map(\.end).max() ?? 0)
+        snapshot.endOfSong = !bounds.isEmpty && time >= (bounds.map(\.resolvedEnd).max() ?? 0)
         if isSeek {
             snapshot.highlighted = preserveParallelHighlight ? foregroundSpan(for: hot) : hot
             if profile == .upstream {
-                if let anchor = bounds.indices.last(where: { bounds[$0].start <= time && bounds[$0].duration>0 }) {
-                    snapshot.highlighted = Set((0...anchor).filter { bounds[$0].duration>0 && bounds[$0].end > bounds[anchor].start })
+                if let anchor = bounds.indices.last(where: { bounds[$0].start <= time && bounds[$0].resolvedDuration>0 }) {
+                    snapshot.highlighted = Set((0...anchor).filter { bounds[$0].resolvedDuration>0 && bounds[$0].resolvedEnd > bounds[anchor].start })
                     snapshot.focus = snapshot.highlighted.min() ?? 0
                 } else { snapshot.focus = 0 }
             } else { snapshot.focus = hot.min() ?? bounds.firstIndex(where: { $0.start >= time }) ?? bounds.count }

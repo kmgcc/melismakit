@@ -1,5 +1,6 @@
 import XCTest
-import MelismaKit
+import MelismaModel
+import MelismaTTML
 
 /// 解码器对抗性健壮性测试。
 ///
@@ -90,12 +91,12 @@ final class DecoderRobustnessTests: XCTestCase {
     func testZeroDurationLine() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"5s\" end=\"5s\">x</p>")))
         XCTAssertEqual(doc.groups.count, 1)
-        XCTAssertEqual(doc.groups[0].main.range.duration, 0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(doc.groups[0].main.range.duration), 0, accuracy: 0.0001)
     }
 
     func testZeroDurationWord() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\"><span begin=\"1s\" end=\"1s\">x</span></p>")))
-        XCTAssertEqual(doc.groups[0].main.words[0].range.duration, 0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(doc.groups[0].main.words[0].range.duration), 0, accuracy: 0.0001)
     }
 
     func testInvertedRangeLargeThrows() {
@@ -108,8 +109,8 @@ final class DecoderRobustnessTests: XCTestCase {
         // 解码器应保留 begin 并折叠范围，同时留下诊断。
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\"><span begin=\"1.5s\" end=\"1.48s\">x</span></p>")))
         XCTAssertEqual(doc.groups[0].main.words[0].range.start, 1.5, accuracy: 0.0001)
-        XCTAssertEqual(doc.groups[0].main.words[0].range.end, 1.5, accuracy: 0.0001)
-        XCTAssertTrue(doc.diagnostics.contains { $0.contains("Corrected") })
+        XCTAssertEqual(try XCTUnwrap(doc.groups[0].main.words[0].range.end), 1.5, accuracy: 0.0001)
+        XCTAssertTrue(doc.diagnostics.contains { $0.message.contains("Corrected") })
     }
 
     func testOverlappingWords() throws {
@@ -118,7 +119,7 @@ final class DecoderRobustnessTests: XCTestCase {
         ))
         let words = doc.groups[0].main.words
         XCTAssertEqual(words.count, 2)
-        XCTAssertLessThan(words[0].range.end, words[1].range.end)
+        XCTAssertLessThan(try XCTUnwrap(words[0].range.end), try XCTUnwrap(words[1].range.end))
     }
 
     // MARK: - 结构与元数据
@@ -129,7 +130,7 @@ final class DecoderRobustnessTests: XCTestCase {
         <p xml:id="same" begin="2s" end="3s">b</p>
         """)))
         XCTAssertEqual(doc.groups.count, 2)
-        XCTAssertEqual(doc.groups[0].main.id, doc.groups[1].main.id)
+        XCTAssertEqual(doc.groups[0].main.sourceID, doc.groups[1].main.sourceID)
     }
 
     func testEmptyParagraph() throws {
@@ -174,7 +175,7 @@ final class DecoderRobustnessTests: XCTestCase {
             tt("<p begin=\"120t\" end=\"240t\">x</p>", rootAttrs: " ttp:tickRate=\"24\"")
         ))
         XCTAssertEqual(doc.groups[0].main.range.start, 5.0, accuracy: 0.0001)
-        XCTAssertEqual(doc.groups[0].main.range.end, 10.0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(doc.groups[0].main.range.end), 10.0, accuracy: 0.0001)
     }
 
     func testFrameClock() throws {
@@ -250,13 +251,8 @@ final class DecoderRobustnessTests: XCTestCase {
 
     // MARK: - DOCTYPE 四种形态
     //
-    // 现状契约：`TTMLDecoder.swift` 的 `hasDoctype` 守卫依赖
-    // XMLParserDelegate.foundExternalEntityDeclarationWithName，但该回调在
-    // `shouldResolveExternalEntities = false` 下不会被触发 —— 无论 DOCTYPE 是
-    // 内部子集、SYSTEM、PUBLIC 还是带外部实体声明，解析都静默成功。
-    // 由于外部实体不会被解析（resolveExternalEntityName 返回 nil），当前没有
-    // 实体注入面，但「拒绝 DOCTYPE」的意图未达成。这里锁定现状；
-    // 收紧守卫需要单独修改实现并同步更新这些断言。
+    // 1.0 安全契约：`TTMLDecoder` 在入口字节扫描阶段显式拒绝 `<!DOCTYPE`，
+    // 防止实体注入/DTD 解析风险。
 
     func testDoctypeInternalSubsetWithoutEntities() throws {
         let xml = """
@@ -264,8 +260,7 @@ final class DecoderRobustnessTests: XCTestCase {
         <!DOCTYPE tt [<!ELEMENT tt ANY>]>
         <tt xmlns="http://www.w3.org/ns/ttml"><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """
-        let doc = try XCTUnwrap(assertDecodes(xml))
-        XCTAssertEqual(doc.groups.count, 1)
+        assertThrows(xml)
     }
 
     func testDoctypeSystemExternal() throws {
@@ -274,8 +269,7 @@ final class DecoderRobustnessTests: XCTestCase {
         <!DOCTYPE tt SYSTEM "http://www.example.com/tt.dtd">
         <tt xmlns="http://www.w3.org/ns/ttml"><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """
-        let doc = try XCTUnwrap(assertDecodes(xml))
-        XCTAssertEqual(doc.groups.count, 1)
+        assertThrows(xml)
     }
 
     func testDoctypePublicExternal() throws {
@@ -284,19 +278,16 @@ final class DecoderRobustnessTests: XCTestCase {
         <!DOCTYPE tt PUBLIC "-//W3C//DTD TTML 1.0//EN" "http://www.example.com/tt.dtd">
         <tt xmlns="http://www.w3.org/ns/ttml"><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """
-        let doc = try XCTUnwrap(assertDecodes(xml))
-        XCTAssertEqual(doc.groups.count, 1)
+        assertThrows(xml)
     }
 
     func testDoctypeWithExternalEntityDeclaration() throws {
-        // 内部子集里声明外部实体：实体不会展开（解析器不解析外部实体），文档仍可解码。
         let xml = """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE tt [<!ENTITY xxe SYSTEM "http://www.example.com/evil">]>
         <tt xmlns="http://www.w3.org/ns/ttml"><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """
-        let doc = try XCTUnwrap(assertDecodes(xml))
-        XCTAssertEqual(doc.groups.count, 1)
+        assertThrows(xml)
     }
 
     // MARK: - 实体引用
@@ -337,6 +328,6 @@ final class DecoderRobustnessTests: XCTestCase {
         <tt><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """))
         XCTAssertEqual(doc.groups.count, 1)
-        XCTAssertTrue(doc.diagnostics.contains { $0.contains("legacy AMLL") })
+        XCTAssertTrue(doc.diagnostics.contains { $0.message.contains("legacy AMLL") })
     }
 }

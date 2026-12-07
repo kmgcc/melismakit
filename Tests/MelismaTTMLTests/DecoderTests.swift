@@ -1,5 +1,6 @@
 import XCTest
-@testable import MelismaKit
+@testable import MelismaTTML
+import MelismaModel
 
 final class DecoderTests: XCTestCase {
     func testStandardParentRelativeTiming() throws {
@@ -16,7 +17,8 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(line.range, LyricRange(12, 16))
         XCTAssertEqual(line.words[0].range, LyricRange(12, 13))
         XCTAssertEqual(line.words[1].range, LyricRange(15.5, 16))
-        XCTAssertEqual(document.timingMode, .word)
+        XCTAssertNil(document.declaredTimingMode)
+        XCTAssertEqual(document.effectiveTimingMode, .word)
     }
 
     func testBareSecondsAndNamespaceShadowAreAcceptedByAMLLProfile() throws {
@@ -24,7 +26,7 @@ final class DecoderTests: XCTestCase {
         let document = try TTMLDecoder().decode(Data(xml.utf8))
         XCTAssertEqual(document.groups.first?.main.range, LyricRange(10, 12.5))
         XCTAssertEqual(document.groups.first?.main.text, "(echo)")
-        XCTAssertTrue(document.diagnostics.contains { $0.contains("namespace") })
+        XCTAssertTrue(document.diagnostics.contains { $0.message.contains("namespace") })
     }
 
     func testLineTimingIgnoresInnerWordClocks() throws {
@@ -39,7 +41,7 @@ final class DecoderTests: XCTestCase {
     func testSongPartAndAmllMetadataAreRetained() throws {
         let xml = "<tt xmlns='http://www.w3.org/ns/ttml' xmlns:amll='http://www.example.com/ns/amll' xmlns:itunes='http://itunes.apple.com/lyric-ttml-extensions'><head><metadata><amll:meta key='musicName' value='Song'/><amll:meta key='artists' value='Artist'/></metadata></head><body><div begin='1s' end='2s' itunes:song-part='Chorus'><p begin='1s' end='2s' itunes:key='L1'>Line</p></div></body></tt>"
         let document = try TTMLDecoder().decode(Data(xml.utf8))
-        XCTAssertEqual(document.title, "Song")
+        XCTAssertEqual(document.resolvedTitle, "Song")
         XCTAssertEqual(document.metadata["artists"], ["Artist"])
         XCTAssertEqual(document.groups[0].main.songPart, "Chorus")
         XCTAssertEqual(document.groups[0].main.blockIndex, 1)
@@ -81,7 +83,7 @@ final class DecoderTests: XCTestCase {
         let xml = "<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='30s' end='31s'><span begin='30.349' end='30.331'>word</span></p></div></body></tt>"
         let document = try TTMLDecoder().decode(Data(xml.utf8))
         XCTAssertEqual(document.groups[0].main.words[0].range, LyricRange(30.349, 30.349))
-        XCTAssertTrue(document.diagnostics.contains { $0.contains("inverted AMLL timing") })
+        XCTAssertTrue(document.diagnostics.contains { $0.message.contains("inverted AMLL timing") })
     }
 
     func testCompactMinuteClockIsAccepted() throws {

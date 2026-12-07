@@ -3,191 +3,21 @@
 
 import Foundation
 
-/// All public times are seconds in the media domain. Source timing is never rewritten.
-public struct LyricRange: Equatable, Codable, Sendable {
-    public var start: Double
-    public var end: Double
-    public init(_ start: Double, _ end: Double) { self.start = start; self.end = end }
-    public var duration: Double { max(0, end - start) }
-    public func contains(_ time: Double) -> Bool { start <= time && time < end }
-}
-
-public struct RubySyllable: Equatable, Codable, Sendable {
-    public var text: String
-    public var range: LyricRange
-
-    public init(text: String, range: LyricRange) {
-        self.text = text
-        self.range = range
-    }
-}
-
-public struct LyricWord: Equatable, Codable, Sendable {
-    public var id: String
-    public var text: String
-    public var range: LyricRange
-    public var ruby: [RubySyllable] = []
-    public var romanization = ""
-    public var obscene = false
-    public var emptyBeat: Int?
-
-    public init(
-        id: String,
-        text: String,
-        range: LyricRange,
-        ruby: [RubySyllable] = [],
-        romanization: String = "",
-        obscene: Bool = false,
-        emptyBeat: Int? = nil
-    ) {
-        self.id = id
-        self.text = text
-        self.range = range
-        self.ruby = ruby
-        self.romanization = romanization
-        self.obscene = obscene
-        self.emptyBeat = emptyBeat
-    }
-}
-
-public struct LyricTextLayer: Equatable, Codable, Sendable {
-    public var language: String
-    public var text: String
-    public var words: [LyricWord] = []
-
-    public init(language: String, text: String, words: [LyricWord] = []) {
-        self.language = language
-        self.text = text
-        self.words = words
-    }
-}
-
-public struct LyricLine: Equatable, Codable, Sendable {
-    public var id: String
-    public var range: LyricRange
-    public var words: [LyricWord]
-    public var translations: [LyricTextLayer] = []
-    public var romanizations: [LyricTextLayer] = []
-    public var isWordTimed = false
-    public var isBackground = false
-    public var isDuet = false
-    public var agent = ""
-    public var language = ""
-    /// The optional AMLL `itunes:song-part` value inherited from the
-    /// containing `<div>`.
-    public var songPart: String?
-    /// The source-order block index used to distinguish repeated song parts.
-    public var blockIndex: Int?
-    public var text: String { words.map(\.text).joined() }
-
-    public init(
-        id: String,
-        range: LyricRange,
-        words: [LyricWord],
-        translations: [LyricTextLayer] = [],
-        romanizations: [LyricTextLayer] = [],
-        isWordTimed: Bool = false,
-        isBackground: Bool = false,
-        isDuet: Bool = false,
-        agent: String = "",
-        language: String = "",
-        songPart: String? = nil,
-        blockIndex: Int? = nil
-    ) {
-        self.id = id
-        self.range = range
-        self.words = words
-        self.translations = translations
-        self.romanizations = romanizations
-        self.isWordTimed = isWordTimed
-        self.isBackground = isBackground
-        self.isDuet = isDuet
-        self.agent = agent
-        self.language = language
-        self.songPart = songPart
-        self.blockIndex = blockIndex
-    }
-
-    /// Whether this line contains enough distinct word timing to support a
-    /// karaoke sweep. A number of LDDC-to-TTML converters wrap an entire LRC
-    /// line in one timed span. That span is still line-timed (the renderer can
-    /// use one continuous line-level mask), but it is not independent word
-    /// timing and must not opt into the per-word karaoke layout path.
-    public var hasEffectiveWordTiming: Bool {
-        var first: LyricRange?
-        var count = 0
-        for word in words {
-            guard !word.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  word.range.start.isFinite, word.range.end.isFinite else { continue }
-            count += 1
-            if let first {
-                if abs(word.range.start - first.start) > 0.001
-                    || abs(word.range.end - first.end) > 0.001 {
-                    return count >= 2
-                }
-            } else {
-                first = word.range
-            }
+extension LyricRange {
+    /// Internal closed-end view for rendering paths (never mutates source `LyricRange`).
+    var resolvedEnd: Double {
+        let safeStart = start.isFinite ? max(0, start) : 0
+        if let end, end.isFinite {
+            return max(safeStart, end)
         }
-        return false
+        return safeStart
     }
-}
 
-public struct LyricGroup: Equatable, Codable, Sendable {
-    public var main: LyricLine
-    public var background: LyricLine?
-    public var id: String { main.id }
-
-    public init(main: LyricLine, background: LyricLine? = nil) {
-        self.main = main
-        self.background = background
+    /// Internal non-negative duration in seconds for rendering paths.
+    var resolvedDuration: Double {
+        let safeStart = start.isFinite ? max(0, start) : 0
+        return max(0, resolvedEnd - safeStart)
     }
-}
-
-public struct LyricsDocument: Equatable, Codable, Sendable {
-    public var groups: [LyricGroup]
-    public var title: String
-    public var duration: Double
-    public var diagnostics: [String]
-    public var timingMode: TTMLTimingMode
-    /// AMLL metadata is retained by key so host integrations can consume
-    /// platform IDs, author information, and custom `amll:meta` values
-    /// without reparsing the source XML.
-    public var metadata: [String: [String]]
-
-    public init(
-        groups: [LyricGroup],
-        title: String,
-        duration: Double,
-        diagnostics: [String],
-        timingMode: TTMLTimingMode = .word,
-        metadata: [String: [String]] = [:]
-    ) {
-        self.groups = groups
-        self.title = title
-        self.duration = duration
-        self.diagnostics = diagnostics
-        self.timingMode = timingMode
-        self.metadata = metadata
-    }
-    public var isWordTimed: Bool {
-        groups.contains {
-            $0.main.hasEffectiveWordTiming || $0.background?.hasEffectiveWordTiming == true
-        }
-    }
-    public var hasDuet: Bool { groups.contains { $0.main.isDuet } }
-}
-
-public enum TTMLTimingMode: String, CaseIterable, Codable, Sendable {
-    case word = "Word"
-    case line = "Line"
-}
-
-/// The time semantics of the input document. AMLL TTML is media-absolute by
-/// default; generic W3C parent-relative timing is available only explicitly.
-public enum TTMLTimingProfile: String, CaseIterable, Codable, Sendable {
-    case amllAbsolute
-    case w3cRelative
 }
 
 public enum LyricsProfile: String, CaseIterable, Codable, Sendable {
@@ -546,11 +376,4 @@ public struct LyricsTimingConfiguration: Equatable, Sendable {
     /// longer pauses / interludes (capped below 3.5 s). Defaults to `0` (off).
     public var bridgeShortGap: Double = 0
     public init() {}
-}
-
-public enum LyricsError: Error, LocalizedError, Sendable {
-    case invalidTTML(String)
-    public var errorDescription: String? {
-        switch self { case .invalidTTML(let message): return message }
-    }
 }

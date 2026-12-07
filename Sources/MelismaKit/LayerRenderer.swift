@@ -562,7 +562,7 @@ final class WordLayers {
             root.position = rootPosition
             lastRootPosition = rootPosition
         }
-        let duration = max(1,placement.atom.word.range.duration)
+        let duration = max(1,placement.atom.word.range.resolvedDuration)
         let baseRise = -Curves.easeOut.value(at:Curves.clamp((floatTime-placement.atom.word.range.start)/duration))*placement.fontSize*0.05*(background ? 2 : 1)
         let baseRiseAtFall = lineFallStartMedia.map {
             -Curves.easeOut.value(at:Curves.clamp(($0-placement.atom.word.range.start)/duration))*placement.fontSize*0.05*(background ? 2 : 1)
@@ -697,7 +697,7 @@ final class LineLayers {
         let fadeIn = previous != nil
         words = layout.words.map { word in
             defer { logical += word.width }
-            return WordLayers(word,logicalX:logical,cache:cache,scale:scale,previous:previous?.words.first { $0.placement.atom.word.id == word.atom.word.id },now:now,spring:spring,fadeInNewGlyphs:fadeIn)
+            return WordLayers(word,logicalX:logical,cache:cache,scale:scale,previous:previous?.words.first { $0.placement.atom.word.sourceID == word.atom.word.sourceID && word.atom.word.sourceID != nil },now:now,spring:spring,fadeInNewGlyphs:fadeIn)
         }
         sublines = layout.sublines.compactMap { piece in
             let old = previous?.sublines.first { $0.placement.text == piece.text }
@@ -713,7 +713,7 @@ final class LineLayers {
     func detachOrphans(continuedBy successor: LineLayers?) -> [GlyphLayers] {
         var orphans: [GlyphLayers] = []
         for word in words {
-            let next = successor?.words.first { $0.placement.atom.word.id == word.placement.atom.word.id }
+            let next = successor?.words.first { $0.placement.atom.word.sourceID == word.placement.atom.word.sourceID && word.placement.atom.word.sourceID != nil }
             orphans += word.detachGlyphs(notContinuedBy: next)
         }
         let continuedSublines = Set(successor?.sublines.map(\.placement.text) ?? [])
@@ -782,7 +782,7 @@ final class LineLayers {
         let baseOnly = renderLayer == .base
         let exitElapsed = emphasisExitHost.map { max(0,now-$0) }
         let floatLifetime: Double? = exitElapsed == nil ? nil : 1
-        let lineEnd = layout.words.map { $0.atom.word.range.end }
+        let lineEnd = layout.words.map { $0.atom.word.range.resolvedEnd }
             .filter { $0.isFinite }
             .max()
         let lineFallStartMedia = lyricLineFallStartMedia(
@@ -828,7 +828,7 @@ final class LineLayers {
             var discreteOpacity: Double?
             if discrete {
                 let range = word.placement.atom.word.range
-                let duration = max(0.3,min(2,range.duration))
+                let duration = max(0.3,min(2,range.resolvedDuration))
                 // A row that leaves before its last word is sung keeps the lit
                 // amount it had at the exit. Its fade starts from there instead
                 // of snapping every word to fully lit.

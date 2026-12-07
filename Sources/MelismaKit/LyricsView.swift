@@ -84,7 +84,7 @@ private enum LyricsEntryAnimation: Equatable {
 /// ranges and seek semantics remain untouched.
 func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     if line.hasEffectiveWordTiming { return true }
-    guard document.timingMode == .word,
+    guard (document.declaredTimingMode ?? document.effectiveTimingMode) == .word,
           line.isWordTimed,
           line.words.count == 1,
           let text = line.words.first?.text else { return false }
@@ -255,17 +255,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var entryAnimationHandoffUntil = 0.0
     private var rendering = false
     private var scrollBoundary = (min: 0.0, max: 0.0)
-    // Debug-only: halt the display link on the exact frame a row flips between
-    // the baked and the live blur path, so the switch-instant state can be
-    // screenshotted. `KMGCCC_LYRICS_HALT=unbake` halts when a row stops being
-    // baked (live path takes over); `KMGCCC_LYRICS_HALT=bake` halts when a row
-    // becomes baked. Remove together with this comment once the parity work is
-    // done.
-    private static let parityDebugEnabled = ProcessInfo.processInfo.environment["KMGCCC_PARITY_DEBUG"] == "1"
-    private static let haltSwitch = ProcessInfo.processInfo.environment["KMGCCC_LYRICS_HALT"] ?? ""
-    private static let haltAfterSec = Double(ProcessInfo.processInfo.environment["KMGCCC_LYRICS_HALT_AFTER"] ?? "") ?? 0
-    private var haltBakedState: [Int: Bool] = [:]
-    private var haltPlayStart: Double = .infinity
     // These layers are touched from the display link, but most of their
     // presentation values are static between a resize/configuration change.
     // Avoid re-submitting identical values to Core Animation: the lyric tree
@@ -948,7 +937,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                   let document,
                   effectiveAnchorIndex > 0,
                   effectiveAnchorIndex < document.groups.count else { return nil }
-            let previousEnd = document.groups[effectiveAnchorIndex - 1].main.range.end
+            let previousEnd = document.groups[effectiveAnchorIndex - 1].main.range.resolvedEnd
             let currentStart = document.groups[effectiveAnchorIndex].main.range.start
             guard previousEnd.isFinite, currentStart.isFinite else { return nil }
             return max(0, currentStart - previousEnd)
@@ -1303,9 +1292,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !group.isHovered
                 && group.bakedContentIsStatic(now)
             if !canBake { group.unbakeBlur() }
-            if Self.parityDebugEnabled {
-                print("[parity] i=\(i) canBake=\(canBake) baked=\(group.isBlurBaked) static=\(group.bakedContentIsStatic(now)) visible=\(group.isVisible) active=\(group.active) presActive=\(presentationActive) hh=\(highlightHold) ph=\(parallelHighlight) seek=\(seek) entry=\(entryMotionActive) entryUntil=\(String(format: "%.2f", entryAnimationHandoffUntil)) now=\(String(format: "%.2f", now)) reflow=\(group.isReflowing) hover=\(group.isHovered)")
-            }
             let contentIsFrozenOnScreen = configuration.bakeSettledBlur
                 ? group.isBlurBaked
                 : group.isRasterized
@@ -1362,9 +1348,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 }
             } else {
                 group.updateBlurPresentation(radius: blur, now: now)
-            }
-            if Self.parityDebugEnabled {
-                print("[parity] i=\(i) canBake=\(inactiveBlurEligible && blurTarget > 0.01 && group.bakedContentIsStatic(now)) baked=\(group.isBlurBaked) static=\(group.bakedContentIsStatic(now)) visible=\(group.isVisible) active=\(group.active) presActive=\(presentationActive) hh=\(highlightHold) ph=\(parallelHighlight) seek=\(seek) entry=\(entryMotionActive) entryUntil=\(String(format: "%.2f", entryAnimationHandoffUntil)) now=\(String(format: "%.2f", now)) reflow=\(group.isReflowing) hover=\(group.isHovered)")
             }
             // Only skip the content refresh while the baked bitmap fully
             // replaces the live subtree on screen and matches the current
@@ -1465,24 +1448,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let rasterizeEligible = canRasterize && !group.isBlurBaked
             group.setRasterized(rasterizeEligible, scale: scale)
             #endif
-            if !Self.haltSwitch.isEmpty {
-                if clock.isPlaying {
-                    if haltPlayStart.isInfinite { haltPlayStart = now }
-                } else {
-                    haltPlayStart = .infinity
-                }
-                let armed = Self.haltAfterSec <= 0 || (now - haltPlayStart) >= Self.haltAfterSec
-                let wasBaked = haltBakedState[i] ?? false
-                let isBakedNow = group.isBlurBaked
-                haltBakedState[i] = isBakedNow
-                if armed && ((Self.haltSwitch == "unbake" && wasBaked && !isBakedNow)
-                    || (Self.haltSwitch == "bake" && !wasBaked && isBakedNow)) {
-                    let msg = "[MelismaKit/halt] \(Self.haltSwitch) row=\(i) blur=\(String(format: "%.2f", blur)) y=\(String(format: "%.0f", y))\n"
-                    try? msg.write(toFile: "/tmp/melismakit_halt.log", atomically: true, encoding: .utf8)
-                    print(msg)
-                    stopDisplayLink()
-                }
-            }
             frames.append(.init(index:i,y:y,height:heights[i],scale:ms,backgroundScale:bs,backgroundSlide:0,opacity:group.opacity.value(now),blur:blur,active:group.active,maskPosition:group.main.renderedCursor))
             if target+layoutHeights[i]>=0 && !seekCascade { stagger += baseDelay; if i>=focus { baseDelay /= 1.05 } }
         }
@@ -1831,7 +1796,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         gapLastMedia = dotsMedia
         let sample = interludeSample(
             elapsed: dotsMedia-gapEntrance,
-            duration: gap.range.end-gapEntrance,
+            duration: gap.range.resolvedEnd-gapEntrance,
             profile: configuration.profile
         )
         let dotScale = configuration.interludeDotScale.isFinite

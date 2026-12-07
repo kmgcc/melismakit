@@ -35,7 +35,7 @@ final class SyntheticCorpusTests: XCTestCase {
             let doc = try decode(file)
             XCTAssertGreaterThan(doc.groups.count, 0, "\(file.fileName) 至少 1 组")
             for group in doc.groups {
-                XCTAssertTrue(group.main.range.end.isFinite, "\(file.fileName) 主行范围必须有界")
+                XCTAssertTrue(group.main.range.end?.isFinite == true, "\(file.fileName) 主行范围必须有界")
                 XCTAssertFalse(group.main.text.isEmpty, "\(file.fileName) 主行文本非空")
             }
         }
@@ -97,7 +97,7 @@ final class SyntheticCorpusTests: XCTestCase {
         let doc = try decode(.interlude)
         var maxGap = 0.0
         for i in 1..<doc.groups.count {
-            let gap = doc.groups[i].main.range.start - doc.groups[i - 1].main.range.end
+            let gap = doc.groups[i].main.range.start - (doc.groups[i - 1].main.range.end ?? doc.groups[i - 1].main.range.start)
             maxGap = max(maxGap, gap)
         }
         // 语料特意在第 4 行后留出 5.6s 空白（间奏阈值 ≥ 4s）。

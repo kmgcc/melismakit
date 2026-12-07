@@ -368,21 +368,23 @@ final class TextLayoutEngine {
             var cursor = 0
             for i in sungWordIndices {
                 let main = line.words[i].range
+                let mainEnd = main.resolvedEnd
                 var best: (index:Int,score:Double)?
                 for j in cursor..<roman.words.count {
                     let sub = roman.words[j].range
+                    let subEnd = sub.resolvedEnd
                     if abs(main.start-sub.start)<=0.002 { best = (j,1); break }
-                    let intersection = max(0,min(main.end,sub.end)-max(main.start,sub.start))
-                    let score = intersection/max(0.001,max(main.end,sub.end)-min(main.start,sub.start))
+                    let intersection = max(0,min(mainEnd,subEnd)-max(main.start,sub.start))
+                    let score = intersection/max(0.001,max(mainEnd,subEnd)-min(main.start,sub.start))
                     if score >= 0.1 && score > (best?.score ?? 0) { best = (j,score) }
-                    if sub.start >= main.end { break }
+                    if sub.start >= mainEnd { break }
                 }
                 if let best { line.words[i].romanization = roman.words[best.index].text; cursor = best.index+1 }
             }
         }
         if !config.showRuby { for i in line.words.indices { line.words[i].ruby = [] } }
         var atoms = makeAtoms(line,profile:config.profile,dynamic:dynamic,tokenizer:wordTokenizer)
-        for i in atoms.indices where atoms[i].word.obscene && config.obscenity != .disabled {
+        for i in atoms.indices where atoms[i].word.isObscene && config.obscenity != .disabled {
             let chars = Array(atoms[i].word.text)
             atoms[i].word.text = chars.enumerated().map { index,ch in
                 if ch.isWhitespace || (config.obscenity == .partial && (index == 0 || index == chars.count-1)) { return String(ch) }
@@ -663,7 +665,7 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
     // word clock and only fall back to the line range for wordless/legacy
     // lines.  Every emphasis chunk in the line still receives this one shared
     // boundary.
-    let emphasisLineEnd = line.words.map { $0.range.end }.max() ?? line.range.end
+    let emphasisLineEnd = line.words.map { $0.range.resolvedEnd }.max() ?? line.range.resolvedEnd
     for (sourceIndex, word) in line.words.enumerated() {
         let firstAtom = atoms.count
         defer { for k in firstAtom..<atoms.count { atoms[k].source = sourceIndex } }
@@ -673,11 +675,11 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
             var cursor = word.text.startIndex
             tokenizer.enumerateTokens(in:word.text.startIndex..<word.text.endIndex) { range,_ in
                 if range.lowerBound>cursor {
-                    var w = word; w.text = String(word.text[cursor..<range.lowerBound]); w.id += "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1
+                    var w = word; w.text = String(word.text[cursor..<range.lowerBound]); w.sourceID = (word.sourceID ?? "\(sourceIndex)") + "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1
                 }
-                var w = word; w.text = String(word.text[range]); w.id += "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1; cursor = range.upperBound; return true
+                var w = word; w.text = String(word.text[range]); w.sourceID = (word.sourceID ?? "\(sourceIndex)") + "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1; cursor = range.upperBound; return true
             }
-            if cursor<word.text.endIndex { var w = word; w.text = String(word.text[cursor...]); w.id += "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1 }
+            if cursor<word.text.endIndex { var w = word; w.text = String(word.text[cursor...]); w.sourceID = (word.sourceID ?? "\(sourceIndex)") + "-\(atoms.count)"; atoms.append(.init(word:w,chunk:chunk)); chunk += 1 }
             continue
         }
         if !word.ruby.isEmpty { atoms.append(.init(word:word,chunk:chunk)); chunk += 1; mergingLatin = false; continue }
@@ -707,8 +709,8 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
             let split = isCJK(part) ? part.map(String.init) : [part]
             for text in split {
                 let count = space ? 0 : text.utf16.count
-                var w = word; w.text = text; w.id += "-\(atoms.count)"
-                w.range = LyricRange(word.range.start+word.range.duration*Double(offset)/Double(total),word.range.start+word.range.duration*Double(offset+count)/Double(total))
+                var w = word; w.text = text; w.sourceID = (word.sourceID ?? "\(sourceIndex)") + "-\(atoms.count)"
+                w.range = LyricRange(word.range.start+word.range.resolvedDuration*Double(offset)/Double(total),word.range.start+word.range.resolvedDuration*Double(offset+count)/Double(total))
                 let latin = !space && !isCJK(text)
                 if !latin || !mergingLatin { chunk += 1 }
                 var atom = TextAtom(word:w,chunk:chunk)
@@ -741,8 +743,8 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
         func qualifies(_ text: String, _ duration: Double) -> Bool {
             duration >= 1 && (isCJK(text) || (text.utf16.count>1 && text.utf16.count<=7))
         }
-        let from = atoms[start..<i].map { $0.word.range.start }.min() ?? 0, to = atoms[start..<i].map { $0.word.range.end }.max() ?? 0
-        let qualifiesChunk = atoms[start..<i].contains { qualifies($0.word.text,$0.word.range.duration) } || (!isCJK(text) && qualifies(text,to-from))
+        let from = atoms[start..<i].map { $0.word.range.start }.min() ?? 0, to = atoms[start..<i].map { $0.word.range.resolvedEnd }.max() ?? 0
+        let qualifiesChunk = atoms[start..<i].contains { qualifies($0.word.text,$0.word.range.resolvedDuration) } || (!isCJK(text) && qualifies(text,to-from))
         if dynamic && qualifiesChunk {
             let characters = atoms[start..<i].reduce(0) { $0+$1.word.text.trimmingCharacters(in:.whitespacesAndNewlines).count }
             let ruby = atoms[start..<i].reduce(0) { $0+$1.word.ruby.reduce(0) { $0+$1.text.utf16.count } }
@@ -915,21 +917,20 @@ struct MaskPath {
         // line on the very first sample (the one-word “good night” symptom).
         let spanWords = words.filter {
             !$0.atom.word.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && $0.atom.word.range.start.isFinite
-                && $0.atom.word.range.end.isFinite
+                && $0.atom.word.range.isClosed
         }
         let singleTimedSpan: Bool = {
             guard let first = spanWords.first else { return false }
             let sharedRange = spanWords.allSatisfy {
                 abs($0.atom.word.range.start - first.atom.word.range.start) < 0.001
-                    && abs($0.atom.word.range.end - first.atom.word.range.end) < 0.001
+                    && abs($0.atom.word.range.resolvedEnd - first.atom.word.range.resolvedEnd) < 0.001
             }
             // Timed ruby syllables are a real sub-word sweep even when the
             // base word itself has one line-level range. Preserve those knots.
             let rubyHasDistinctTiming = spanWords.contains { placement in
                 placement.atom.word.ruby.contains {
                     abs($0.range.start - placement.atom.word.range.start) >= 0.001
-                        || abs($0.range.end - placement.atom.word.range.end) >= 0.001
+                        || abs($0.range.resolvedEnd - placement.atom.word.range.resolvedEnd) >= 0.001
                 }
             }
             return sharedRange && !rubyHasDistinctTiming
@@ -939,7 +940,7 @@ struct MaskPath {
         for (i,placement) in words.enumerated() {
             var word = placement.atom.word
             if word.text.allSatisfy(\.isWhitespace) {
-                let before = words.prefix(i).last(where: { !$0.atom.word.text.allSatisfy(\.isWhitespace) })?.atom.word.range.end
+                let before = words.prefix(i).last(where: { !$0.atom.word.text.allSatisfy(\.isWhitespace) })?.atom.word.range.resolvedEnd
                 let after = words.dropFirst(i+1).first(where: { !$0.atom.word.text.allSatisfy(\.isWhitespace) })?.atom.word.range.start
                 let start = before ?? after ?? word.range.start
                 word.range = LyricRange(start,max(start,after ?? start))
@@ -953,20 +954,20 @@ struct MaskPath {
                     x += placement.width*Double(r.text.utf16.count)/Double(length)
                     if i == 0 && j == 0 { x += fadeWidth*1.5 }
                     if i == words.count-1 && j == ruby.count-1 { x += fadeWidth*0.5 }
-                    points.append(.init(time:min(word.range.end,max(r.range.start,r.range.end)),position:x))
+                    points.append(.init(time:min(word.range.resolvedEnd,max(r.range.start,r.range.resolvedEnd)),position:x))
                 }
             } else {
                 x += placement.width + (i == 0 ? fadeWidth*1.5 : 0) + (i == words.count-1 ? fadeWidth*0.5 : 0)
-                points.append(.init(time:word.range.end,position:x))
+                points.append(.init(time:word.range.resolvedEnd,position:x))
             }
         }
         if singleTimedSpan,
            let first = spanWords.first,
            let last = points.last,
-           first.atom.word.range.end > first.atom.word.range.start {
+           first.atom.word.range.resolvedEnd > first.atom.word.range.start {
             points = [
                 Point(time: first.atom.word.range.start, position: points.first?.position ?? -2 * fadeWidth),
-                Point(time: first.atom.word.range.end, position: last.position)
+                Point(time: first.atom.word.range.resolvedEnd, position: last.position)
             ]
         }
         // A malformed overlapping word must not reorder the spatial sweep.

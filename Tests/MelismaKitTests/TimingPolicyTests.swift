@@ -4,15 +4,15 @@ import XCTest
 final class TimingPolicyTests: XCTestCase {
     func testCurrentPlayerAppliesVisualOffsetLeadInNearGapAndCapsPreviousLine() {
         let first = LyricLine(
-            id: "first",
+            sourceID: "first",
             range: .init(1, 3),
-            words: [LyricWord(id: "first-word", text: "First", range: .init(1, 3))],
+            words: [LyricWord(sourceID: "first-word", text: "First", range: .init(1, 3))],
             isWordTimed: true
         )
         let second = LyricLine(
-            id: "second",
+            sourceID: "second",
             range: .init(3.1, 5),
-            words: [LyricWord(id: "second-word", text: "Second", range: .init(3.1, 5))],
+            words: [LyricWord(sourceID: "second-word", text: "Second", range: .init(3.1, 5))],
             isWordTimed: true
         )
         let document = LyricsDocument(
@@ -21,7 +21,7 @@ final class TimingPolicyTests: XCTestCase {
                 LyricGroup(main: second)
             ],
             title: "timing",
-            duration: 5,
+            mediaDuration: 5,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -35,20 +35,20 @@ final class TimingPolicyTests: XCTestCase {
         // The near-switch line starts 600 ms early and caps the previous line
         // at the same visual boundary instead of manufacturing a new overlap.
         XCTAssertEqual(prepared[1].range.start, 2.6, accuracy: 0.0001)
-        XCTAssertEqual(prepared[0].range.end, 2.6, accuracy: 0.0001)
+        XCTAssertEqual(prepared[0].range.resolvedEnd, 2.6, accuracy: 0.0001)
         XCTAssertEqual(prepared[1].main.words[0].range.start, 2.94, accuracy: 0.0001)
     }
 
     func testDisabledPolicyStillAppliesExplicitVisualOffset() {
         let line = LyricLine(
-            id: "line",
+            sourceID: "line",
             range: .init(2, 4),
-            words: [LyricWord(id: "word", text: "Line", range: .init(2, 4))]
+            words: [LyricWord(sourceID: "word", text: "Line", range: .init(2, 4))]
         )
         let document = LyricsDocument(
             groups: [LyricGroup(main: line)],
             title: "timing",
-            duration: 4,
+            mediaDuration: 4,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -64,14 +64,14 @@ final class TimingPolicyTests: XCTestCase {
 
     func testCombinedVisualOffsetKeepsTheDocumentedTwentySecondBound() {
         let line = LyricLine(
-            id: "line",
+            sourceID: "line",
             range: .init(30, 32),
-            words: [LyricWord(id: "word", text: "Line", range: .init(30, 32))]
+            words: [LyricWord(sourceID: "word", text: "Line", range: .init(30, 32))]
         )
         let document = LyricsDocument(
             groups: [LyricGroup(main: line)],
             title: "timing",
-            duration: 32,
+            mediaDuration: 32,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -90,9 +90,9 @@ final class TimingPolicyTests: XCTestCase {
         // switch lead and clips L5 at its final visual start.
         func line(_ id: String, _ start: Double, _ end: Double) -> LyricLine {
             LyricLine(
-                id: id,
+                sourceID: id,
                 range: .init(start, end),
-                words: [LyricWord(id: id + "-word", text: id, range: .init(start, end))],
+                words: [LyricWord(sourceID: id + "-word", text: id, range: .init(start, end))],
                 isWordTimed: true
             )
         }
@@ -103,7 +103,7 @@ final class TimingPolicyTests: XCTestCase {
                 LyricGroup(main: line("L6", 33.877, 35.504))
             ],
             title: "sample",
-            duration: 36,
+            mediaDuration: 36,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -112,30 +112,30 @@ final class TimingPolicyTests: XCTestCase {
 
         let prepared = TimingPolicy.prepare(document, configuration)
         XCTAssertEqual(prepared[1].range.start, 33.119, accuracy: 0.0001)
-        XCTAssertEqual(prepared[1].range.end, 33.277, accuracy: 0.0001)
+        XCTAssertEqual(prepared[1].range.resolvedEnd, 33.277, accuracy: 0.0001)
         XCTAssertEqual(prepared[2].range.start, 33.277, accuracy: 0.0001)
-        XCTAssertEqual(prepared[1].range.end, prepared[2].range.start, accuracy: 0.0001)
+        XCTAssertEqual(prepared[1].range.resolvedEnd, prepared[2].range.start, accuracy: 0.0001)
     }
 
     func testBackgroundIsSkippedWhenFindingPreviousMainForNearSwitch() {
         let main = LyricLine(
-            id: "main",
+            sourceID: "main",
             range: .init(0, 3),
-            words: [LyricWord(id: "main-word", text: "main", range: .init(0, 3))],
+            words: [LyricWord(sourceID: "main-word", text: "main", range: .init(0, 3))],
             isWordTimed: true
         )
         var background = LyricLine(
-            id: "background",
+            sourceID: "background",
             range: .init(0.4, 2.8),
-            words: [LyricWord(id: "background-word", text: "background", range: .init(0.4, 2.8))],
+            words: [LyricWord(sourceID: "background-word", text: "background", range: .init(0.4, 2.8))],
             isWordTimed: true,
             isBackground: true
         )
         background.isBackground = true
         let next = LyricLine(
-            id: "next",
+            sourceID: "next",
             range: .init(3.1, 5),
-            words: [LyricWord(id: "next-word", text: "next", range: .init(3.1, 5))],
+            words: [LyricWord(sourceID: "next-word", text: "next", range: .init(3.1, 5))],
             isWordTimed: true
         )
         let document = LyricsDocument(
@@ -144,7 +144,7 @@ final class TimingPolicyTests: XCTestCase {
                 LyricGroup(main: next)
             ],
             title: "background",
-            duration: 5,
+            mediaDuration: 5,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -155,30 +155,30 @@ final class TimingPolicyTests: XCTestCase {
         // The 0.1-second gap is measured from the preceding main end (3.0),
         // not from the attached background's authored end (2.8).
         XCTAssertEqual(prepared[1].range.start, 2.5, accuracy: 0.0001)
-        XCTAssertEqual(prepared[0].range.end, 2.5, accuracy: 0.0001)
+        XCTAssertEqual(prepared[0].range.resolvedEnd, 2.5, accuracy: 0.0001)
         XCTAssertEqual(prepared[0].background?.range.end ?? .nan, 2.5, accuracy: 0.0001)
     }
 
     func testEarlyWordLeadUsesMillisecondFloorInNativeSeconds() {
         let first = LyricLine(
-            id: "first",
+            sourceID: "first",
             range: .init(0, 0.8),
-            words: [LyricWord(id: "first-word", text: "first", range: .init(0, 0.8))],
+            words: [LyricWord(sourceID: "first-word", text: "first", range: .init(0, 0.8))],
             isWordTimed: true
         )
         let second = LyricLine(
-            id: "second",
+            sourceID: "second",
             range: .init(1, 1.4),
             words: [
-                LyricWord(id: "second-a", text: "a", range: .init(1, 1.05)),
-                LyricWord(id: "second-b", text: "b", range: .init(1.05, 1.4))
+                LyricWord(sourceID: "second-a", text: "a", range: .init(1, 1.05)),
+                LyricWord(sourceID: "second-b", text: "b", range: .init(1.05, 1.4))
             ],
             isWordTimed: true
         )
         let document = LyricsDocument(
             groups: [LyricGroup(main: first), LyricGroup(main: second)],
             title: "subsecond-front-words",
-            duration: 2,
+            mediaDuration: 2,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -192,43 +192,43 @@ final class TimingPolicyTests: XCTestCase {
         // segment.  A one-second floor would incorrectly produce 879 ms here
         // instead of the AMLL-equivalent 892.5 ms boundary.
         XCTAssertEqual(words[0].range.start, 0.82, accuracy: 0.0001)
-        XCTAssertEqual(words[0].range.end, 0.8925, accuracy: 0.0001)
+        XCTAssertEqual(words[0].range.resolvedEnd, 0.8925, accuracy: 0.0001)
         XCTAssertEqual(words[1].range.start, 0.8925, accuracy: 0.0001)
-        XCTAssertEqual(words[1].range.end, 1.4, accuracy: 0.0001)
+        XCTAssertEqual(words[1].range.resolvedEnd, 1.4, accuracy: 0.0001)
     }
 
     func testBridgeShortGapClosesBriefInterLinePausesWithoutTouchingWordsOrLongGaps() {
         let line0 = LyricLine(
-            id: "l0",
+            sourceID: "l0",
             range: .init(1.0, 3.2),
-            words: [LyricWord(id: "w0", text: "First", range: .init(1.0, 3.2))],
+            words: [LyricWord(sourceID: "w0", text: "First", range: .init(1.0, 3.2))],
             isWordTimed: true
         )
         // 0.8s gap -> should be bridged (<= 2.0s)
         let line1 = LyricLine(
-            id: "l1",
+            sourceID: "l1",
             range: .init(4.0, 6.5),
-            words: [LyricWord(id: "w1", text: "Second", range: .init(4.0, 6.5))],
+            words: [LyricWord(sourceID: "w1", text: "Second", range: .init(4.0, 6.5))],
             isWordTimed: true
         )
         // 3.0s gap -> should NOT be bridged (> 2.0s)
         let line2 = LyricLine(
-            id: "l2",
+            sourceID: "l2",
             range: .init(9.5, 11.0),
-            words: [LyricWord(id: "w2", text: "Third", range: .init(9.5, 11.0))],
+            words: [LyricWord(sourceID: "w2", text: "Third", range: .init(9.5, 11.0))],
             isWordTimed: true
         )
         // 5.0s interlude gap -> must remain open even if maxGap > 4.0
         let line3 = LyricLine(
-            id: "l3",
+            sourceID: "l3",
             range: .init(16.0, 18.0),
-            words: [LyricWord(id: "w3", text: "Fourth", range: .init(16.0, 18.0))],
+            words: [LyricWord(sourceID: "w3", text: "Fourth", range: .init(16.0, 18.0))],
             isWordTimed: true
         )
         let document = LyricsDocument(
             groups: [line0, line1, line2, line3].map { LyricGroup(main: $0) },
             title: "bridge-short-gap",
-            duration: 20,
+            mediaDuration: 20,
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
@@ -236,12 +236,12 @@ final class TimingPolicyTests: XCTestCase {
         configuration.timing.bridgeShortGap = 2.0
 
         let prepared = TimingPolicy.prepare(document, configuration)
-        XCTAssertEqual(prepared[0].main.range.end, 4.0, accuracy: 0.0001)
+        XCTAssertEqual(prepared[0].main.range.resolvedEnd, 4.0, accuracy: 0.0001)
         // Word range stays untouched so karaoke highlight timing is unchanged.
-        XCTAssertEqual(prepared[0].main.words[0].range.end, 3.2, accuracy: 0.0001)
+        XCTAssertEqual(prepared[0].main.words[0].range.resolvedEnd, 3.2, accuracy: 0.0001)
         // Long pause (> 2.0s) and interlude (>= 4.0s) remain untouched.
-        XCTAssertEqual(prepared[1].main.range.end, 6.5, accuracy: 0.0001)
-        XCTAssertEqual(prepared[2].main.range.end, 11.0, accuracy: 0.0001)
+        XCTAssertEqual(prepared[1].main.range.resolvedEnd, 6.5, accuracy: 0.0001)
+        XCTAssertEqual(prepared[2].main.range.resolvedEnd, 11.0, accuracy: 0.0001)
         // Seamless single-frame handoff across the bridged gap.
         var timeline = LyricsTimeline(
             bounds: prepared.map(\.range),
