@@ -37,7 +37,7 @@ MelismaKit 从单一的原生歌词渲染组件升级为面向 **macOS 15+**、*
 
 | Public Product | 平台与依赖 | 职责边界 |
 |---|---|---|
-| `MelismaModel` | macOS 15+ / iOS 18+<br>仅依赖 `Foundation` | 共享歌词数据模型（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`、`LyricRange`、`RubySyllable`、`LyricTextLayer` 等 `Equatable, Codable, Sendable` 值类型）及媒体域时间语义 |
+| `MelismaModel` | macOS 15+ / iOS 18+<br>仅依赖 `Foundation` | 共享歌词数据模型（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`、`LyricRange`、`RubySyllable`、`LyricTextLayer`、`LyricsDiagnostic` 等 `Equatable, Hashable, Codable, Sendable` 值类型）、媒体时长/歌词时间语义与三态区间约定 |
 | `MelismaKit` | macOS 15+ / iOS 18+<br>依赖 `MelismaModel` + 内部共享 `MelismaTTML` + 系统框架（Core Text / QuartzCore / Core Image / Accelerate / SwiftUI） | 原生歌词渲染引擎、时钟与时间线、AppKit / UIKit `LyricsView`、声明式 SwiftUI `LyricsPlayer` 与 `LyricsController`，开箱支持 TTML 解码 |
 | `MelismaFormats` | macOS 15+ / iOS 18+<br>仅依赖 `Foundation`、`MelismaModel` 与内部共享 `MelismaTTML`（**零 UI / 渲染依赖**） | 歌词格式自动识别、多格式解析（TTML / LRC / LRC-A2 / YRC / QRC / LQE / LYS / LYL）、修复、清洗/推断、副轨合并与导出（1.0 优先 TTML / LRC / LRC-A2）及有损转换诊断 |
 | `MelismaBackground` | macOS 15+ / iOS 18+<br>依赖 Metal / MetalKit / MPS / SwiftUI（**不依赖 `MelismaKit`**） | 原生 Metal **丝绸流体背景（Fluid Backdrop）**，支持封面输入、自定义色板、音频能量响应、切歌过渡与自动休眠，提供 AppKit / UIKit 与 SwiftUI 视图 |
@@ -189,6 +189,8 @@ MelismaKit 严格区分以下三类数据，职责不得混淆：
 ### 5.1 `MelismaKit`（歌词渲染与双层接入）
 
 - **双层接入**：同时提供声明式 SwiftUI `LyricsPlayer`（含可选的零父视图重绘 `LyricsController`）与底层 AppKit / UIKit `LyricsView`，共享同一套渲染引擎、时钟与状态机。
+- **长时间纯音乐尾奏自动隐藏（1.0 核心能力）**：引擎基于真实媒体总时长（`mediaDuration`）与最后有效歌词可靠结束时间（含主行、对唱、伴唱）之差，自动识别较长无歌词尾奏；最后一句唱完后短暂保留并自然淡出歌词呈现（不清空文档、不卸载视图、不影响外部背景与播控），支持用户手动浏览/Seek 回歌词区平滑恢复、宿主事后补充 `mediaDuration` 动态重算、以及仅在状态变化时触发的轻量尾奏/可见性事件；当媒体时长未知、最后一句结束时间不可靠或时间数据异常时绝不误触发。
+- **明确的时间线阶段语义**：重构原模糊的 `endOfSong`，清晰区分前奏、歌词演唱中、歌中间奏、歌词已结束、长时间无歌词尾奏与媒体播放结束等状态。
 - **时钟与回调**：统一使用媒体域秒（`Double`），保留 `LyricsClock` 内部预测与抗反向抖动；点击、长按、上下文菜单等交互回调必须携带完整的行上下文（行索引、行模型、源时间）。
 - **跨平台一致**：同一公开 API 在 macOS、iOS、iPadOS 上语义一致，不允许静默失效；平台独有能力（如悬停指针抑制、macOS 图层混合模式）通过类型可用性或明确文档隔离。
 - **内部代码结构**：在保持单向数据流与行为不变的前提下，按职责与平台合理拆分巨型单文件（如 `LyricsView`、`LayerRenderer`），提升可读性与双端维护性。
@@ -233,7 +235,7 @@ MelismaKit 严格区分以下三类数据，职责不得混淆：
 4. **对比模式**：对比不同候选配置以及重构前后的视觉与动画表现。
 5. **一键复制 Swift 代码**：自动生成当前配置代码，默认仅输出与库默认值有差异的参数。
 6. **真实播放测试**：支持导入本地音频、歌词与封面文件进行完整播放验证。
-7. **完备内置样本**：覆盖逐字、逐行、对唱、伴唱、长音重音、Ruby 注音、多语翻译、罗马音、RTL / Emoji / 长词与间奏等特性。
+7. **完备内置样本**：覆盖逐字、逐行、逐行/逐字混合、对唱、伴唱、长音重音、Ruby 注音、多语翻译、罗马音、RTL / Emoji / 长词、歌中间奏、以及**长尾奏 / 短尾奏 / 无明确歌词结束时间**等典型样本，并支持一键跳转至歌词结束前后验收尾奏淡出。
 8. **多尺寸预览**：预览不同窗口尺寸、手机/平板尺寸及显示比例。
 9. **公开 API 检验原则**：正常演示与交互页面**尽可能只调用公开 API**，以此验证 API 的直观性与完备性；内部性能探针和诊断统计单独隔离。
 
