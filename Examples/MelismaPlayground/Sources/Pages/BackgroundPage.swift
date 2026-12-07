@@ -2,14 +2,15 @@ import MelismaBackground
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct BackgroundPreviewOptions: Equatable {
+    var manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
+    var useSimulatedBeat = true
+    var isPlaying = true
+}
+
 struct BackgroundPage: View {
     @ObservedObject var state: PlaygroundState
-
-    @State private var manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
-    @State private var useSimulatedBeat = true
-    @State private var isPlaying = true
-    @State private var showArtworkImporter = false
-    @State private var showInspector = true
+    @Binding var options: BackgroundPreviewOptions
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -17,9 +18,9 @@ struct BackgroundPage: View {
                 artwork: state.artworkImage,
                 configuration: state.backdropConfiguration,
                 audioEngine: state.audioEngine,
-                overrideIsPlaying: isPlaying,
-                useSimulatedBeat: useSimulatedBeat,
-                manualEnergy: manualEnergy
+                overrideIsPlaying: options.isPlaying,
+                useSimulatedBeat: options.useSimulatedBeat,
+                manualEnergy: options.manualEnergy
             )
 
             VStack(alignment: .leading, spacing: 6) {
@@ -33,18 +34,27 @@ struct BackgroundPage: View {
             .padding(28)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .inspector(isPresented: $showInspector) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("Backdrop 参数")
-                            .font(.headline)
-                        Spacer()
-                        Button("恢复 .standard") {
-                            state.backdropConfiguration = .standard
-                        }
-                        .controlSize(.small)
+    }
+}
+
+struct BackgroundInspectorView: View {
+    @ObservedObject var state: PlaygroundState
+    @Binding var options: BackgroundPreviewOptions
+
+    @State private var showArtworkImporter = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Backdrop 参数")
+                        .font(.headline)
+                    Spacer()
+                    Button("恢复 .standard") {
+                        state.backdropConfiguration = .standard
                     }
+                    .controlSize(.small)
+                }
 
                     HStack(spacing: 10) {
                         if let cgImage = state.artworkImage {
@@ -130,7 +140,7 @@ struct BackgroundPage: View {
                         Text("播放态驱动 (isPlaying)")
                             .font(.caption)
                         Spacer()
-                        Toggle("", isOn: $isPlaying)
+                        Toggle("", isOn: $options.isPlaying)
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.mini)
@@ -177,8 +187,8 @@ struct BackgroundPage: View {
                             .font(.subheadline.bold())
                         Spacer()
                         Button("恢复默认") {
-                            useSimulatedBeat = true
-                            manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
+                            options.useSimulatedBeat = true
+                            options.manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
@@ -189,37 +199,23 @@ struct BackgroundPage: View {
                         Text("实时 / 模拟节拍能量")
                             .font(.caption)
                         Spacer()
-                        Toggle("", isOn: $useSimulatedBeat)
+                        Toggle("", isOn: $options.useSimulatedBeat)
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.mini)
-                            .onChange(of: useSimulatedBeat) { _, newValue in
+                            .onChange(of: options.useSimulatedBeat) { _, newValue in
                                 state.audioEngine.simulateBeat = newValue
                             }
                     }
 
-                    if !useSimulatedBeat {
-                        floatSnapSlider("Bass", value: $manualEnergy.bass, defaultValue: 0.35, range: 0...1)
-                        floatSnapSlider("LowMid", value: $manualEnergy.lowMid, defaultValue: 0.25, range: 0...1)
-                        floatSnapSlider("MidHigh", value: $manualEnergy.midHigh, defaultValue: 0.20, range: 0...1)
-                        floatSnapSlider("Presence", value: $manualEnergy.presence, defaultValue: 0.15, range: 0...1)
+                    if !options.useSimulatedBeat {
+                        floatSnapSlider("Bass", value: $options.manualEnergy.bass, defaultValue: 0.35, range: 0...1)
+                        floatSnapSlider("LowMid", value: $options.manualEnergy.lowMid, defaultValue: 0.25, range: 0...1)
+                        floatSnapSlider("MidHigh", value: $options.manualEnergy.midHigh, defaultValue: 0.20, range: 0...1)
+                        floatSnapSlider("Presence", value: $options.manualEnergy.presence, defaultValue: 0.15, range: 0...1)
                     }
                 }
                 .padding(14)
-            }
-            .inspectorColumnWidth(min: 330, ideal: 368, max: 440)
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showInspector.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                }
-                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
-            }
         }
         .fileImporter(
             isPresented: $showArtworkImporter,

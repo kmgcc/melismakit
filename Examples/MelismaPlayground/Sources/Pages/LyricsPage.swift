@@ -6,10 +6,9 @@ import UniformTypeIdentifiers
 
 struct LyricsPage: View {
     @ObservedObject var state: PlaygroundState
+    @Binding var showCodeSheet: Bool
 
     @State private var viewportPreset: PlaygroundViewportPreset = .actual
-    @State private var showInspector = true
-    @State private var showCodeSheet = false
     @State private var showOutroBar = false
     @State private var customMediaDuration: Double = 70
     @State private var mediaDurationEnabled = true
@@ -34,22 +33,6 @@ struct LyricsPage: View {
             }
             Divider()
             LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
-        }
-        .inspector(isPresented: $showInspector) {
-            LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
-                .inspectorColumnWidth(min: 340, ideal: 382, max: 460)
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showInspector.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                }
-                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
-            }
         }
         .onAppear {
             syncMediaDurationControl()

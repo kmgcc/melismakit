@@ -11,6 +11,9 @@ struct MelismaPlaygroundApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1360, height: 840)
+        .commands {
+            InspectorCommands()
+        }
         #endif
     }
 }

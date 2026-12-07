@@ -36,24 +36,20 @@ enum ControlTintChoice: String, CaseIterable, Identifiable {
     }
 }
 
-struct ControlsPage: View {
-    @ObservedObject var state: PlaygroundState
+struct ControlsPreviewOptions: Equatable {
+    var isPlaying = false
+    var isEnabled = true
+    var canSkipPrevious = true
+    var canSkipNext = true
+    var metricsChoice: ControlMetricsChoice = .large
+    var metricsScale: Double = 1.0
+    var blendMode: ControlBlendMode = .normal
+    var tintChoice: ControlTintChoice = .pureWhite
+    var reduceMotion: ControlReduceMotionBehavior = .system
+    var backdropMode: StageBackdropMode = .fluid
+    var actionLog: [String] = []
 
-    @State private var isPlaying = false
-    @State private var isEnabled = true
-    @State private var canSkipPrevious = true
-    @State private var canSkipNext = true
-    @State private var metricsChoice: ControlMetricsChoice = .large
-    @State private var metricsScale: Double = 1.0
-    @State private var blendMode: ControlBlendMode = .normal
-    @State private var tintChoice: ControlTintChoice = .pureWhite
-    @State private var reduceMotion: ControlReduceMotionBehavior = .system
-    @State private var backdropMode: StageBackdropMode = .fluid
-    @State private var actionLog: [String] = []
-    @State private var rapidTestRunning = false
-    @State private var showInspector = true
-
-    private var effectiveConfiguration: ControlConfiguration {
+    var effectiveConfiguration: ControlConfiguration {
         var config = ControlConfiguration(
             metrics: metricsChoice.metrics.scaled(by: CGFloat(metricsScale)),
             style: ControlStyle(
@@ -68,39 +64,53 @@ struct ControlsPage: View {
         return config
     }
 
+    mutating func resetDefaults() {
+        isEnabled = true
+        canSkipPrevious = true
+        canSkipNext = true
+        metricsChoice = .large
+        metricsScale = 1.0
+        blendMode = .normal
+        tintChoice = .pureWhite
+        reduceMotion = .system
+        backdropMode = .fluid
+    }
+
+    mutating func log(_ entry: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        actionLog.insert("[\(formatter.string(from: Date()))] \(entry)", at: 0)
+        if actionLog.count > 20 {
+            actionLog.removeLast(actionLog.count - 20)
+        }
+    }
+}
+
+struct ControlsPage: View {
+    @ObservedObject var state: PlaygroundState
+    @Binding var options: ControlsPreviewOptions
+
+    @State private var rapidTestRunning = false
+
     var body: some View {
         VStack(spacing: 0) {
             stage
             Divider()
             stressTestBar
         }
-        .inspector(isPresented: $showInspector) {
-            controlsInspector
-                .inspectorColumnWidth(min: 330, ideal: 368, max: 440)
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showInspector.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                }
-                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
-            }
-        }
     }
 
     private var stage: some View {
         ZStack {
-            switch backdropMode {
+            switch options.backdropMode {
             case .fluid:
-                MelismaBackdropView(
+                LiveFluidBackdropLeaf(
                     artwork: state.artworkImage,
                     configuration: state.backdropConfiguration,
-                    audioEnergy: state.audioEngine.audioEnergy,
-                    isPlaying: isPlaying
+                    audioEngine: state.audioEngine,
+                    overrideIsPlaying: options.isPlaying,
+                    useSimulatedBeat: true,
+                    manualEnergy: .zero
                 )
             case .dark:
                 Color(red: 0.08, green: 0.09, blue: 0.12)
@@ -114,17 +124,17 @@ struct ControlsPage: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     TransportControls(
-                        isPlaying: isPlaying,
-                        isEnabled: isEnabled,
-                        canSkipPrevious: canSkipPrevious,
-                        canSkipNext: canSkipNext,
-                        configuration: effectiveConfiguration,
-                        onPrevious: { log("Previous 触发") },
+                        isPlaying: options.isPlaying,
+                        isEnabled: options.isEnabled,
+                        canSkipPrevious: options.canSkipPrevious,
+                        canSkipNext: options.canSkipNext,
+                        configuration: options.effectiveConfiguration,
+                        onPrevious: { options.log("Previous 触发") },
                         onPlayPause: {
-                            isPlaying.toggle()
-                            log(isPlaying ? "切换至 Playing" : "切换至 Paused")
+                            options.isPlaying.toggle()
+                            options.log(options.isPlaying ? "切换至 Playing" : "切换至 Paused")
                         },
-                        onNext: { log("Next 触发") }
+                        onNext: { options.log("Next 触发") }
                     )
                     .padding(.horizontal, 28)
                     .padding(.vertical, 18)
@@ -137,12 +147,12 @@ struct ControlsPage: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         PlayPauseButton(
-                            isPlaying: isPlaying,
-                            isEnabled: isEnabled,
-                            configuration: effectiveConfiguration
+                            isPlaying: options.isPlaying,
+                            isEnabled: options.isEnabled,
+                            configuration: options.effectiveConfiguration
                         ) {
-                            isPlaying.toggle()
-                            log("独立 PlayPause -> \(isPlaying ? "Play" : "Pause")")
+                            options.isPlaying.toggle()
+                            options.log("独立 PlayPause -> \(options.isPlaying ? "Play" : "Pause")")
                         }
                     }
 
@@ -152,15 +162,15 @@ struct ControlsPage: View {
                             .foregroundStyle(.secondary)
                         SkipButton(
                             direction: .next,
-                            isEnabled: isEnabled && canSkipNext,
-                            configuration: effectiveConfiguration
+                            isEnabled: options.isEnabled && options.canSkipNext,
+                            configuration: options.effectiveConfiguration
                         ) {
-                            log("独立 Skip(.next) 触发")
+                            options.log("独立 Skip(.next) 触发")
                         }
                     }
                 }
 
-                if let latest = actionLog.first {
+                if let latest = options.actionLog.first {
                     Text(latest)
                         .font(.caption.monospaced())
                         .padding(.horizontal, 12)
@@ -170,7 +180,7 @@ struct ControlsPage: View {
                 }
             }
         }
-        .environment(\.colorScheme, backdropMode == .light ? .light : .dark)
+        .environment(\.colorScheme, options.backdropMode == .light ? .light : .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -183,8 +193,8 @@ struct ControlsPage: View {
             .disabled(rapidTestRunning)
 
             Button("触发状态切换 + 80ms 主线程卡顿模拟") {
-                isPlaying.toggle()
-                log("切换播放状态并同步阻塞主线程 80ms（验证 Render Server 零掉帧）")
+                options.isPlaying.toggle()
+                options.log("切换播放状态并同步阻塞主线程 80ms（验证 Render Server 零掉帧）")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
                     Thread.sleep(forTimeInterval: 0.08)
                 }
@@ -201,7 +211,24 @@ struct ControlsPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var controlsInspector: some View {
+    private func runRapidReversalTest() {
+        rapidTestRunning = true
+        options.log("开始 100ms 间隔快速反转 ×6")
+        Task { @MainActor in
+            for step in 1...6 {
+                options.isPlaying.toggle()
+                options.log("快速反转 #\(step) -> \(options.isPlaying ? "Playing" : "Paused")")
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            rapidTestRunning = false
+        }
+    }
+}
+
+struct ControlsInspectorView: View {
+    @Binding var options: ControlsPreviewOptions
+
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -209,15 +236,7 @@ struct ControlsPage: View {
                         .font(.headline)
                     Spacer()
                     Button("恢复默认") {
-                        isEnabled = true
-                        canSkipPrevious = true
-                        canSkipNext = true
-                        metricsChoice = .large
-                        metricsScale = 1.0
-                        blendMode = .normal
-                        tintChoice = .pureWhite
-                        reduceMotion = .system
-                        backdropMode = .fluid
+                        options.resetDefaults()
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -227,18 +246,18 @@ struct ControlsPage: View {
                 CapsulePickerRow(
                     title: "舞台背景",
                     options: Array(StageBackdropMode.allCases),
-                    selection: $backdropMode
+                    selection: $options.backdropMode
                 ) { $0.rawValue }
 
                 CapsulePickerRow(
                     title: "尺寸档位",
                     options: Array(ControlMetricsChoice.allCases),
-                    selection: $metricsChoice
+                    selection: $options.metricsChoice
                 ) { $0.rawValue }
 
                 SnapSliderRow(
                     title: "等比缩放",
-                    value: $metricsScale,
+                    value: $options.metricsScale,
                     range: 0.75...1.6,
                     defaultValue: 1.0,
                     step: 0.05,
@@ -248,25 +267,25 @@ struct ControlsPage: View {
 
                 Divider()
 
-                controlSwitchRow("总体启用 (isEnabled)", isOn: $isEnabled)
-                controlSwitchRow("允许上一曲 (canSkipPrevious)", isOn: $canSkipPrevious)
-                controlSwitchRow("允许下一曲 (canSkipNext)", isOn: $canSkipNext)
+                controlSwitchRow("总体启用 (isEnabled)", isOn: $options.isEnabled)
+                controlSwitchRow("允许上一曲 (canSkipPrevious)", isOn: $options.canSkipPrevious)
+                controlSwitchRow("允许下一曲 (canSkipNext)", isOn: $options.canSkipNext)
 
                 Divider()
 
-                Picker("着色 (tintColor)", selection: $tintChoice) {
+                Picker("着色 (tintColor)", selection: $options.tintChoice) {
                     ForEach(ControlTintChoice.allCases) { tint in
                         Text(tint.rawValue).tag(tint)
                     }
                 }
 
-                Picker("混合模式 (blendMode)", selection: $blendMode) {
+                Picker("混合模式 (blendMode)", selection: $options.blendMode) {
                     ForEach([ControlBlendMode.normal, .plusLighter, .screen, .overlay, .softLight], id: \.self) { mode in
                         Text(mode.rawValue).tag(mode)
                     }
                 }
 
-                Picker("减少动态效果", selection: $reduceMotion) {
+                Picker("减少动态效果", selection: $options.reduceMotion) {
                     Text("跟随系统").tag(ControlReduceMotionBehavior.system)
                     Text("强制减弱").tag(ControlReduceMotionBehavior.forceReduced)
                     Text("忽略减弱").tag(ControlReduceMotionBehavior.ignore)
@@ -277,7 +296,7 @@ struct ControlsPage: View {
                 Text("事件日志")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                ForEach(Array(actionLog.prefix(8).enumerated()), id: \.offset) { _, line in
+                ForEach(Array(options.actionLog.prefix(8).enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
@@ -296,28 +315,6 @@ struct ControlsPage: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-        }
-    }
-
-    private func runRapidReversalTest() {
-        rapidTestRunning = true
-        log("开始 100ms 间隔快速反转 ×6")
-        Task { @MainActor in
-            for step in 1...6 {
-                isPlaying.toggle()
-                log("快速反转 #\(step) -> \(isPlaying ? "Playing" : "Paused")")
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            rapidTestRunning = false
-        }
-    }
-
-    private func log(_ entry: String) {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
-        actionLog.insert("[\(formatter.string(from: Date()))] \(entry)", at: 0)
-        if actionLog.count > 20 {
-            actionLog.removeLast(actionLog.count - 20)
         }
     }
 }
