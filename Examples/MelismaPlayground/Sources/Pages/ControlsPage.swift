@@ -76,7 +76,7 @@ struct ControlsPage: View {
             }
             Divider()
             controlsInspector
-                .frame(width: 310)
+                .frame(width: 360)
         }
     }
 
@@ -208,38 +208,37 @@ struct ControlsPage: View {
                         backdropMode = .fluid
                     }
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
                     .controlSize(.mini)
                 }
 
-                Picker("舞台背景", selection: $backdropMode) {
-                    ForEach(StageBackdropMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
+                CapsulePickerRow(
+                    title: "舞台背景",
+                    options: Array(StageBackdropMode.allCases),
+                    selection: $backdropMode
+                ) { $0.rawValue }
 
-                Picker("尺寸档位 (ControlMetrics)", selection: $metricsChoice) {
-                    ForEach(ControlMetricsChoice.allCases) { choice in
-                        Text(choice.rawValue).tag(choice)
-                    }
-                }
-                .pickerStyle(.segmented)
+                CapsulePickerRow(
+                    title: "尺寸档位",
+                    options: Array(ControlMetricsChoice.allCases),
+                    selection: $metricsChoice
+                ) { $0.rawValue }
 
                 SnapSliderRow(
-                    title: "等比缩放 (scaled)",
+                    title: "等比缩放",
                     value: $metricsScale,
                     range: 0.75...1.6,
                     defaultValue: 1.0,
                     step: 0.05,
-                    format: "%.2f",
-                    suffix: "×"
+                    fractionDigits: 2,
+                    unit: "×"
                 )
 
                 Divider()
 
-                Toggle("总体启用 (isEnabled)", isOn: $isEnabled)
-                Toggle("允许上一曲 (canSkipPrevious)", isOn: $canSkipPrevious)
-                Toggle("允许下一曲 (canSkipNext)", isOn: $canSkipNext)
+                controlSwitchRow("总体启用 (isEnabled)", isOn: $isEnabled)
+                controlSwitchRow("允许上一曲 (canSkipPrevious)", isOn: $canSkipPrevious)
+                controlSwitchRow("允许下一曲 (canSkipNext)", isOn: $canSkipNext)
 
                 Divider()
 
@@ -273,6 +272,18 @@ struct ControlsPage: View {
                 }
             }
             .padding(14)
+        }
+    }
+
+    private func controlSwitchRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption)
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
         }
     }
 

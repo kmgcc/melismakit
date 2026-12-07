@@ -131,8 +131,24 @@ struct BackgroundPage: View {
 
                     Divider()
 
-                    Toggle("播放态驱动 (isPlaying)", isOn: $isPlaying)
-                    Toggle("空闲暂停渲染 (pauseWhenIdle)", isOn: $state.backdropConfiguration.pauseWhenIdle)
+                    HStack {
+                        Text("播放态驱动 (isPlaying)")
+                            .font(.caption)
+                        Spacer()
+                        Toggle("", isOn: $isPlaying)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                    }
+                    HStack {
+                        Text("空闲暂停渲染 (pauseWhenIdle)")
+                            .font(.caption)
+                        Spacer()
+                        Toggle("", isOn: $state.backdropConfiguration.pauseWhenIdle)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                    }
 
                     Divider()
 
@@ -144,18 +160,20 @@ struct BackgroundPage: View {
                             state.backdropConfiguration = .standard
                         }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                         .controlSize(.mini)
+                        .tint(state.backdropConfiguration != .standard ? .accentColor : .secondary)
                         .disabled(state.backdropConfiguration == .standard)
                     }
 
-                    floatSnapSlider("亮度 (brightness)", value: $state.backdropConfiguration.brightness, defaultValue: BackdropConfiguration.standard.brightness, range: 0.2...1.8)
-                    floatSnapSlider("饱和度 (saturation)", value: $state.backdropConfiguration.saturation, defaultValue: BackdropConfiguration.standard.saturation, range: 0.4...2.6)
-                    floatSnapSlider("压暗 (dimAmount)", value: $state.backdropConfiguration.dimAmount, defaultValue: BackdropConfiguration.standard.dimAmount, range: 0.0...0.85)
-                    floatSnapSlider("暗部雾感提亮 (shadowLift)", value: $state.backdropConfiguration.shadowLift, defaultValue: BackdropConfiguration.standard.shadowLift, range: 0.0...0.35)
-                    floatSnapSlider("模糊倍率 (blurScale)", value: $state.backdropConfiguration.blurScale, defaultValue: BackdropConfiguration.standard.blurScale, range: 0.25...2.0)
-                    floatSnapSlider("虚实折皱 (foldIntensity)", value: $state.backdropConfiguration.foldIntensity, defaultValue: BackdropConfiguration.standard.foldIntensity, range: 0.0...1.0)
-                    floatSnapSlider("流动速度 (flowSpeed)", value: $state.backdropConfiguration.flowSpeed, defaultValue: BackdropConfiguration.standard.flowSpeed, range: 0.0...2.5)
-                    floatSnapSlider("音频响应 (audioReactivity)", value: $state.backdropConfiguration.audioReactivity, defaultValue: BackdropConfiguration.standard.audioReactivity, range: 0.0...1.5)
+                    floatSnapSlider("亮度", value: $state.backdropConfiguration.brightness, defaultValue: BackdropConfiguration.standard.brightness, range: 0.2...1.8)
+                    floatSnapSlider("饱和度", value: $state.backdropConfiguration.saturation, defaultValue: BackdropConfiguration.standard.saturation, range: 0.4...2.6)
+                    floatSnapSlider("压暗", value: $state.backdropConfiguration.dimAmount, defaultValue: BackdropConfiguration.standard.dimAmount, range: 0.0...0.85)
+                    floatSnapSlider("暗部雾感提亮", value: $state.backdropConfiguration.shadowLift, defaultValue: BackdropConfiguration.standard.shadowLift, range: 0.0...0.35)
+                    floatSnapSlider("模糊倍率", value: $state.backdropConfiguration.blurScale, defaultValue: BackdropConfiguration.standard.blurScale, range: 0.25...2.0)
+                    floatSnapSlider("虚实折皱", value: $state.backdropConfiguration.foldIntensity, defaultValue: BackdropConfiguration.standard.foldIntensity, range: 0.0...1.0)
+                    floatSnapSlider("流动速度", value: $state.backdropConfiguration.flowSpeed, defaultValue: BackdropConfiguration.standard.flowSpeed, range: 0.0...2.5)
+                    floatSnapSlider("音频响应", value: $state.backdropConfiguration.audioReactivity, defaultValue: BackdropConfiguration.standard.audioReactivity, range: 0.0...1.5)
 
                     Divider()
 
@@ -168,13 +186,22 @@ struct BackgroundPage: View {
                             manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
                         }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                         .controlSize(.mini)
                     }
 
-                    Toggle("使用实时/模拟节拍能量", isOn: $useSimulatedBeat)
-                        .onChange(of: useSimulatedBeat) { _, newValue in
-                            audioEngine.simulateBeat = newValue
-                        }
+                    HStack {
+                        Text("实时 / 模拟节拍能量")
+                            .font(.caption)
+                        Spacer()
+                        Toggle("", isOn: $useSimulatedBeat)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .onChange(of: useSimulatedBeat) { _, newValue in
+                                audioEngine.simulateBeat = newValue
+                            }
+                    }
 
                     if !useSimulatedBeat {
                         floatSnapSlider("Bass", value: $manualEnergy.bass, defaultValue: 0.35, range: 0...1)
@@ -185,7 +212,7 @@ struct BackgroundPage: View {
                 }
                 .padding(14)
             }
-            .frame(width: 310)
+            .frame(width: 360)
         }
         .fileImporter(
             isPresented: $showArtworkImporter,
@@ -207,7 +234,8 @@ struct BackgroundPage: View {
             ),
             range: Double(range.lowerBound)...Double(range.upperBound),
             defaultValue: Double(defaultValue),
-            format: "%.2f"
+            step: 0.01,
+            fractionDigits: 2
         )
     }
 }

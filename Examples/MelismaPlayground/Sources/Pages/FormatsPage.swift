@@ -83,15 +83,10 @@ struct FormatsPage: View {
             }
             .controlSize(.small)
 
-            Picker("预设", selection: $pipelinePreset) {
-                ForEach(FormatsPipelinePreset.allCases) { preset in
-                    Text(preset.rawValue).tag(preset)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 290)
-            .controlSize(.small)
+            CapsuleSegmentedPicker(
+                options: Array(FormatsPipelinePreset.allCases),
+                selection: $pipelinePreset
+            ) { $0.rawValue }
 
             if let detectedFormat {
                 Text("检测: \(detectedFormat.rawValue.uppercased())")
@@ -300,15 +295,16 @@ struct FormatsPage: View {
                 Text("导出与损益诊断")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Picker("导出格式", selection: $exportFormat) {
-                    Text("TTML").tag(LyricsExportFormat.ttml)
-                    Text("LRC").tag(LyricsExportFormat.lrc)
-                    Text("LRC-A2").tag(LyricsExportFormat.lrcA2)
+                CapsuleSegmentedPicker(
+                    options: [LyricsExportFormat.ttml, .lrc, .lrcA2],
+                    selection: $exportFormat
+                ) { fmt in
+                    switch fmt {
+                    case .ttml: return "TTML"
+                    case .lrc: return "LRC"
+                    case .lrcA2: return "LRC-A2"
+                    }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 185)
-                .controlSize(.small)
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)

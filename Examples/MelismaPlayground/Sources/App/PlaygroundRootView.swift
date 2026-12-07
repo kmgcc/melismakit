@@ -67,14 +67,12 @@ struct PlaygroundRootView: View {
                     Text("窗口外观")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Picker("窗口外观", selection: $state.windowAppearance) {
-                        ForEach(PlaygroundWindowAppearance.allCases) { appearance in
-                            Text(appearance.rawValue).tag(appearance)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
+                    CapsuleSegmentedPicker(
+                        options: Array(PlaygroundWindowAppearance.allCases),
+                        selection: $state.windowAppearance,
+                        horizontalPadding: 6,
+                        expandsToFill: true
+                    ) { $0.rawValue }
                 }
                 .padding(10)
             }

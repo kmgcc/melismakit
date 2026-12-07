@@ -56,7 +56,7 @@ struct LyricsPage: View {
             if !isCompactLayout && showInspector {
                 Divider()
                 LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
-                    .frame(width: 348)
+                    .frame(width: 378)
                     .background(inspectorBackground)
             }
         }
@@ -213,15 +213,10 @@ struct LyricsPage: View {
             .pickerStyle(.menu)
             .controlSize(.small)
 
-            Picker("底图", selection: $state.stageBackdrop) {
-                ForEach(StageBackdropMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 210)
-            .controlSize(.small)
+            CapsuleSegmentedPicker(
+                options: Array(StageBackdropMode.allCases),
+                selection: $state.stageBackdrop
+            ) { $0.rawValue }
 
             Menu {
                 Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
