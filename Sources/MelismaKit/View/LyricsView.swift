@@ -1246,8 +1246,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let active = group.active
             let presentationActive = snapshot.playing.contains(i) || snapshot.highlighted.contains(i)
             #if os(macOS)
-            let canRasterize = !(configuration.effects.bakesSettledBlur && blur > 0.01)
-                && group.isVisible
+            let canRasterize = group.isVisible
                 && !active
                 && !presentationActive
                 && !highlightHold
@@ -1255,6 +1254,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !seek
                 && !entryMotionActive
                 && !group.isReflowing
+                && group.blur.settled(now)
                 && (group.isRasterized || group.settled(now))
             let canBake = group.isVisible
                 && !active
@@ -1271,9 +1271,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !group.isHovered
                 && group.bakedContentIsStatic(now)
             if !canBake { group.unbakeBlur() }
-            let contentIsFrozenOnScreen = configuration.effects.bakesSettledBlur
-                ? group.isBlurBaked
-                : group.isRasterized
+            let contentIsFrozenOnScreen = group.isBlurBaked || group.isRasterized
             let canReuseRasterizedContent = contentIsFrozenOnScreen
                 && !active
                 && !presentationActive
@@ -1381,9 +1379,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     group.appliedBlur = 0
                 }
             }
-            let rasterizeEligible = configuration.effects.bakesSettledBlur
-                ? (canRasterize && !group.isBlurBaked && blur <= 0.01)
-                : canRasterize
+            let rasterizeEligible = canRasterize && !group.isBlurBaked
             group.setRasterized(rasterizeEligible, scale: scale)
             #elseif os(iOS)
             if inactiveBlurEligible,
