@@ -51,6 +51,7 @@ struct ControlsPage: View {
     @State private var backdropMode: StageBackdropMode = .fluid
     @State private var actionLog: [String] = []
     @State private var rapidTestRunning = false
+    @State private var showInspector = true
 
     private var effectiveConfiguration: ControlConfiguration {
         var config = ControlConfiguration(
@@ -68,15 +69,26 @@ struct ControlsPage: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                stage
-                Divider()
-                stressTestBar
-            }
+        VStack(spacing: 0) {
+            stage
             Divider()
+            stressTestBar
+        }
+        .inspector(isPresented: $showInspector) {
             controlsInspector
-                .frame(width: 360)
+                .inspectorColumnWidth(min: 330, ideal: 368, max: 440)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showInspector.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                }
+                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
+            }
         }
     }
 

@@ -9,7 +9,6 @@ struct LyricsPage: View {
 
     @State private var viewportPreset: PlaygroundViewportPreset = .actual
     @State private var showInspector = true
-    @State private var showInspectorSheet = false
     @State private var showCodeSheet = false
     @State private var showOutroBar = false
     @State private var customMediaDuration: Double = 70
@@ -20,41 +19,36 @@ struct LyricsPage: View {
     @State private var showAudioImporter = false
     @State private var showArtworkImporter = false
 
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
-
-    private var isCompactLayout: Bool {
-        #if os(iOS)
-        return horizontalSizeClass == .compact
-        #else
-        return false
-        #endif
-    }
-
     private var shouldShowOutroControls: Bool {
         showOutroBar || (state.selectedSample?.isOutroSample == true) || state.activeOutroState.outroRange != nil
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                topToolbar
+        VStack(spacing: 0) {
+            topToolbar
+            Divider()
+            stageArea
+            if shouldShowOutroControls {
                 Divider()
-                stageArea
-                if shouldShowOutroControls {
-                    Divider()
-                    outroQuickJumpBar
-                }
-                Divider()
-                LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
+                outroQuickJumpBar
             }
-
-            if !isCompactLayout && showInspector {
-                Divider()
-                LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
-                    .frame(width: 378)
-                    .background(inspectorBackground)
+            Divider()
+            LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
+        }
+        .inspector(isPresented: $showInspector) {
+            LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
+                .inspectorColumnWidth(min: 340, ideal: 382, max: 460)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showInspector.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                }
+                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
             }
         }
         .onAppear {
@@ -65,17 +59,6 @@ struct LyricsPage: View {
         }
         .onChange(of: state.selectedSongFolderID) { _, _ in
             syncMediaDurationControl()
-        }
-        .sheet(isPresented: $showInspectorSheet) {
-            NavigationStack {
-                LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
-                    .navigationTitle("歌词参数")
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { showInspectorSheet = false }
-                        }
-                    }
-            }
         }
         .sheet(isPresented: $showCodeSheet) {
             SwiftCodeExportSheet(configuration: state.lyricsConfiguration)
@@ -248,19 +231,6 @@ struct LyricsPage: View {
             Toggle("尾奏调试条", isOn: $showOutroBar)
                 .toggleStyle(.button)
                 .controlSize(.small)
-
-            Button {
-                if isCompactLayout {
-                    showInspectorSheet = true
-                } else {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showInspector.toggle()
-                    }
-                }
-            } label: {
-                Label("参数面板", systemImage: "slider.horizontal.3")
-            }
-            .controlSize(.small)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

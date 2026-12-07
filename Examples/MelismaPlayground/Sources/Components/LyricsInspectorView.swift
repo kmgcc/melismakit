@@ -64,35 +64,37 @@ struct LyricsInspectorView: View {
                 Divider()
                 interactionSection
                 Divider()
-                DisclosureGroup(isExpanded: $showAdvancedTiming) {
-                    advancedTimingSection.padding(.top, 8)
-                } label: {
-                    sectionHeader(
-                        "高级计时 (Timing)",
-                        isModified: state.lyricsConfiguration.behavior.timing != defaults.behavior.timing
-                    ) {
+                collapsibleSection(
+                    title: "高级计时 (Timing)",
+                    isExpanded: $showAdvancedTiming,
+                    isModified: state.lyricsConfiguration.behavior.timing != defaults.behavior.timing,
+                    onReset: {
                         state.lyricsConfiguration.behavior.timing = defaults.behavior.timing
                     }
+                ) {
+                    advancedTimingSection
                 }
-                DisclosureGroup(isExpanded: $showAdvancedCompositing) {
-                    advancedCompositingSection.padding(.top, 8)
-                } label: {
-                    sectionHeader(
-                        "高级合成 (Compositing)",
-                        isModified: state.lyricsConfiguration.appearance.compositing != defaults.appearance.compositing
-                    ) {
+                Divider()
+                collapsibleSection(
+                    title: "高级合成 (Compositing)",
+                    isExpanded: $showAdvancedCompositing,
+                    isModified: state.lyricsConfiguration.appearance.compositing != defaults.appearance.compositing,
+                    onReset: {
                         state.lyricsConfiguration.appearance.compositing = defaults.appearance.compositing
                     }
+                ) {
+                    advancedCompositingSection
                 }
-                DisclosureGroup(isExpanded: $showPerformance) {
-                    performanceSection.padding(.top, 8)
-                } label: {
-                    sectionHeader(
-                        "性能预算 (Performance)",
-                        isModified: state.lyricsConfiguration.performance != defaults.performance
-                    ) {
+                Divider()
+                collapsibleSection(
+                    title: "性能预算 (Performance)",
+                    isExpanded: $showPerformance,
+                    isModified: state.lyricsConfiguration.performance != defaults.performance,
+                    onReset: {
                         state.lyricsConfiguration.performance = defaults.performance
                     }
+                ) {
+                    performanceSection
                 }
             }
             .padding(14)
@@ -751,6 +753,52 @@ struct LyricsInspectorView: View {
     }
 
     // MARK: - Unified Control Helpers
+
+    private func collapsibleSection<Content: View>(
+        title: String,
+        isExpanded: Binding<Bool>,
+        isModified: Bool,
+        onReset: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isExpanded.wrappedValue.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(isExpanded.wrappedValue ? 90 : 0))
+                            .frame(width: 12)
+                        Text(title)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button("恢复默认", action: onReset)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.mini)
+                    .tint(isModified ? .accentColor : .secondary)
+                    .disabled(!isModified)
+            }
+
+            if isExpanded.wrappedValue {
+                content()
+                    .padding(.top, 10)
+            }
+        }
+    }
 
     private func sectionHeader(_ title: String, isModified: Bool, onReset: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {

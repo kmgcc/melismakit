@@ -6,6 +6,9 @@ import MelismaControls
 import MelismaFormats
 import MelismaKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 enum PlaygroundPage: String, CaseIterable, Identifiable {
     case lyrics = "Lyrics"
@@ -62,7 +65,13 @@ final class PlaygroundState: ObservableObject {
         }
     }
     @Published var lyricsConfiguration = LyricsConfiguration()
-    @Published var backdropConfiguration = BackdropConfiguration.standard
+    @Published var backdropConfiguration: BackdropConfiguration = {
+        var cfg = BackdropConfiguration.standard
+        #if os(macOS)
+        cfg.preferredFramesPerSecond = NSScreen.main?.maximumFramesPerSecond ?? 60
+        #endif
+        return cfg
+    }()
     @Published var controlConfiguration = ControlConfiguration()
 
     @Published var selectedSampleID: String = PlaygroundLyricSample.all[0].id

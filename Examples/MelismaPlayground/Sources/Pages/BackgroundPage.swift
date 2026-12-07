@@ -9,33 +9,31 @@ struct BackgroundPage: View {
     @State private var useSimulatedBeat = true
     @State private var isPlaying = true
     @State private var showArtworkImporter = false
+    @State private var showInspector = true
 
     var body: some View {
-        HStack(spacing: 0) {
-            ZStack(alignment: .bottomLeading) {
-                LiveFluidBackdropLeaf(
-                    artwork: state.artworkImage,
-                    configuration: state.backdropConfiguration,
-                    audioEngine: state.audioEngine,
-                    overrideIsPlaying: isPlaying,
-                    useSimulatedBeat: useSimulatedBeat,
-                    manualEnergy: manualEnergy
-                )
+        ZStack(alignment: .bottomLeading) {
+            LiveFluidBackdropLeaf(
+                artwork: state.artworkImage,
+                configuration: state.backdropConfiguration,
+                audioEngine: state.audioEngine,
+                overrideIsPlaying: isPlaying,
+                useSimulatedBeat: useSimulatedBeat,
+                manualEnergy: manualEnergy
+            )
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("丝绸流体背景预览")
-                        .font(.title.bold())
-                        .foregroundStyle(.white)
-                    Text("用于验证高饱和、暗色低对比、柔粉与纯白封面下的层次与文字可读性。")
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                .padding(28)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("丝绸流体背景预览")
+                    .font(.title.bold())
+                    .foregroundStyle(.white)
+                Text("用于验证高饱和、暗色低对比、柔粉与纯白封面下的层次与文字可读性。")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.8))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
+            .padding(28)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .inspector(isPresented: $showInspector) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -209,7 +207,19 @@ struct BackgroundPage: View {
                 }
                 .padding(14)
             }
-            .frame(width: 360)
+            .inspectorColumnWidth(min: 330, ideal: 368, max: 440)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showInspector.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                }
+                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
+            }
         }
         .fileImporter(
             isPresented: $showArtworkImporter,

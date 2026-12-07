@@ -11,15 +11,33 @@ struct LiveFluidBackdropLeaf: View {
     let artwork: CGImage?
     let configuration: BackdropConfiguration
     @ObservedObject var audioEngine: PlaygroundAudioEngine
+    @ObservedObject var energyStore: PlaygroundAudioEnergyStore
     var overrideIsPlaying: Bool? = nil
     var useSimulatedBeat: Bool = true
     var manualEnergy: BackdropAudioEnergy = .zero
+
+    init(
+        artwork: CGImage?,
+        configuration: BackdropConfiguration,
+        audioEngine: PlaygroundAudioEngine,
+        overrideIsPlaying: Bool? = nil,
+        useSimulatedBeat: Bool = true,
+        manualEnergy: BackdropAudioEnergy = .zero
+    ) {
+        self.artwork = artwork
+        self.configuration = configuration
+        self._audioEngine = ObservedObject(wrappedValue: audioEngine)
+        self._energyStore = ObservedObject(wrappedValue: audioEngine.energyStore)
+        self.overrideIsPlaying = overrideIsPlaying
+        self.useSimulatedBeat = useSimulatedBeat
+        self.manualEnergy = manualEnergy
+    }
 
     var body: some View {
         MelismaBackdropView(
             artwork: artwork,
             configuration: configuration,
-            audioEnergy: useSimulatedBeat ? audioEngine.audioEnergy : manualEnergy,
+            audioEnergy: useSimulatedBeat ? energyStore.energy : manualEnergy,
             isPlaying: overrideIsPlaying ?? audioEngine.isPlaying
         )
     }

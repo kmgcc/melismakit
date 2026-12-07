@@ -20,22 +20,29 @@ struct CapsuleSegmentedPicker<Selection: Hashable>: View {
                         selection = option
                     }
                 } label: {
-                    Text(title(option))
-                        .font(.system(size: 11.5, weight: isSelected ? .medium : .regular))
-                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .padding(.horizontal, horizontalPadding)
-                        .frame(maxWidth: expandsToFill ? .infinity : nil)
-                        .frame(minWidth: expandsToFill ? nil : 36, minHeight: height)
-                        .contentShape(Capsule())
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(Color.accentColor.opacity(0.18))
-                                    .matchedGeometryEffect(id: "capsuleKnob", in: pillNamespace)
-                            }
+                    let label = title(option)
+                    ZStack {
+                        // Reserve constant medium-weight width so switching selection never shifts segment widths.
+                        Text(label)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .hidden()
+                        Text(label)
+                            .font(.system(size: 11.5, weight: isSelected ? .medium : .regular))
+                            .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .padding(.horizontal, horizontalPadding)
+                    .frame(maxWidth: expandsToFill ? .infinity : nil)
+                    .frame(minWidth: expandsToFill ? nil : 36, minHeight: height)
+                    .contentShape(Capsule())
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.18))
+                                .matchedGeometryEffect(id: "capsuleKnob", in: pillNamespace)
                         }
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
