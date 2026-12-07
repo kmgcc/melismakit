@@ -1,0 +1,138 @@
+import MelismaBackground
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct BackgroundPage: View {
+    @ObservedObject var state: PlaygroundState
+    @ObservedObject var audioEngine: PlaygroundAudioEngine
+
+    @State private var manualEnergy = BackdropAudioEnergy(bass: 0.35, lowMid: 0.25, midHigh: 0.20, presence: 0.15)
+    @State private var useSimulatedBeat = true
+    @State private var isPlaying = true
+    @State private var showArtworkImporter = false
+
+    private var activeEnergy: BackdropAudioEnergy {
+        useSimulatedBeat ? audioEngine.audioEnergy : manualEnergy
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                MelismaBackdropView(
+                    artwork: state.artworkImage,
+                    configuration: state.backdropConfiguration,
+                    audioEnergy: activeEnergy,
+                    isPlaying: isPlaying
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("丝绸流体背景预览")
+                        .font(.title.bold())
+                        .foregroundStyle(.white)
+                    Text("用于验证高饱和、暗色低对比、柔粉与纯白封面下的层次与文字可读性。")
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(28)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Backdrop 参数")
+                            .font(.headline)
+                        Spacer()
+                        Button("恢复 .standard") {
+                            state.backdropConfiguration = .standard
+                        }
+                        .controlSize(.small)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("封面预设")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(PlaygroundArtworkPreset.allCases) { preset in
+                                Button(preset.rawValue) {
+                                    state.selectArtworkPreset(preset)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(state.selectedArtworkPreset == preset ? .accentColor : .secondary)
+                                .controlSize(.small)
+                            }
+                        }
+                        Button("导入本地封面图片…", systemImage: "photo") {
+                            showArtworkImporter = true
+                        }
+                        .controlSize(.small)
+                    }
+
+                    Divider()
+
+                    Toggle("播放态驱动 (isPlaying)", isOn: $isPlaying)
+                    Toggle("空闲暂停渲染 (pauseWhenIdle)", isOn: $state.backdropConfiguration.pauseWhenIdle)
+
+                    Divider()
+
+                    floatSlider("亮度 (brightness)", value: $state.backdropConfiguration.brightness, range: 0.2...1.8)
+                    floatSlider("饱和度 (saturation)", value: $state.backdropConfiguration.saturation, range: 0.4...2.6)
+                    floatSlider("压暗 (dimAmount)", value: $state.backdropConfiguration.dimAmount, range: 0.0...0.85)
+                    floatSlider("暗部雾感提亮 (shadowLift)", value: $state.backdropConfiguration.shadowLift, range: 0.0...0.35)
+                    floatSlider("模糊倍率 (blurScale)", value: $state.backdropConfiguration.blurScale, range: 0.25...2.0)
+                    floatSlider("虚实折皱 (foldIntensity)", value: $state.backdropConfiguration.foldIntensity, range: 0.0...1.0)
+                    floatSlider("流动速度 (flowSpeed)", value: $state.backdropConfiguration.flowSpeed, range: 0.0...2.5)
+                    floatSlider("音频响应 (audioReactivity)", value: $state.backdropConfiguration.audioReactivity, range: 0.0...1.5)
+
+                    Divider()
+
+                    Toggle("使用模拟节拍能量", isOn: $useSimulatedBeat)
+                        .onChange(of: useSimulatedBeat) { _, newValue in
+                            audioEngine.simulateBeat = newValue
+                        }
+
+                    if !useSimulatedBeat {
+                        floatSlider("Bass", value: $manualEnergy.bass, range: 0...1)
+                        floatSlider("LowMid", value: $manualEnergy.lowMid, range: 0...1)
+                        floatSlider("MidHigh", value: $manualEnergy.midHigh, range: 0...1)
+                        floatSlider("Presence", value: $manualEnergy.presence, range: 0...1)
+                    }
+                }
+                .padding(14)
+            }
+            .frame(width: 310)
+        }
+        .fileImporter(
+            isPresented: $showArtworkImporter,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                state.importArtworkFile(from: url)
+            }
+        }
+    }
+
+    private func floatSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%.2f", value.wrappedValue))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption)
+            Slider(
+                value: Binding(
+                    get: { Double(value.wrappedValue) },
+                    set: { value.wrappedValue = Float($0) }
+                ),
+                in: Double(range.lowerBound)...Double(range.upperBound)
+            )
+        }
+    }
+}

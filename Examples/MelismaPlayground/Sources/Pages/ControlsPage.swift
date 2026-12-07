@@ -1,0 +1,287 @@
+import MelismaBackground
+import MelismaControls
+import SwiftUI
+
+enum ControlMetricsChoice: String, CaseIterable, Identifiable {
+    case compact = "Compact"
+    case regular = "Regular"
+    case large = "Large"
+
+    var id: String { rawValue }
+
+    var metrics: ControlMetrics {
+        switch self {
+        case .compact: return .compact
+        case .regular: return .regular
+        case .large: return .large
+        }
+    }
+}
+
+enum ControlTintChoice: String, CaseIterable, Identifiable {
+    case primary = "系统主色"
+    case pureWhite = "纯白"
+    case rose = "玫瑰粉"
+    case amber = "暖琥珀"
+
+    var id: String { rawValue }
+
+    var color: ControlColor {
+        switch self {
+        case .primary: return .primary
+        case .pureWhite: return .white(1, alpha: 1)
+        case .rose: return .srgb(red: 1.0, green: 0.34, blue: 0.52)
+        case .amber: return .srgb(red: 1.0, green: 0.78, blue: 0.28)
+        }
+    }
+}
+
+struct ControlsPage: View {
+    @ObservedObject var state: PlaygroundState
+
+    @State private var isPlaying = false
+    @State private var isEnabled = true
+    @State private var canSkipPrevious = true
+    @State private var canSkipNext = true
+    @State private var metricsChoice: ControlMetricsChoice = .large
+    @State private var metricsScale: Double = 1.0
+    @State private var blendMode: ControlBlendMode = .normal
+    @State private var tintChoice: ControlTintChoice = .pureWhite
+    @State private var reduceMotion: ControlReduceMotionBehavior = .system
+    @State private var backdropMode: StageBackdropMode = .fluid
+    @State private var actionLog: [String] = []
+    @State private var rapidTestRunning = false
+
+    private var effectiveConfiguration: ControlConfiguration {
+        var config = ControlConfiguration(
+            metrics: metricsChoice.metrics.scaled(by: CGFloat(metricsScale)),
+            style: ControlStyle(
+                tintColor: tintChoice.color,
+                disabledColor: .tertiary,
+                colorTransitionDuration: 0.35,
+                blendMode: blendMode
+            ),
+            motion: .standard
+        )
+        config.motion.reduceMotionBehavior = reduceMotion
+        return config
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                stage
+                Divider()
+                stressTestBar
+            }
+            Divider()
+            controlsInspector
+                .frame(width: 310)
+        }
+    }
+
+    private var stage: some View {
+        ZStack {
+            switch backdropMode {
+            case .fluid:
+                MelismaBackdropView(
+                    artwork: state.artworkImage,
+                    configuration: state.backdropConfiguration,
+                    audioEnergy: state.audioEngine.audioEnergy,
+                    isPlaying: isPlaying
+                )
+            case .dark:
+                Color(red: 0.08, green: 0.09, blue: 0.12)
+            case .light:
+                Color(red: 0.95, green: 0.95, blue: 0.97)
+            }
+
+            VStack(spacing: 34) {
+                VStack(spacing: 12) {
+                    Text("TransportControls 三件套")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    TransportControls(
+                        isPlaying: isPlaying,
+                        isEnabled: isEnabled,
+                        canSkipPrevious: canSkipPrevious,
+                        canSkipNext: canSkipNext,
+                        configuration: effectiveConfiguration,
+                        onPrevious: { log("Previous 触发") },
+                        onPlayPause: {
+                            isPlaying.toggle()
+                            log(isPlaying ? "切换至 Playing" : "切换至 Paused")
+                        },
+                        onNext: { log("Next 触发") }
+                    )
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 18)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+
+                HStack(spacing: 28) {
+                    VStack(spacing: 8) {
+                        Text("独立 PlayPauseButton")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        PlayPauseButton(
+                            isPlaying: isPlaying,
+                            isEnabled: isEnabled,
+                            configuration: effectiveConfiguration
+                        ) {
+                            isPlaying.toggle()
+                            log("独立 PlayPause -> \(isPlaying ? "Play" : "Pause")")
+                        }
+                    }
+
+                    VStack(spacing: 8) {
+                        Text("独立 SkipButton")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        SkipButton(
+                            direction: .next,
+                            isEnabled: isEnabled && canSkipNext,
+                            configuration: effectiveConfiguration
+                        ) {
+                            log("独立 Skip(.next) 触发")
+                        }
+                    }
+                }
+
+                if let latest = actionLog.first {
+                    Text(latest)
+                        .font(.caption.monospaced())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.28), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .preferredColorScheme(backdropMode == .light ? .light : .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var stressTestBar: some View {
+        HStack(spacing: 12) {
+            Button(rapidTestRunning ? "快速反转测试中…" : "100ms 快速连点反转 (×6)") {
+                runRapidReversalTest()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(rapidTestRunning)
+
+            Button("触发状态切换 + 80ms 主线程卡顿模拟") {
+                isPlaying.toggle()
+                log("切换播放状态并同步阻塞主线程 80ms（验证 Render Server 零掉帧）")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+                    Thread.sleep(forTimeInterval: 0.08)
+                }
+            }
+            .buttonStyle(.bordered)
+
+            Spacer()
+
+            Text("Core Animation 原生驱动 · 零 SwiftUI @State 动画")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var controlsInspector: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Controls 参数调试")
+                    .font(.headline)
+
+                Picker("舞台背景", selection: $backdropMode) {
+                    ForEach(StageBackdropMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("尺寸档位 (ControlMetrics)", selection: $metricsChoice) {
+                    ForEach(ControlMetricsChoice.allCases) { choice in
+                        Text(choice.rawValue).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("等比缩放 (scaled)")
+                        Spacer()
+                        Text(String(format: "%.2f×", metricsScale))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                    Slider(value: $metricsScale, in: 0.75...1.6, step: 0.05)
+                }
+
+                Divider()
+
+                Toggle("总体启用 (isEnabled)", isOn: $isEnabled)
+                Toggle("允许上一曲 (canSkipPrevious)", isOn: $canSkipPrevious)
+                Toggle("允许下一曲 (canSkipNext)", isOn: $canSkipNext)
+
+                Divider()
+
+                Picker("着色 (tintColor)", selection: $tintChoice) {
+                    ForEach(ControlTintChoice.allCases) { tint in
+                        Text(tint.rawValue).tag(tint)
+                    }
+                }
+
+                Picker("混合模式 (blendMode)", selection: $blendMode) {
+                    ForEach([ControlBlendMode.normal, .plusLighter, .screen, .overlay, .softLight], id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+
+                Picker("减少动态效果", selection: $reduceMotion) {
+                    Text("跟随系统").tag(ControlReduceMotionBehavior.system)
+                    Text("强制减弱").tag(ControlReduceMotionBehavior.forceReduced)
+                    Text("忽略减弱").tag(ControlReduceMotionBehavior.ignore)
+                }
+
+                Divider()
+
+                Text("事件日志")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(Array(actionLog.prefix(8).enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func runRapidReversalTest() {
+        rapidTestRunning = true
+        log("开始 100ms 间隔快速反转 ×6")
+        Task { @MainActor in
+            for step in 1...6 {
+                isPlaying.toggle()
+                log("快速反转 #\(step) -> \(isPlaying ? "Playing" : "Paused")")
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            rapidTestRunning = false
+        }
+    }
+
+    private func log(_ entry: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        actionLog.insert("[\(formatter.string(from: Date()))] \(entry)", at: 0)
+        if actionLog.count > 20 {
+            actionLog.removeLast(actionLog.count - 20)
+        }
+    }
+}
