@@ -23,6 +23,7 @@
 		A10000140000000000000001 /* ConfigurationCodeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000140000000000000001 /* ConfigurationCodeGenerator.swift */; };
 		A10000150000000000000001 /* PlaygroundAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000150000000000000001 /* PlaygroundAudioEngine.swift */; };
 		A10000160000000000000001 /* PlaygroundState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000160000000000000001 /* PlaygroundState.swift */; };
+		A10000170000000000000001 /* SongFolderLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000170000000000000001 /* SongFolderLoader.swift */; };
 		A11000010000000000000001 /* MelismaModel in Frameworks */ = {isa = PBXBuildFile; productRef = A60000010000000000000001 /* MelismaModel */; };
 		A11000020000000000000001 /* MelismaKit in Frameworks */ = {isa = PBXBuildFile; productRef = A60000020000000000000001 /* MelismaKit */; };
 		A11000030000000000000001 /* MelismaFormats in Frameworks */ = {isa = PBXBuildFile; productRef = A60000030000000000000001 /* MelismaFormats */; };
@@ -47,6 +48,7 @@
 		A20000140000000000000001 /* ConfigurationCodeGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationCodeGenerator.swift; sourceTree = "<group>"; };
 		A20000150000000000000001 /* PlaygroundAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundAudioEngine.swift; sourceTree = "<group>"; };
 		A20000160000000000000001 /* PlaygroundState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundState.swift; sourceTree = "<group>"; };
+		A20000170000000000000001 /* SongFolderLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongFolderLoader.swift; sourceTree = "<group>"; };
 		A29000010000000000000001 /* MelismaPlayground.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MelismaPlayground.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -141,6 +143,7 @@
 				A20000140000000000000001 /* ConfigurationCodeGenerator.swift */,
 				A20000150000000000000001 /* PlaygroundAudioEngine.swift */,
 				A20000160000000000000001 /* PlaygroundState.swift */,
+				A20000170000000000000001 /* SongFolderLoader.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -234,6 +237,7 @@
 				A10000140000000000000001 /* ConfigurationCodeGenerator.swift in Sources */,
 				A10000150000000000000001 /* PlaygroundAudioEngine.swift in Sources */,
 				A10000160000000000000001 /* PlaygroundState.swift in Sources */,
+				A10000170000000000000001 /* SongFolderLoader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -69,6 +69,19 @@ struct BackgroundPage: View {
                             showArtworkImporter = true
                         }
                         .controlSize(.small)
+
+                        if !state.loadedSongFolders.isEmpty {
+                            Menu {
+                                ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
+                                    Button("\(idx + 1). \(item.displayTitle)") {
+                                        state.selectSongFolderItem(item)
+                                    }
+                                }
+                            } label: {
+                                Label("切换测试歌曲封面（\(state.loadedSongFolders.count) 首）", systemImage: "photo.stack")
+                            }
+                            .controlSize(.small)
+                        }
                     }
 
                     Divider()

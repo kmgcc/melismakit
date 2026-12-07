@@ -45,7 +45,11 @@ final class PlaygroundState: ObservableObject {
     @Published var controlConfiguration = ControlConfiguration()
 
     @Published var selectedSampleID: String = PlaygroundLyricSample.all[0].id
+    @Published var loadedSongFolderURL: URL?
+    @Published var loadedSongFolders: [PlaygroundSongFolderItem] = []
+    @Published var selectedSongFolderID: String?
     @Published var currentDocumentTitle: String = PlaygroundLyricSample.all[0].title
+    @Published var currentDocumentSubtitle: String = PlaygroundLyricSample.all[0].subtitle
     @Published var currentDocument: LyricsDocument?
     @Published var activeOutroState = LyricsOutroState()
     @Published var stageBackdrop: StageBackdropMode = .fluid
@@ -60,6 +64,7 @@ final class PlaygroundState: ObservableObject {
     let audioEngine = PlaygroundAudioEngine()
 
     private let presetsDefaultsKey = "MelismaPlayground.SavedLyricsPresets.v1"
+    private let lastSongFolderDefaultsKey = "MelismaPlayground.LastSongFolderPath.v1"
 
     init() {
         artworkImage = selectedArtworkPreset.makeImage()
@@ -73,18 +78,44 @@ final class PlaygroundState: ObservableObject {
                 motion: isSeek ? .immediate : .immediate
             )
         }
-        if let first = PlaygroundLyricSample.all.first {
+        if let cliFolder = Self.commandLineSongsFolderURL() {
+            importSongFolder(from: cliFolder, autoSelectFirst: true)
+        } else if let savedPath = UserDefaults.standard.string(forKey: lastSongFolderDefaultsKey),
+                  FileManager.default.fileExists(atPath: savedPath) {
+            importSongFolder(from: URL(fileURLWithPath: savedPath), autoSelectFirst: true)
+        }
+        if currentDocument == nil, let first = PlaygroundLyricSample.all.first {
             selectSample(first)
         }
     }
 
+    private static func commandLineSongsFolderURL() -> URL? {
+        let args = CommandLine.arguments
+        if let idx = args.firstIndex(of: "--songs-dir"), args.indices.contains(idx + 1) {
+            let url = URL(fileURLWithPath: args[idx + 1])
+            if FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+        return nil
+    }
+
     var selectedSample: PlaygroundLyricSample? {
-        PlaygroundLyricSample.all.first { $0.id == selectedSampleID }
+        guard selectedSongFolderID == nil else { return nil }
+        return PlaygroundLyricSample.all.first { $0.id == selectedSampleID }
+    }
+
+    var selectedSongFolderItem: PlaygroundSongFolderItem? {
+        guard let selectedSongFolderID else { return nil }
+        return loadedSongFolders.first { $0.id == selectedSongFolderID }
     }
 
     func selectSample(_ sample: PlaygroundLyricSample) {
+        selectedSongFolderID = nil
         selectedSampleID = sample.id
         currentDocumentTitle = sample.title
+        currentDocumentSubtitle = sample.subtitle
+        audioEngine.clearAudio()
         let doc = sample.makeDocument()
         installDocument(
             doc,
@@ -92,6 +123,115 @@ final class PlaygroundState: ObservableObject {
             mediaDuration: sample.defaultMediaDuration ?? doc.mediaDuration ?? ((doc.lastKnownLyricTime ?? 20) + 4),
             initialTime: sample.initialPreviewTime
         )
+    }
+
+    func importSongFolder(from url: URL, autoSelectFirst: Bool = true) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let items = PlaygroundSongFolderLoader.scan(rootURL: url)
+        guard !items.isEmpty else {
+            statusBanner = "该文件夹内未找到包含音频、封面或歌词的子文件夹"
+            return
+        }
+        loadedSongFolderURL = url
+        loadedSongFolders = items
+        UserDefaults.standard.set(url.path, forKey: lastSongFolderDefaultsKey)
+        statusBanner = "已载入测试文件夹「\(url.lastPathComponent)」（共 \(items.count) 首）"
+        if autoSelectFirst, let first = items.first {
+            selectSongFolderItem(first, autoPlay: false)
+        }
+    }
+
+    func clearSongFolder() {
+        loadedSongFolderURL = nil
+        loadedSongFolders = []
+        selectedSongFolderID = nil
+        UserDefaults.standard.removeObject(forKey: lastSongFolderDefaultsKey)
+        if let first = PlaygroundLyricSample.all.first {
+            selectSample(first)
+        }
+        statusBanner = "已切回内置样例"
+    }
+
+    func selectSongFolderItem(_ item: PlaygroundSongFolderItem, autoPlay: Bool = false) {
+        let wasPlaying = audioEngine.isPlaying
+        audioEngine.setPlaying(false)
+        selectedSongFolderID = item.id
+        currentDocumentTitle = item.displayTitle
+        currentDocumentSubtitle = item.summaryBadge
+
+        if let artworkURL = item.artworkURL, let img = loadCGImage(from: artworkURL) {
+            artworkImage = img
+        } else {
+            artworkImage = selectedArtworkPreset.makeImage()
+        }
+
+        var authoritativeDuration: Double?
+        if let audioURL = item.audioURL {
+            do {
+                try audioEngine.loadAudio(from: audioURL, notify: false)
+                authoritativeDuration = audioEngine.duration
+            } catch {
+                audioEngine.clearAudio()
+                statusBanner = "载入音频失败（\(item.displayTitle)）：\(error.localizedDescription)"
+            }
+        } else {
+            audioEngine.clearAudio()
+        }
+
+        var loadedDoc: LyricsDocument?
+        if let lyricsURL = item.lyricsURL {
+            do {
+                let data = try Data(contentsOf: lyricsURL)
+                if let result = try? LyricsPipeline(.standard).process(data) {
+                    loadedDoc = result.document
+                } else {
+                    loadedDoc = try LyricsPipeline(.raw).process(data).document
+                }
+            } catch {
+                statusBanner = "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)"
+            }
+        }
+
+        let finalDoc = loadedDoc ?? LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: LyricRange(0, authoritativeDuration ?? 10), text: item.displayTitle))
+        ])
+        let resolvedDuration = authoritativeDuration ?? finalDoc.mediaDuration ?? ((finalDoc.lastKnownLyricTime ?? 30) + 5)
+        installDocument(
+            finalDoc,
+            title: item.displayTitle,
+            mediaDuration: resolvedDuration,
+            initialTime: 0
+        )
+        if autoPlay || wasPlaying {
+            audioEngine.setPlaying(true)
+        }
+    }
+
+    func switchActiveTrack(offset: Int, preservePlayState: Bool = true) {
+        let wasPlaying = preservePlayState && audioEngine.isPlaying
+        if !loadedSongFolders.isEmpty {
+            let currentIdx = loadedSongFolders.firstIndex { $0.id == selectedSongFolderID } ?? 0
+            let nextIdx = (currentIdx + offset + loadedSongFolders.count) % loadedSongFolders.count
+            selectSongFolderItem(loadedSongFolders[nextIdx], autoPlay: wasPlaying)
+            return
+        }
+        let all = PlaygroundLyricSample.all
+        guard !all.isEmpty else { return }
+        let currentIdx = all.firstIndex { $0.id == selectedSampleID } ?? 0
+        let nextIdx = (currentIdx + offset + all.count) % all.count
+        selectSample(all[nextIdx])
+        if wasPlaying {
+            audioEngine.setPlaying(true)
+        }
+    }
+
+    private func loadCGImage(from url: URL) -> CGImage? {
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     func installDocument(

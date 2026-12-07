@@ -12,13 +12,10 @@ struct NowPlayingPage: View {
 
     @State private var isScrubbing = false
     @State private var scrubTime: Double = 0
+    @State private var showFolderImporter = false
     @State private var showLyricImporter = false
     @State private var showAudioImporter = false
     @State private var showArtworkImporter = false
-
-    private var sampleIndex: Int {
-        PlaygroundLyricSample.all.firstIndex { $0.id == state.selectedSampleID } ?? 0
-    }
 
     var body: some View {
         ZStack {
@@ -75,6 +72,15 @@ struct NowPlayingPage: View {
             .frame(minWidth: 320)
         }
         .fileImporter(
+            isPresented: $showFolderImporter,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                state.importSongFolder(from: url)
+            }
+        }
+        .fileImporter(
             isPresented: $showLyricImporter,
             allowedContentTypes: [.plainText, .xml, .data],
             allowsMultipleSelection: false
@@ -112,12 +118,38 @@ struct NowPlayingPage: View {
             artworkCard(size: 270)
 
             VStack(spacing: 4) {
-                Text(state.currentDocumentTitle)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                Text(audioEngine.loadedAudioName ?? state.selectedSample?.subtitle ?? "MelismaKit 1.0")
+                Menu {
+                    if !state.loadedSongFolders.isEmpty {
+                        Section("测试文件夹（\(state.loadedSongFolders.count) 首）") {
+                            ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
+                                Button("\(idx + 1). \(item.displayTitle)") {
+                                    state.selectSongFolderItem(item)
+                                }
+                            }
+                        }
+                    }
+                    Section("内置样例") {
+                        ForEach(PlaygroundLyricSample.all) { sample in
+                            Button("[\(sample.category)] \(sample.title)") {
+                                state.selectSample(sample)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(state.currentDocumentTitle)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Text(state.currentDocumentSubtitle)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(2)
@@ -134,12 +166,13 @@ struct NowPlayingPage: View {
                     metrics: .large,
                     style: ControlStyle(tintColor: .white(1, alpha: 0.96))
                 ),
-                onPrevious: { switchSample(offset: -1) },
+                onPrevious: { state.switchActiveTrack(offset: -1) },
                 onPlayPause: { audioEngine.togglePlayPause() },
-                onNext: { switchSample(offset: 1) }
+                onNext: { state.switchActiveTrack(offset: 1) }
             )
 
             HStack(spacing: 10) {
+                Button("歌曲文件夹", systemImage: "folder") { showFolderImporter = true }
                 Button("歌词", systemImage: "doc.text") { showLyricImporter = true }
                 Button("音频", systemImage: "waveform") { showAudioImporter = true }
                 Button("封面", systemImage: "photo") { showArtworkImporter = true }
@@ -207,6 +240,8 @@ struct NowPlayingPage: View {
             }
             Spacer()
             Menu {
+                Button("导入测试歌曲文件夹…", systemImage: "folder") { showFolderImporter = true }
+                Divider()
                 Button("导入歌词", systemImage: "doc.text") { showLyricImporter = true }
                 Button("导入音频", systemImage: "waveform") { showAudioImporter = true }
                 Button("导入封面", systemImage: "photo") { showArtworkImporter = true }
@@ -227,9 +262,9 @@ struct NowPlayingPage: View {
                     metrics: .regular,
                     style: ControlStyle(tintColor: .white(1, alpha: 0.96))
                 ),
-                onPrevious: { switchSample(offset: -1) },
+                onPrevious: { state.switchActiveTrack(offset: -1) },
                 onPlayPause: { audioEngine.togglePlayPause() },
-                onNext: { switchSample(offset: 1) }
+                onNext: { state.switchActiveTrack(offset: 1) }
             )
         }
         .padding(.bottom, 6)
@@ -284,17 +319,6 @@ struct NowPlayingPage: View {
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white.opacity(0.68))
-        }
-    }
-
-    private func switchSample(offset: Int) {
-        let all = PlaygroundLyricSample.all
-        guard !all.isEmpty else { return }
-        let next = (sampleIndex + offset + all.count) % all.count
-        let wasPlaying = audioEngine.isPlaying
-        state.selectSample(all[next])
-        if wasPlaying {
-            audioEngine.setPlaying(true)
         }
     }
 

@@ -11,6 +11,20 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 5. **Now Playing** — Full integrated player mockup combining fluid backdrop, zero-redraw `LyricsPlayer(controller:)`, transport controls, long-press lyric preview, and `onOutroStateChange` outro presentation.
 6. **Performance** — Public `LyricsView.onFrame` rolling frame timing (`Mean / P95 / P99 / Max ms`), glyph cache telemetry, and isolated `LyricsController` zero-parent-redraw counter.
 
+## Test Song Folder Format
+
+You can import any local folder containing one subfolder per song (via **导入 → 导入测试歌曲文件夹…** or `--songs-dir <path>` on macOS):
+
+```text
+<TestSongsRoot>/
+  01_Artist - Song A/
+    audio.mp3          # .mp3 / .m4a / .flac / .wav / .aac / .aiff
+    cover.jpg          # .jpg / .png / .webp / .heic
+    lyrics.ttml        # .ttml / .lrc / .yrc / .qrc / .lys / .lyl / .lqe
+  02_Artist - Song B/
+    ...
+```
+
 ## Opening & Building
 
 Open `MelismaPlayground.xcodeproj` in Xcode and run the `MelismaPlayground` scheme on **My Mac** or any **iOS / iPadOS 18+ Simulator**.

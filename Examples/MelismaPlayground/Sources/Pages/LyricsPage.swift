@@ -18,6 +18,7 @@ struct LyricsPage: View {
     @State private var customMediaDuration: Double = 70
     @State private var mediaDurationEnabled = true
 
+    @State private var showFolderImporter = false
     @State private var showLyricImporter = false
     @State private var showAudioImporter = false
     @State private var showArtworkImporter = false
@@ -65,6 +66,9 @@ struct LyricsPage: View {
         .onChange(of: state.selectedSampleID) { _, _ in
             syncMediaDurationControl()
         }
+        .onChange(of: state.selectedSongFolderID) { _, _ in
+            syncMediaDurationControl()
+        }
         .sheet(isPresented: $showInspectorSheet) {
             NavigationStack {
                 LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
@@ -86,6 +90,16 @@ struct LyricsPage: View {
             )
         ) {
             longPressPreviewSheet
+        }
+        .fileImporter(
+            isPresented: $showFolderImporter,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                state.importSongFolder(from: url)
+                syncMediaDurationControl()
+            }
         }
         .fileImporter(
             isPresented: $showLyricImporter,
@@ -123,24 +137,63 @@ struct LyricsPage: View {
     private var topToolbar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                if !state.loadedSongFolders.isEmpty {
+                    Button {
+                        state.switchActiveTrack(offset: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .controlSize(.small)
+                    .help("上一首测试歌曲")
+                }
+
                 Menu {
-                    ForEach(PlaygroundLyricSample.all) { sample in
-                        Button {
-                            state.selectSample(sample)
-                        } label: {
-                            HStack {
-                                Text("[\(sample.category)] \(sample.title)")
-                                if sample.id == state.selectedSampleID {
-                                    Image(systemName: "checkmark")
+                    if !state.loadedSongFolders.isEmpty {
+                        Section("测试文件夹（\(state.loadedSongFolders.count) 首）") {
+                            ForEach(Array(state.loadedSongFolders.enumerated()), id: \.element.id) { idx, item in
+                                Button {
+                                    state.selectSongFolderItem(item)
+                                } label: {
+                                    HStack {
+                                        Text("\(idx + 1). \(item.displayTitle)")
+                                        if item.id == state.selectedSongFolderID {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Section("内置样例") {
+                        ForEach(PlaygroundLyricSample.all) { sample in
+                            Button {
+                                state.selectSample(sample)
+                            } label: {
+                                HStack {
+                                    Text("[\(sample.category)] \(sample.title)")
+                                    if state.selectedSongFolderID == nil && sample.id == state.selectedSampleID {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
                         }
                     }
                 } label: {
-                    Label(state.currentDocumentTitle, systemImage: "music.note.list")
+                    Label(state.currentDocumentTitle, systemImage: state.selectedSongFolderID != nil ? "folder.fill" : "music.note.list")
                         .lineLimit(1)
                 }
                 .controlSize(.small)
+
+                if !state.loadedSongFolders.isEmpty {
+                    Button {
+                        state.switchActiveTrack(offset: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                    }
+                    .controlSize(.small)
+                    .help("下一首测试歌曲")
+                }
 
                 Picker("视口", selection: $viewportPreset) {
                     ForEach(PlaygroundViewportPreset.allCases) { preset in
@@ -162,13 +215,22 @@ struct LyricsPage: View {
                 .controlSize(.small)
 
                 Menu {
-                    Button("导入歌词文件 (TTML/LRC/YRC/QRC…)", systemImage: "doc.text") {
+                    Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
+                        showFolderImporter = true
+                    }
+                    if !state.loadedSongFolders.isEmpty {
+                        Button("移除测试文件夹（恢复内置样例）", role: .destructive) {
+                            state.clearSongFolder()
+                        }
+                    }
+                    Divider()
+                    Button("导入单个歌词文件 (TTML/LRC/YRC/QRC…)", systemImage: "doc.text") {
                         showLyricImporter = true
                     }
-                    Button("导入本地音频 (MP3/M4A/FLAC/WAV)", systemImage: "waveform") {
+                    Button("导入单个音频 (MP3/M4A/FLAC/WAV)", systemImage: "waveform") {
                         showAudioImporter = true
                     }
-                    Button("导入封面图片", systemImage: "photo") {
+                    Button("导入单个封面图片", systemImage: "photo") {
                         showArtworkImporter = true
                     }
                     if audioEngine.loadedAudioName != nil {

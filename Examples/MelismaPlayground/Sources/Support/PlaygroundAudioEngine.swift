@@ -25,11 +25,11 @@ final class PlaygroundAudioEngine: ObservableObject {
         startTimer()
     }
 
-    func loadAudio(from url: URL) throws {
+    func loadAudio(from url: URL, notify: Bool = true) throws {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: url)
-        let audioPlayer = try AVAudioPlayer(data: data)
+        let audioPlayer = try AVAudioPlayer(contentsOf: url)
+        audioPlayer.isMeteringEnabled = true
         audioPlayer.enableRate = true
         audioPlayer.rate = Float(playbackRate)
         audioPlayer.prepareToPlay()
@@ -37,7 +37,7 @@ final class PlaygroundAudioEngine: ObservableObject {
         player = audioPlayer
         loadedAudioName = url.lastPathComponent
         duration = max(1, audioPlayer.duration)
-        seek(to: 0, notify: true)
+        seek(to: 0, notify: notify)
     }
 
     func clearAudio() {
@@ -125,15 +125,29 @@ final class PlaygroundAudioEngine: ObservableObject {
                 onTick?(t, true, false)
             }
             if simulateBeat {
-                let phase = now * 2.15 * .pi
-                let kick = pow(max(0, sin(phase)), 4)
-                let mid = 0.28 + 0.32 * (0.5 + 0.5 * sin(phase * 0.5 + 0.9))
-                audioEnergy = BackdropAudioEnergy(
-                    bass: Float(min(1, 0.25 + 0.70 * kick)),
-                    lowMid: Float(mid),
-                    midHigh: Float(0.22 + 0.30 * (0.5 + 0.5 * cos(phase * 0.75))),
-                    presence: Float(0.18 + 0.25 * (0.5 + 0.5 * sin(phase * 1.3)))
-                )
+                if let player {
+                    player.updateMeters()
+                    let avg = player.averagePower(forChannel: 0)
+                    let peak = player.peakPower(forChannel: 0)
+                    let normAvg = Float(min(1, max(0, (avg + 42.0) / 42.0)))
+                    let normPeak = Float(min(1, max(0, (peak + 36.0) / 36.0)))
+                    audioEnergy = BackdropAudioEnergy(
+                        bass: min(1, normPeak * 0.95),
+                        lowMid: min(1, normAvg * 0.92),
+                        midHigh: min(1, normAvg * 0.78),
+                        presence: min(1, normPeak * 0.65)
+                    )
+                } else {
+                    let phase = now * 2.15 * .pi
+                    let kick = pow(max(0, sin(phase)), 4)
+                    let mid = 0.28 + 0.32 * (0.5 + 0.5 * sin(phase * 0.5 + 0.9))
+                    audioEnergy = BackdropAudioEnergy(
+                        bass: Float(min(1, 0.25 + 0.70 * kick)),
+                        lowMid: Float(mid),
+                        midHigh: Float(0.22 + 0.30 * (0.5 + 0.5 * cos(phase * 0.75))),
+                        presence: Float(0.18 + 0.25 * (0.5 + 0.5 * sin(phase * 1.3)))
+                    )
+                }
             }
         } else if simulateBeat {
             audioEnergy = .zero
