@@ -109,7 +109,7 @@ import UniformTypeIdentifiers
         interludeRow.addArrangedSubview(interludeSlider); interludeRow.addArrangedSubview(NSTextField(labelWithString:"0.5×  —  2.5×"))
         controls.addArrangedSubview(interludeRow)
         let styles = NSStackView(); styles.orientation = .horizontal; styles.spacing = 10
-        let style = NSPopUpButton(); style.addItems(withTitles:LyricsSurfaceStyle.allCases.map(\.rawValue)); style.target = self; style.action = #selector(changeSurface(_:)); styles.addArrangedSubview(style)
+        let style = NSPopUpButton(); style.addItems(withTitles: ["Default (Transparent)", "Opaque Dark", "Opaque Light", "Plus Lighter", "Plus Darker"]); style.target = self; style.action = #selector(changeSurface(_:)); styles.addArrangedSubview(style)
         let mode = NSPopUpButton(); mode.addItems(withTitles:["Smooth words","Discrete words","Line timing only"]); mode.target = self; mode.action = #selector(changeMode(_:)); styles.addArrangedSubview(mode)
         controls.insertArrangedSubview(styles,at:3)
         let samples = NSStackView(); samples.orientation = .horizontal; samples.spacing = 8
@@ -128,7 +128,7 @@ import UniformTypeIdentifiers
             popup.target = self; popup.action = #selector(changeChannelBlend(_:))
             blends.addArrangedSubview(popup)
         }
-        lyrics.configuration.channelBlend = .init(inactive:.normal,current:.normal,highlight:.normal)
+        lyrics.configuration.appearance.compositing.channelBlend = .init(inactive: .normal, current: .normal, highlight: .normal)
         controls.addArrangedSubview(blends)
         let blendTest = NSButton(checkboxWithTitle:"Colored blend test",target:self,action:#selector(toggleBlendTest(_:)))
         controls.addArrangedSubview(blendTest)
@@ -158,7 +158,7 @@ import UniformTypeIdentifiers
         backdropView.setArtwork(makeProceduralArtwork(for: .sunsetNeon), animated: false)
         root.addSubview(backdropView)
 
-        lyrics.configuration.backdropColor = nil
+        lyrics.configuration.appearance.backdropColor = nil
 
         for view in [titleLabel, lyrics, controlsCard] { view.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(view) }
         titleLabel.font = .systemFont(ofSize:14,weight:.semibold); titleLabel.lineBreakMode = .byTruncatingTail
@@ -175,7 +175,7 @@ import UniformTypeIdentifiers
             controls.topAnchor.constraint(equalTo:controlsCard.topAnchor,constant:10),controls.leadingAnchor.constraint(equalTo:controlsCard.leadingAnchor,constant:12),controls.trailingAnchor.constraint(equalTo:controlsCard.trailingAnchor,constant:-12),controls.bottomAnchor.constraint(equalTo:controlsCard.bottomAnchor,constant:-10),
             timing.widthAnchor.constraint(equalTo:controls.widthAnchor),slider.widthAnchor.constraint(greaterThanOrEqualToConstant:120)
         ])
-        lyrics.onSeek = { [weak self] in self?.seek($0,motion:.cascade,playAfter:true) }
+        lyrics.onLineTap = { [weak self] event in self?.seek(event.seekTime, motion: .cascade, playAfter: true) }
         window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
         let args = CommandLine.arguments
         let supplied = args.firstIndex(of:"--ttml").flatMap { $0+1<args.count ? URL(fileURLWithPath:args[$0+1]) : nil }
@@ -229,7 +229,7 @@ import UniformTypeIdentifiers
             // the first timed word when no explicit start was requested;
             // the slider still allows returning to zero for timing checks.
             try lyrics.load(ttml:imported.data,time:0,playing:false)
-            let firstLine = lyrics.diagnosticTimings.first?.main
+            let firstLine = lyrics.document?.groups.first?.main
             let firstWord = firstLine?.words.first { !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
             let firstWordStart = firstWord?.range.start ?? firstLine?.range.start ?? 0
             // Advance a small, bounded fraction into the first word so the
@@ -292,9 +292,9 @@ import UniformTypeIdentifiers
     @objc private func changeChannelBlend(_ sender: NSPopUpButton) {
         let mode: LyricsBlendMode = [.normal,.plusLighter,.plusDarker][sender.indexOfSelectedItem]
         switch sender.tag {
-        case 0: lyrics.configuration.channelBlend.inactive = mode
-        case 1: lyrics.configuration.channelBlend.current = mode
-        default: lyrics.configuration.channelBlend.highlight = mode
+        case 0: lyrics.configuration.appearance.compositing.channelBlend.inactive = mode
+        case 1: lyrics.configuration.appearance.compositing.channelBlend.current = mode
+        default: lyrics.configuration.appearance.compositing.channelBlend.highlight = mode
         }
     }
     @objc private func back() { seek(time-5) }
@@ -313,22 +313,36 @@ import UniformTypeIdentifiers
         load(song.lyricURL, displayTitle: song.title)
         if let audioURL = song.audioURL { attachAudio(audioURL) }
     }
-    @objc private func changeProfile(_ sender: NSPopUpButton) { lyrics.configuration.profile = sender.indexOfSelectedItem == 0 ? .currentPlayer : .upstream }
+    @objc private func changeProfile(_ sender: NSPopUpButton) {
+        lyrics.configuration.behavior.timing.advanceStrategy = sender.indexOfSelectedItem == 0 ? .adaptive : .conservative
+    }
     @objc private func changeSurface(_ sender: NSPopUpButton) {
-        lyrics.configuration.surface = LyricsSurfaceStyle.allCases[sender.indexOfSelectedItem]
-        lyrics.configuration.fullscreenAppleStyleMode = lyrics.configuration.surface == .appleStyle
-        if lyrics.configuration.surface == .coverBlurDark { lyrics.configuration.coverBlurProfile = .darker }
-        if lyrics.configuration.surface == .coverBlurLight { lyrics.configuration.coverBlurProfile = .lighter }
-        var palette = LyricsPalette()
-        if lyrics.configuration.surface == .coverBlurDark {
-            palette.mainActive = .black; palette.mainInactive = LyricsColor(0.55,0.53,0.51); palette.translation = LyricsColor(0.5,0.48,0.46)
-            palette.backgroundInactive = LyricsColor(0.5,0.48,0.46); palette.backgroundKaraoke = LyricsColor(0.10,0.09,0.08); palette.emphasisGlow = .black
-            palette.backgroundBaseOpacity = 0.44; palette.backgroundKaraokeOpacity = 0.86
-            window.backgroundColor = NSColor(srgbRed:0.87,green:0.84,blue:0.80,alpha:1)
-        } else { window.backgroundColor = NSColor(srgbRed:0.055,green:0.075,blue:0.12,alpha:1) }
-        lyrics.configuration.palette = palette
+        var compositing = lyrics.configuration.appearance.compositing
+        switch sender.indexOfSelectedItem {
+        case 1:
+            compositing.isOpaqueSurface = true; compositing.surfaceBlendMode = .normal
+            lyrics.configuration.appearance.palette = .dark
+            window.backgroundColor = NSColor(srgbRed: 0.055, green: 0.075, blue: 0.12, alpha: 1)
+        case 2:
+            compositing.isOpaqueSurface = true; compositing.surfaceBlendMode = .normal
+            lyrics.configuration.appearance.palette = .light
+            window.backgroundColor = NSColor(srgbRed: 0.87, green: 0.84, blue: 0.80, alpha: 1)
+        case 3:
+            compositing.isOpaqueSurface = true; compositing.surfaceBlendMode = .plusLighter
+            lyrics.configuration.appearance.palette = .dark
+            window.backgroundColor = NSColor(srgbRed: 0.055, green: 0.075, blue: 0.12, alpha: 1)
+        case 4:
+            compositing.isOpaqueSurface = true; compositing.surfaceBlendMode = .plusDarker
+            lyrics.configuration.appearance.palette = .light
+            window.backgroundColor = NSColor(srgbRed: 0.87, green: 0.84, blue: 0.80, alpha: 1)
+        default:
+            compositing.isOpaqueSurface = false; compositing.surfaceBlendMode = .normal
+            lyrics.configuration.appearance.palette = nil
+            window.backgroundColor = NSColor(srgbRed: 0.055, green: 0.075, blue: 0.12, alpha: 1)
+        }
+        lyrics.configuration.appearance.compositing = compositing
         let bg = window.backgroundColor.usingColorSpace(.sRGB)!
-        lyrics.configuration.backdropColor = fluidBackdropToggle.state == .on ? nil : LyricsColor(bg.redComponent,bg.greenComponent,bg.blueComponent)
+        lyrics.configuration.appearance.backdropColor = fluidBackdropToggle.state == .on ? nil : LyricsColor(bg.redComponent, bg.greenComponent, bg.blueComponent)
     }
     @objc private func toggleBlendTest(_ sender: NSButton) {
         let enabled = sender.state == .on
@@ -337,17 +351,19 @@ import UniformTypeIdentifiers
             backdropView.isHidden = true
             syncBackdropPlaybackState()
         }
-        lyrics.configuration.backdropColor = enabled ? LyricsColor(0.36,0.2,0.3) : (fluidBackdropToggle.state == .on ? nil : LyricsColor(0.055,0.075,0.12))
-        lyrics.configuration.palette.mainActive = enabled ? LyricsColor(0.25,0.7,0.6) : .white
+        lyrics.configuration.appearance.backdropColor = enabled ? LyricsColor(0.36, 0.2, 0.3) : (fluidBackdropToggle.state == .on ? nil : LyricsColor(0.055, 0.075, 0.12))
+        var palette = lyrics.configuration.appearance.palette ?? .dark
+        palette.mainActive = enabled ? LyricsColor(0.25, 0.7, 0.6) : .white
+        lyrics.configuration.appearance.palette = palette
     }
     @objc private func toggleFluidBackdrop(_ sender: NSButton) {
         let enabled = sender.state == .on
         backdropView.isHidden = !enabled
         if enabled {
-            lyrics.configuration.backdropColor = nil
+            lyrics.configuration.appearance.backdropColor = nil
         } else {
             let bg = window.backgroundColor.usingColorSpace(.sRGB)!
-            lyrics.configuration.backdropColor = LyricsColor(bg.redComponent, bg.greenComponent, bg.blueComponent)
+            lyrics.configuration.appearance.backdropColor = LyricsColor(bg.redComponent, bg.greenComponent, bg.blueComponent)
         }
         syncBackdropPlaybackState()
     }
@@ -484,13 +500,22 @@ import UniformTypeIdentifiers
             intent: .defaultIntent
         )
     }
-    @objc private func changeMode(_ sender: NSPopUpButton) { lyrics.configuration.lineTimingOnly = sender.indexOfSelectedItem == 2; lyrics.configuration.highlightMode = sender.indexOfSelectedItem == 1 ? .discrete : .smooth }
-    @objc private func fontSize(_ sender: NSSlider) { lyrics.configuration.fontSize = sender.doubleValue }
-    @objc private func glowRadius(_ sender: NSSlider) { lyrics.configuration.glowRadiusScale = sender.doubleValue }
-    @objc private func interludeDotScale(_ sender: NSSlider) { lyrics.configuration.interludeDotScale = sender.doubleValue }
+    @objc private func changeMode(_ sender: NSPopUpButton) {
+        lyrics.configuration.effects.forcesLineTiming = sender.indexOfSelectedItem == 2
+        lyrics.configuration.effects.highlightMode = sender.indexOfSelectedItem == 1 ? .discrete : .smooth
+    }
+    @objc private func fontSize(_ sender: NSSlider) { lyrics.configuration.typography.fontSize = sender.doubleValue }
+    @objc private func glowRadius(_ sender: NSSlider) { lyrics.configuration.effects.glowRadiusScale = sender.doubleValue }
+    @objc private func interludeDotScale(_ sender: NSSlider) { lyrics.configuration.layout.interludeDotScale = sender.doubleValue }
     @objc private func option(_ sender: NSButton) {
         let enabled = sender.state == .on
-        switch sender.tag { case 0: lyrics.configuration.emphasis = enabled; case 1: lyrics.configuration.glow = enabled; case 2: lyrics.configuration.showTranslation = enabled; case 3: lyrics.configuration.showRuby = enabled; default: lyrics.configuration.blur = enabled }
+        switch sender.tag {
+        case 0: lyrics.configuration.effects.isEmphasisEnabled = enabled
+        case 1: lyrics.configuration.effects.isGlowEnabled = enabled
+        case 2: lyrics.configuration.content.showsTranslation = enabled
+        case 3: lyrics.configuration.content.showsRuby = enabled
+        default: lyrics.configuration.effects.isBlurEnabled = enabled
+        }
     }
     @objc private func openTTML() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.message = "Choose a TTML file (AMLL-compatible TTML is supported)"; panel.beginSheetModal(for:window) { [weak self] response in if response == .OK, let url = panel.url { self?.samplePopup.selectItem(at:-1); self?.libraryPopup.selectItem(at:-1); self?.load(url) } } }
     @objc private func openAudio() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.beginSheetModal(for:window) { [weak self] response in if response == .OK, let url = panel.url { self?.attachAudio(url) } } }

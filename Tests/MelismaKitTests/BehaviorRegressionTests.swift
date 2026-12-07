@@ -14,8 +14,8 @@ final class BehaviorRegressionTests: XCTestCase {
             for text in texts + Array(texts.reversed()) {
                 let word = LyricWord(sourceID: "w", text: text, range: .init(0, 2))
                 let line = LyricLine(sourceID: "l", range: .init(0, 2), words: [word], isWordTimed: dynamic)
-                let fresh = makeAtoms(line, profile: .currentPlayer, dynamic: dynamic)
-                let reused = makeAtoms(line, profile: .currentPlayer, dynamic: dynamic, tokenizer: tokenizer)
+                let fresh = makeAtoms(line, dynamic: dynamic)
+                let reused = makeAtoms(line, dynamic: dynamic, tokenizer: tokenizer)
                 XCTAssertEqual(reused.map(\.word.text), fresh.map(\.word.text), text)
                 XCTAssertEqual(reused.map(\.chunk), fresh.map(\.chunk), text)
                 XCTAssertEqual(reused.map(\.word.range.start), fresh.map(\.word.range.start), text)
@@ -25,8 +25,8 @@ final class BehaviorRegressionTests: XCTestCase {
                 LyricWord(sourceID: "w\(index)", text: text, range: .init(Double(index), Double(index + 1)))
             }
             let mixedLine = LyricLine(sourceID: "mixed", range: .init(0, Double(words.count)), words: words, isWordTimed: dynamic)
-            let fresh = makeAtoms(mixedLine, profile: .currentPlayer, dynamic: dynamic)
-            let reused = makeAtoms(mixedLine, profile: .currentPlayer, dynamic: dynamic, tokenizer: tokenizer)
+            let fresh = makeAtoms(mixedLine, dynamic: dynamic)
+            let reused = makeAtoms(mixedLine, dynamic: dynamic, tokenizer: tokenizer)
             XCTAssertEqual(reused.map(\.word.text), fresh.map(\.word.text))
             XCTAssertEqual(reused.map(\.chunk), fresh.map(\.chunk))
         }
@@ -36,7 +36,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testBlurTransitionsAndPointerExitDeadline() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         let before = view.render(at:2.9)
         XCTAssertGreaterThan(before.groups[1].blur,2)
@@ -57,7 +57,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testAllParallelRowsStaySharpWhenTTMLRangesOverlap() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'><span begin='0s' end='4s'>Main</span></p><p begin='2s' end='6s'><span begin='2s' end='6s'>Background</span></p><p begin='4.5s' end='7.5s'><span begin='4.5s' end='7.5s'>Next</span></p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
         let frame = view.render(at:3)
         XCTAssertEqual(frame.timeline.focus,0)
@@ -84,7 +84,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testExpiredFocusBlursDuringAnInterlude() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='2s'><span begin='0s' end='2s'>First</span></p><p begin='4s' end='6s'><span begin='4s' end='6s'>Second</span></p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
         view.render(at:1)
         view.render(at:2.5)
@@ -98,9 +98,10 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='2s'>阖上眼我就是自由灵魂</p><p begin='8s' end='10s'>就闭上眼 当我</p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.spring = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.effects.isBlurEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
 
         let beforeGap = view.render(at:1.9)
@@ -113,8 +114,8 @@ final class BehaviorRegressionTests: XCTestCase {
         // subtraction, which lifted the completed line at gap entrance.
         XCTAssertEqual(inGap.groups[0].y,beforeGap.groups[0].y,accuracy:0.001)
         let previousBottom = inGap.groups[0].y + inGap.groups[0].height
-        let markerMargin = view.configuration.fontSize * 0.4
-        let markerHeight = view.configuration.fontSize
+        let markerMargin = view.configuration.resolvedFontSize(for: view.bounds.width) * 0.4
+        let markerHeight = view.configuration.resolvedFontSize(for: view.bounds.width)
         XCTAssertEqual(
             dots.y,
             previousBottom + markerMargin + markerHeight / 2,
@@ -135,9 +136,10 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.spring = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
         let progressed = view.render(at: 2.0)
@@ -158,19 +160,20 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.spring = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
         let intro = view.render(at: 2)
         let dots = try XCTUnwrap(intro.interlude)
-        let activeAnchor = view.bounds.height * view.configuration.alignPosition
-            - view.configuration.alignOffset
+        let activeAnchor = view.bounds.height * view.configuration.resolvedFocusPosition
+            - view.configuration.resolvedFocusOffset
         XCTAssertEqual(dots.anchor, -1)
         XCTAssertEqual(dots.y, activeAnchor, accuracy: 0.001)
 
-        let markerHeight = view.configuration.fontSize
+        let markerHeight = view.configuration.resolvedFontSize(for: view.bounds.width)
         let markerMargin = markerHeight * 0.4
         XCTAssertEqual(
             intro.groups[0].y,
@@ -187,19 +190,20 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testIntroInterludeMarkerUsesTheFocusedRowCenterForEveryAnchor() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        for anchor in [LyricAlignment.top, .center, .bottom] {
+        for anchor in [LyricsFocusAnchor.top, .center, .bottom] {
             let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
             view.automaticDisplayUpdates = false
-            view.configuration.timing.enabled = false
-            view.configuration.spring = false
-            view.configuration.blur = false
-            view.configuration.alignAnchor = anchor
+            view.configuration.behavior.timing.isLeadInEnabled = false
+            view.configuration.motion.isSpringEnabled = false
+            view.configuration.motion.focusesInterludeSlot = false
+            view.configuration.effects.isBlurEnabled = false
+            view.configuration.layout.focusAnchor = anchor
             try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
             let frame = view.render(at: 2)
             let dots = try XCTUnwrap(frame.interlude)
-            let activeAnchor = view.bounds.height * view.configuration.alignPosition
-                - view.configuration.alignOffset
+            let activeAnchor = view.bounds.height * view.configuration.resolvedFocusPosition
+                - view.configuration.resolvedFocusOffset
             let first = frame.groups[0]
             let expectedMarker = switch anchor {
             case .top: activeAnchor + first.height / 2
@@ -209,8 +213,8 @@ final class BehaviorRegressionTests: XCTestCase {
             XCTAssertEqual(dots.y, expectedMarker, accuracy: 0.001)
             XCTAssertEqual(
                 first.y,
-                dots.y + view.configuration.fontSize / 2
-                    + view.configuration.fontSize * 0.4,
+                dots.y + view.configuration.resolvedFontSize(for: view.bounds.width) / 2
+                    + view.configuration.resolvedFontSize(for: view.bounds.width) * 0.4,
                 accuracy: 0.001
             )
         }
@@ -220,8 +224,8 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
         let start = view.render(at: 0)
@@ -238,8 +242,8 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p><p begin='40s' end='60s'>Third</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
         let loadStart = view.render(at: 0)
@@ -264,8 +268,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
         let animated = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         animated.automaticDisplayUpdates = false
-        animated.configuration.timing.enabled = false
-        animated.configuration.blur = false
+        animated.configuration.behavior.timing.isLeadInEnabled = false
+        animated.configuration.effects.isBlurEnabled = false
         try animated.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
         _ = animated.render(at: 0)
@@ -275,8 +279,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
         let reference = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         reference.automaticDisplayUpdates = false
-        reference.configuration.timing.enabled = false
-        reference.configuration.blur = false
+        reference.configuration.behavior.timing.isLeadInEnabled = false
+        reference.configuration.effects.isBlurEnabled = false
         try reference.load(ttml: data, time: 0, playing: true, hostTime: 0)
         let targetY = reference.render(at: 5).groups[0].y
         XCTAssertLessThan(entrySamples.min() ?? .infinity, targetY - 0.01)
@@ -290,8 +294,8 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.blur = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.isBlurEnabled = false
         // A real track switch can deliver the new document while transport is
         // briefly paused. The entrance must remain armed until playback state
         // settles instead of snapping to its final position.
@@ -306,9 +310,9 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.blur = false
-        view.configuration.positionSpring = .positionOverride(duration: 0.55, bounce: 0.75)
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.isBlurEnabled = false
+        view.configuration.motion.customPositionSpring = .positionOverride(duration: 0.55, bounce: 0.75)
         try view.load(ttml: data, time: 0, playing: false, hostTime: 0)
 
         let start = view.render(at: 0)
@@ -321,9 +325,9 @@ final class BehaviorRegressionTests: XCTestCase {
 
         let reference = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         reference.automaticDisplayUpdates = false
-        reference.configuration.timing.enabled = false
-        reference.configuration.spring = false
-        reference.configuration.blur = false
+        reference.configuration.behavior.timing.isLeadInEnabled = false
+        reference.configuration.motion.isSpringEnabled = false
+        reference.configuration.effects.isBlurEnabled = false
         try reference.load(ttml: data, time: 5, playing: false, hostTime: 5)
         let targetY = reference.render(at: 5).groups[0].y
         XCTAssertGreaterThan(moving.groups[0].y, targetY + 0.01)
@@ -336,7 +340,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let word = LyricWord(sourceID:"line-0",text:"Blessing",range:.init(0,4))
         let line = LyricLine(sourceID:"line",range:.init(0,4),words:[word],isWordTimed:false)
         var config = LyricsConfiguration()
-        config.surface = .window
+        config.appearance.compositing.isOpaqueSurface = false
         let prepared = PreparedGroup(source:.init(main:line),main:line,background:nil)
         let layout = TextLayoutEngine().group(prepared,width:760,config:config,dynamic:false,hasDuet:false).main
         let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
@@ -354,8 +358,11 @@ final class BehaviorRegressionTests: XCTestCase {
         ]
         let line = LyricLine(sourceID: "line", range: .init(0, 2), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
-        config.highlightMode = .discrete
-        config.fullscreenLyricDodgeMode = true
+        var tintedPalette = LyricsPalette.dark
+        tintedPalette.mainInactive = LyricsColor(0.42, 0.44, 0.49)
+        config.appearance.palette = tintedPalette
+        config.effects.highlightMode = .discrete
+        config.appearance.compositing.isOpaqueSurface = true
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
         let layout = TextLayoutEngine().group(prepared, width: 760, config: config, dynamic: true, hasDuet: false).main
         let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
@@ -380,8 +387,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
         for fullscreen in [false, true] {
             var config = LyricsConfiguration()
-            config.highlightMode = .discrete
-            config.fullscreenLyricDodgeMode = fullscreen
+            config.effects.highlightMode = .discrete
+            config.appearance.compositing.isOpaqueSurface = fullscreen
             let layout = TextLayoutEngine().group(
                 prepared,
                 width: 760,
@@ -416,8 +423,11 @@ final class BehaviorRegressionTests: XCTestCase {
         ]
         let line = LyricLine(sourceID: "line", range: .init(0, 2), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
-        config.highlightMode = .discrete
-        config.fullscreenLyricDodgeMode = true
+        var tintedPalette = LyricsPalette.dark
+        tintedPalette.mainInactive = LyricsColor(0.42, 0.44, 0.49)
+        config.appearance.palette = tintedPalette
+        config.effects.highlightMode = .discrete
+        config.appearance.compositing.isOpaqueSurface = true
         let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
             width: 760,
@@ -449,8 +459,11 @@ final class BehaviorRegressionTests: XCTestCase {
         ]
         let line = LyricLine(sourceID: "line", range: .init(0, 4), words: words, isWordTimed: true)
         var config = LyricsConfiguration()
-        config.highlightMode = .discrete
-        config.fullscreenLyricDodgeMode = true
+        var tintedPalette = LyricsPalette.dark
+        tintedPalette.mainInactive = LyricsColor(0.42, 0.44, 0.49)
+        config.appearance.palette = tintedPalette
+        config.effects.highlightMode = .discrete
+        config.appearance.compositing.isOpaqueSurface = true
         let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
             width: 200,
@@ -477,8 +490,11 @@ final class BehaviorRegressionTests: XCTestCase {
         let word = LyricWord(sourceID: "line", text: "Line timed", range: .init(0, 2))
         let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word], isWordTimed: false)
         var config = LyricsConfiguration()
-        config.highlightMode = .discrete
-        config.fullscreenLyricDodgeMode = true
+        var tintedPalette = LyricsPalette.dark
+        tintedPalette.mainInactive = LyricsColor(0.42, 0.44, 0.49)
+        config.appearance.palette = tintedPalette
+        config.effects.highlightMode = .discrete
+        config.appearance.compositing.isOpaqueSurface = true
         let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
             width: 760,
@@ -526,9 +542,9 @@ final class BehaviorRegressionTests: XCTestCase {
         let line = LyricLine(sourceID: "line", range: .init(0, 4), words: [word], isWordTimed: true)
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
-        func sample(_ mode: HighlightMode) throws -> (CGPoint, Float) {
+        func sample(_ mode: LyricsHighlightMode) throws -> (CGPoint, Float) {
             var config = LyricsConfiguration()
-            config.highlightMode = mode
+            config.effects.highlightMode = mode
             let layout = TextLayoutEngine().group(
                 prepared,
                 width: 760,
@@ -576,8 +592,8 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testFullscreenLineTimedRowsStayOpaqueAndCanBlur() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='2s' end='4s'>First</p><p begin='6s' end='8s'>Second</p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.fullscreenLyricDodgeMode = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.appearance.compositing.isOpaqueSurface = true
         try view.load(ttml:data,playing:true,hostTime:0)
 
         _ = view.render(at:0)
@@ -590,7 +606,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testScrubPreviewScrollsTheWholeStackWithoutBlur() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,hostTime:0)
         view.synchronize(time:9.1,playing:false,seek:true,motion:.preview,hostTime:1)
         let start = view.render(at:1)
@@ -627,7 +643,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let word = LyricWord(sourceID:"a",text:"Glow",range:.init(0,4))
         let line = LyricLine(sourceID:"line",range:.init(0,4),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
-        config.channelBlend = .init(inactive:.normal,current:.normal,highlight:.plusLighter)
+        config.appearance.compositing.channelBlend = .init(inactive:.normal,current:.normal,highlight:.plusLighter)
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
         let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
         layers.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config)
@@ -700,7 +716,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testBackgroundRevealIsContinuousAndDoesNotOvershoot() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><body><div><p begin='1s' end='4s'><span begin='1s' end='4s'>Main</span><span ttm:role='x-bg' begin='1s' end='4s'>Background</span></p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
         let collapsed = view.render(at:0.9).groups[0].height
         let initial = view.render(at:1).groups[0].height
@@ -733,13 +749,13 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.alignAnchor = .top
-        view.configuration.alignPosition = 0.18
-        view.configuration.spring = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.layout.focusAnchor = .top
+        view.configuration.layout.focusPosition = 0.18
+        view.configuration.motion.isSpringEnabled = true
         // Use a critically damped spring so any downward reversal of row 2
         // proves a moving layout target rather than elastic spring bounce.
-        view.configuration.positionSpring = .nonBouncyPosition()
+        view.configuration.motion.customPositionSpring = .nonBouncyPosition()
         try view.load(ttml: data, playing: true, hostTime: 0)
 
         let beforeSwitch = view.render(at: 0.99)
@@ -792,7 +808,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testManualScrollReturnsAtNextLineWithOrderedCascade() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         view.render(at:2)
         view.scroll(by:140,hostTime:2); view.render(at:2)
@@ -837,7 +853,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testPausedMaskIsExactAndDoesNotDrift() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,time:1,hostTime:0)
         let a = view.render(at:0), b = view.render(at:100)
         XCTAssertEqual(a.groups[0].maskPosition,b.groups[0].maskPosition)
@@ -849,10 +865,10 @@ final class BehaviorRegressionTests: XCTestCase {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         try view.load(ttml:fixture,hostTime:0)
         let layouts = view.render(at:0).layoutCount
-        view.configuration.glowRadiusScale = 2
-        view.configuration.blur = false
-        view.configuration.channelBlend.highlight = .plusLighter
-        view.configuration.palette.mainActive = LyricsColor(0.3,0.7,0.5)
+        view.configuration.effects.glowRadiusScale = 2
+        view.configuration.effects.isBlurEnabled = false
+        view.configuration.appearance.compositing.channelBlend.highlight = .plusLighter
+        var p = LyricsPalette.dark; p.mainActive = LyricsColor(0.3,0.7,0.5); view.configuration.appearance.palette = p
         XCTAssertEqual(view.render(at:1).layoutCount,layouts)
     }
 
@@ -907,7 +923,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let word = LyricWord(sourceID:"w",text:"Soooo",range:.init(0,5))
         let line = LyricLine(sourceID:"l",range:.init(0,5),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
-        config.palette.emphasisGlow = LyricsColor(0.2,0.8,0.6)
+        var pal = LyricsPalette.dark; pal.emphasisGlow = LyricsColor(0.2,0.8,0.6); config.appearance.palette = pal
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
         let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
         layers.update(now:1,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
@@ -1097,11 +1113,11 @@ final class BehaviorRegressionTests: XCTestCase {
     func testTapHighlightDefaultAndLongPressSuppressesBuiltInMenu() {
         let config = LyricsConfiguration()
         #if os(iOS)
-        XCTAssertTrue(config.tapHighlight)
+        XCTAssertTrue(config.resolvedTapHighlight)
         #else
-        XCTAssertFalse(config.tapHighlight)
+        XCTAssertFalse(config.resolvedTapHighlight)
         #endif
-        XCTAssertEqual(config.motion.browseResumeDelay, 4.0, accuracy: 0.001)
+        XCTAssertEqual(config.behavior.interaction.browseResumeDelay ?? -1, 4.0, accuracy: 0.001)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.automaticDisplayUpdates = false
         var receivedLongPress: LyricsLongPressEvent?
@@ -1138,7 +1154,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'>Line one</p><p begin='10s' end='20s'>Line two</p><p begin='20s' end='30s'>Line three</p></div></body></tt>".utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
         _ = view.render(at: 1.0)
         // User scrolls and lifts finger at t=2.0.
@@ -1171,8 +1187,8 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.motion.maximumBlurRadius = 4.0
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.maxBlurRadius = 4.0
         try view.load(ttml: data, time: 11, playing: true, hostTime: 0)
         // Row 2 is active (offset 0). Let blur ramps settle.
         _ = view.render(at: 0)
@@ -1246,9 +1262,9 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.motion.maximumBlurRadius = 4.0
-        view.configuration.motion.blurTransition = 0.40
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.maxBlurRadius = 4.0
+        view.configuration.effects.blurTransition = 0.40
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
         // Advance until row 1 (+1 from row 0) is baked at medium blur.
         var host = 0.0
@@ -1289,9 +1305,9 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.motion.maximumBlurRadius = 4.0
-        view.configuration.motion.blurTransition = 0.40
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.maxBlurRadius = 4.0
+        view.configuration.effects.blurTransition = 0.40
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
         var host = 0.0
         // Let row 1 bake while it is upcoming (+1).
@@ -1330,17 +1346,17 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.preserveCompletedHighlight = false
-        view.configuration.spring = false
-        view.configuration.blur = false
-        view.configuration.alignAnchor = .top
-        view.configuration.alignPosition = 0.075
-        view.configuration.motion.focusInterludeSlot = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.effects.isBlurEnabled = false
+        view.configuration.layout.focusAnchor = .top
+        view.configuration.layout.focusPosition = 0.075
+        view.configuration.motion.focusesInterludeSlot = true
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 
         let playing = view.render(at: 0.5)
-        let alignY = Double(view.bounds.height) * view.configuration.alignPosition
+        let alignY = Double(view.bounds.height) * view.configuration.resolvedFocusPosition
         XCTAssertEqual(playing.groups[0].y, alignY, accuracy: 0.5)
 
         // Check the 20 ms pre-exit lookahead right before row 0 finishes:
@@ -1355,7 +1371,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let dots = try XCTUnwrap(inGap.interlude)
         XCTAssertLessThan(inGap.groups[0].y, playing.groups[0].y - 20)
         XCTAssertLessThan(inGap.groups[1].y, playing.groups[1].y - 1)
-        let markerHeight = view.configuration.fontSize
+        let markerHeight = view.configuration.resolvedFontSize(for: view.bounds.width)
         let markerMargin = markerHeight * 0.4
         XCTAssertEqual(dots.y, alignY + markerMargin + markerHeight / 2, accuracy: 0.5)
         XCTAssertEqual(inGap.groups[1].y, alignY + markerHeight + markerMargin * 2, accuracy: 0.5)
@@ -1393,17 +1409,17 @@ final class BehaviorRegressionTests: XCTestCase {
         """.utf8)
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 420, height: 700))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.preserveCompletedHighlight = false
-        view.configuration.spring = false
-        view.configuration.blur = false
-        view.configuration.alignAnchor = .center
-        view.configuration.alignPosition = 0.27
-        view.configuration.motion.focusInterludeSlot = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.effects.isBlurEnabled = false
+        view.configuration.layout.focusAnchor = .center
+        view.configuration.layout.focusPosition = 0.27
+        view.configuration.motion.focusesInterludeSlot = true
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 
-        let alignY = Double(view.bounds.height) * view.configuration.alignPosition
-        let markerHeight = view.configuration.fontSize
+        let alignY = Double(view.bounds.height) * view.configuration.resolvedFocusPosition
+        let markerHeight = view.configuration.resolvedFontSize(for: view.bounds.width)
         let markerMargin = markerHeight * 0.4
 
         // Intro interlude with `.center` anchor: dots sit at `alignY` and row 0
@@ -1447,8 +1463,8 @@ final class BehaviorRegressionTests: XCTestCase {
 
         // Window (non-opaque) surface used by macOS main panel and iOS.
         var windowConfig = LyricsConfiguration()
-        windowConfig.surface = .window
-        XCTAssertLessThan(windowConfig.palette.backgroundKaraokeOpacity, 0.65)
+        windowConfig.appearance.compositing.isOpaqueSurface = false
+        XCTAssertLessThan(LyricsPalette.dark.backgroundKaraokeOpacity, 0.65)
         let windowLayout = TextLayoutEngine().group(prepared, width: 420, config: windowConfig, dynamic: true, hasDuet: false).main
         let mainWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
         let bgWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
@@ -1459,15 +1475,15 @@ final class BehaviorRegressionTests: XCTestCase {
         let mainLitAlpha = mainGlyph.highlightOpacity + mainGlyph.baseOpacity * (1 - mainGlyph.highlightOpacity)
         let bgLitAlpha = bgGlyph.highlightOpacity + bgGlyph.baseOpacity * (1 - bgGlyph.highlightOpacity)
         XCTAssertEqual(mainLitAlpha, 1.0, accuracy: 0.001)
-        XCTAssertEqual(bgLitAlpha, windowConfig.palette.backgroundKaraokeOpacity, accuracy: 0.001)
+        XCTAssertEqual(bgLitAlpha, LyricsPalette.dark.backgroundKaraokeOpacity, accuracy: 0.001)
 
         // Opaque surface (macOS fullscreen / custom skins).
         var opaqueConfig = LyricsConfiguration()
-        opaqueConfig.surface = .appleStyle
+        opaqueConfig.appearance.compositing.isOpaqueSurface = true
         let opaqueLayout = TextLayoutEngine().group(prepared, width: 420, config: opaqueConfig, dynamic: true, hasDuet: false).main
         let bgOpaque = LineLayers(opaqueLayout, cache: GlyphCache(), scale: 2, config: opaqueConfig, previous: nil, now: 0)
         bgOpaque.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: true, config: opaqueConfig, seek: true)
         let bgOpaqueGlyph = try XCTUnwrap(bgOpaque.words.first?.glyphs.first)
-        XCTAssertEqual(bgOpaqueGlyph.highlightOpacity, opaqueConfig.palette.backgroundKaraokeOpacity, accuracy: 0.001)
+        XCTAssertEqual(bgOpaqueGlyph.highlightOpacity, LyricsPalette.dark.backgroundKaraokeOpacity, accuracy: 0.001)
     }
 }

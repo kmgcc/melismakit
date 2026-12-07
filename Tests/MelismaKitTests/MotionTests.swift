@@ -31,7 +31,7 @@ final class MotionTests: XCTestCase {
         var spring = SpringTrack(0)
         spring.retarget(300,at:0)
         let before = spring.value(0.18)
-        let resize = SpringParameters(mass:1,damping:22,stiffness:120,soft:true)
+        let resize = SpringParameters(mass: 1, damping: 22, stiffness: 120, isSoft: true)
         spring.retarget(-120,at:0.18,parameters:resize,preserveVelocity:false)
         XCTAssertEqual(spring.value(0.18),before,accuracy:1e-9)
         XCTAssertEqual(spring.velocity(0.18),0,accuracy:1e-9)
@@ -52,7 +52,7 @@ final class MotionTests: XCTestCase {
     }
     func testPositionPolicyEndpointIsFinite() {
         for interval in [0.0,0.1,0.4,0.8,8,100] {
-            let p = SpringParameters.position(interval:interval,slow:false,end:false,profile:.currentPlayer)
+            let p = SpringParameters.position(interval: interval, slow: false, end: false, strategy: .adaptive)
             XCTAssertTrue(p.stiffness.isFinite); XCTAssertTrue((170...220).contains(p.stiffness))
         }
     }
@@ -71,20 +71,20 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(faster.stiffness,reference.stiffness*speedRatio*speedRatio,accuracy:1e-12)
         XCTAssertEqual(faster.damping,reference.damping*speedRatio,accuracy:1e-12)
     }
-    func testLyricsSpringDefaultsMatchPlayerSettings() {
+    func testLyricsSpringDefaultsMatchCandidateSettings() {
         let configuration = LyricsConfiguration()
-        XCTAssertEqual(configuration.springDuration, 0.50, accuracy: 1e-12)
-        XCTAssertEqual(configuration.springBounce, 0.75, accuracy: 1e-12)
+        XCTAssertEqual(configuration.motion.springDuration, 0.50, accuracy: 1e-12)
+        XCTAssertEqual(configuration.motion.springBounce, 0.55, accuracy: 1e-12)
         XCTAssertTrue(configuration.motion.dynamicSpringDuration)
         XCTAssertEqual(
             configuration.effectivePositionSpring,
-            SpringParameters.position(duration: 0.50, bounce: 0.75)
+            SpringParameters.position(duration: 0.50, bounce: 0.55)
         )
     }
     func testLowLevelPositionSpringTakesPrecedence() {
         var configuration = LyricsConfiguration()
         let override = SpringParameters(mass: 2, damping: 30, stiffness: 200)
-        configuration.positionSpring = override
+        configuration.motion.customPositionSpring = override
         XCTAssertEqual(configuration.effectivePositionSpring, override)
         XCTAssertEqual(configuration.effectivePositionSpring(interLineGap: 0.1), override)
         XCTAssertEqual(configuration.effectivePositionSpring(interLineGap: 1.0), override)
@@ -92,8 +92,8 @@ final class MotionTests: XCTestCase {
 
     func testDynamicSpringDurationScalesWithInterLineGap() {
         var configuration = LyricsConfiguration()
-        configuration.springDuration = 0.50
-        configuration.springBounce = 0.75
+        configuration.motion.springDuration = 0.50
+        configuration.motion.springBounce = 0.75
         let tight = configuration.effectivePositionSpring(interLineGap: 0.10)
         let boundaryLow = configuration.effectivePositionSpring(interLineGap: 0.20)
         let mid = configuration.effectivePositionSpring(interLineGap: 0.475)
@@ -133,10 +133,10 @@ final class MotionTests: XCTestCase {
     }
     func testNonBouncyPositionIsCriticallyDamped() {
         let preview = SpringParameters.nonBouncyPosition(
-            from: .init(mass: 0.9, damping: 8, stiffness: 180, soft: false)
+            from: .init(mass: 0.9, damping: 8, stiffness: 180, isSoft: false)
         )
         XCTAssertEqual(preview.damping, 2 * sqrt(preview.mass * preview.stiffness), accuracy: 1e-12)
-        XCTAssertTrue(preview.soft)
+        XCTAssertTrue(preview.isSoft)
     }
     func testEmphasisStartsAndEndsAtRestWithCharacterStagger() {
         let e = EmphasisEnvelope(start:3,duration:2,characters:5,anchorCharacters:5,isLast:false,isBackground:false)
@@ -251,6 +251,6 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(middle.green,0.5,accuracy:0.0001)
         XCTAssertEqual(middle.blue,0.5,accuracy:0.0001)
         XCTAssertEqual(middle.alpha,0.85,accuracy:0.0001)
-        XCTAssertTrue(middle.displayP3)
+        XCTAssertTrue(middle.usesDisplayP3)
     }
 }

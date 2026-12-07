@@ -19,8 +19,8 @@ final class IncrementalInstallationTests: XCTestCase {
     private func view(width: Double = 760) -> LyricsView {
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: width, height: 720))
         view.automaticDisplayUpdates = false
-        view.configuration.timing.enabled = false
-        view.configuration.spring = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.isSpringEnabled = false
         return view
     }
 
@@ -32,7 +32,7 @@ final class IncrementalInstallationTests: XCTestCase {
         XCTAssertEqual(first.timeline.focus, 70)
         XCTAssertEqual(first.groups.map(\.index), Array(0..<100))
         XCTAssertLessThan(first.layoutCount, 100)
-        XCTAssertGreaterThan(first.groups[70].height, view.configuration.fontSize * 2)
+        XCTAssertGreaterThan(first.groups[70].height, view.configuration.resolvedFontSize(for: 760) * 2)
 
         // The time budget guarantees one row per render even on a slow host.
         for frame in 1...100 { view.render(at: Double(frame) / 60) }
@@ -43,7 +43,7 @@ final class IncrementalInstallationTests: XCTestCase {
     @MainActor
     func testEntryPrewarmsOneUpcomingRowPerTickAfterInstallation() {
         let view = view()
-        view.configuration.spring = true
+        view.configuration.motion.isSpringEnabled = true
         view.install(document: document(count: 20, longLines: false), hostTime: 0)
         XCTAssertEqual(view.glyphContentGroupIndices, [0])
 
@@ -98,7 +98,7 @@ final class IncrementalInstallationTests: XCTestCase {
         view.synchronize(time: 241, playing: false, seek: true, hostTime: 0)
         let sought = view.render(at: 0)
         XCTAssertEqual(sought.timeline.focus, 80)
-        XCTAssertGreaterThan(sought.groups[80].height, view.configuration.fontSize * 2)
+        XCTAssertGreaterThan(sought.groups[80].height, view.configuration.resolvedFontSize(for: 760) * 2)
 
         view.install(document: document(count: 2), hostTime: 1)
         for frame in 1...5 { view.render(at: 1 + Double(frame) / 60) }
@@ -120,7 +120,7 @@ final class IncrementalInstallationTests: XCTestCase {
         let sought = view.render(at: 2.0 / 60.0)
 
         XCTAssertEqual(sought.timeline.focus, 80)
-        XCTAssertGreaterThan(sought.groups[80].height, view.configuration.fontSize * 2)
+        XCTAssertGreaterThan(sought.groups[80].height, view.configuration.resolvedFontSize(for: 760) * 2)
         XCTAssertTrue(view.glyphContentGroupIndices.contains(80))
         view.releaseRenderingResources()
     }

@@ -3,14 +3,14 @@ import XCTest
 
 final class TimelineTests: XCTestCase {
     func testHalfOpenAndBufferedParallelRetention() {
-        var t = LyricsTimeline(bounds:[.init(1,4),.init(2,7),.init(8,10)],profile:.currentPlayer)
+        var t = LyricsTimeline(bounds: [.init(1, 4), .init(2, 7), .init(8, 10)], advanceStrategy: .adaptive)
         XCTAssertEqual(t.update(1).playing,[0]); XCTAssertEqual(t.update(2).highlighted,[0,1])
         let partial = t.update(4); XCTAssertEqual(partial.playing,[1]); XCTAssertEqual(partial.highlighted,[0,1])
         XCTAssertEqual(t.update(7).highlighted,[])
         XCTAssertEqual(t.update(8).highlighted,[2])
     }
     func testCompletedMiddleParallelRowRemainsHighlighted() {
-        var t = LyricsTimeline(bounds:[.init(0,10),.init(5,6),.init(6,7)],profile:.currentPlayer)
+        var t = LyricsTimeline(bounds: [.init(0, 10), .init(5, 6), .init(6, 7)], advanceStrategy: .adaptive)
         XCTAssertEqual(t.update(5.5).highlighted,[0,1])
         // B ends at the same instant C starts.  A keeps the foreground span
         // alive, so B is retained rather than blinking out between voices.
@@ -20,13 +20,13 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(t.update(10).highlighted,[])
     }
     func testParallelRetentionCanBeDisabledForSingleLayerHosts() {
-        var t = LyricsTimeline(bounds:[.init(1,4),.init(2,7)],profile:.currentPlayer,preserveParallelHighlight:false)
+        var t = LyricsTimeline(bounds: [.init(1, 4), .init(2, 7)], advanceStrategy: .adaptive, preserveParallelHighlight: false)
         XCTAssertEqual(t.update(2).highlighted,[0,1])
         XCTAssertEqual(t.update(3).highlighted,[0,1])
         XCTAssertEqual(t.update(4).highlighted,[1])
     }
     func testNewParallelEndpointDropsRowsFromPreviousForegroundSpan() {
-        var t = LyricsTimeline(bounds:[.init(0,4),.init(2,6),.init(4.5,7.5)],profile:.currentPlayer)
+        var t = LyricsTimeline(bounds: [.init(0, 4), .init(2, 6), .init(4.5, 7.5)], advanceStrategy: .adaptive)
         XCTAssertEqual(t.update(2.1).highlighted,[0,1])
         // A has ended before C starts. Once C opens the next foreground span,
         // A must not remain sharp while B/C continue.
@@ -34,25 +34,25 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(t.update(5.8).highlighted,[1,2])
     }
     func testSeekClearsExpiredParallelAndSelectsNextInGap() {
-        var t = LyricsTimeline(bounds:[.init(1,4),.init(2,7),.init(8,10)],profile:.currentPlayer)
+        var t = LyricsTimeline(bounds: [.init(1, 4), .init(2, 7), .init(8, 10)], advanceStrategy: .adaptive)
         _ = t.update(2)
         XCTAssertEqual(t.update(4,seek:true).highlighted,[1])
         XCTAssertEqual(t.update(7.5,seek:true).focus,2)
     }
     func testUpstreamShortGapLingersAndSeekReconstructs() {
-        var t = LyricsTimeline(bounds:[.init(1,4),.init(2,7),.init(8,10)],profile:.upstream)
+        var t = LyricsTimeline(bounds: [.init(1, 4), .init(2, 7), .init(8, 10)], advanceStrategy: .conservative)
         _ = t.update(2)
         XCTAssertEqual(t.update(7.5).highlighted,[0,1])
         XCTAssertEqual(t.update(7.5,seek:true).highlighted,[0,1])
         XCTAssertEqual(t.update(10).highlighted,[])
     }
     func testInterludeDoesNotAppearWithinOverlapUnion() {
-        let t = LyricsTimeline(bounds:[.init(1,15),.init(2,3),.init(10,18),.init(24,26)],profile:.upstream)
+        let t = LyricsTimeline(bounds: [.init(1, 15), .init(2, 3), .init(10, 18), .init(24, 26)], advanceStrategy: .conservative)
         XCTAssertEqual(t.interludes,[.init(range:.init(18,24),anchor:2)])
     }
     func testForkInterludeThresholdDeductsQuarterSecond() {
-        let f = LyricsTimeline(bounds:[.init(1,3),.init(7.1,10)],profile:.currentPlayer)
-        let u = LyricsTimeline(bounds:[.init(1,3),.init(7.1,10)],profile:.upstream)
+        let f = LyricsTimeline(bounds: [.init(1, 3), .init(7.1, 10)], advanceStrategy: .adaptive)
+        let u = LyricsTimeline(bounds: [.init(1, 3), .init(7.1, 10)], advanceStrategy: .conservative)
         XCTAssertTrue(f.interludes.isEmpty); XCTAssertEqual(u.interludes.count,1)
     }
     func testPauseFreezesPredictedTimeAndResumeDoesNotJumpBack() {
@@ -81,19 +81,21 @@ final class TimelineTests: XCTestCase {
 
         XCTAssertEqual(clock.time(at: 10), 7, accuracy: 0.0001)
     }
-    func testUserScrollReturnsAtProfileDeadline() {
+    func testUserScrollReturnsAtConfiguredDeadline() {
         var interaction = LyricsInteraction(); var snapshot = LyricsTimelineSnapshot(); snapshot.focus = 4
-        interaction.scroll(100,now:1,timeline:snapshot)
-        XCTAssertEqual(interaction.frozenFocus,4); XCTAssertFalse(interaction.update(now:6.14,profile:.upstream))
-        XCTAssertTrue(interaction.update(now:6.15,profile:.upstream)); XCTAssertEqual(interaction.offset,0)
+        interaction.scroll(100, now: 1, timeline: snapshot)
+        XCTAssertEqual(interaction.frozenFocus, 4)
+        XCTAssertFalse(interaction.update(now: 6.14, resumeDelay: 5.15))
+        XCTAssertTrue(interaction.update(now: 6.15, resumeDelay: 5.15))
+        XCTAssertEqual(interaction.offset, 0)
     }
     func testUserScrollTimeoutWaitsForPointerExit() {
         var interaction = LyricsInteraction(); var snapshot = LyricsTimelineSnapshot(); snapshot.focus = 2
-        interaction.scroll(100,now:1,timeline:snapshot)
-        XCTAssertFalse(interaction.update(now:20,profile:.currentPlayer,allowAutoResume:false))
+        interaction.scroll(100, now: 1, timeline: snapshot)
+        XCTAssertFalse(interaction.update(now: 20, allowAutoResume: false, resumeDelay: 5.0))
         XCTAssertTrue(interaction.suspended)
-        interaction.pointerExited(now:20)
-        XCTAssertFalse(interaction.update(now:24.99,profile:.currentPlayer))
-        XCTAssertTrue(interaction.update(now:25,profile:.currentPlayer))
+        interaction.pointerExited(now: 20)
+        XCTAssertFalse(interaction.update(now: 24.99, resumeDelay: 5.0))
+        XCTAssertTrue(interaction.update(now: 25, resumeDelay: 5.0))
     }
 }

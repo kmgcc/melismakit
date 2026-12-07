@@ -76,24 +76,19 @@ final class TextLayoutEngine {
     // 该缓存跨装载保留：key 空间很小（同一配置下只有几组 family×size×weight 组合），
     // 切歌时直接复用，字体解析只发生一次。
     private struct FontKey: Hashable {
-        var family: String
+        var family: String?
         var size: Double
         var cssWeight: Double
         var italic: Bool
-        var fontWeight: Double
     }
     private var fontCache: [FontKey: CTFont] = [:]
 
-    // 度量缓存。
-    // 同一文本在同一字体参数下会被多次整形：atomWidths 预测量、baseRuns、
-    // ruby/roman 宽度、chorus 重复行。按 key 缓存 fontRuns 的分段结果与总宽度。
-    // key 覆盖 text / family / familyCJK / size / fontWeight（即 font() 的全部输入）。
     private struct MeasureKey: Hashable {
         var text: String
-        var family: String
+        var family: String?
         var familyCJK: String?
         var size: Double
-        var fontWeight: Double
+        var cssWeight: Double
     }
     private var runCache: [MeasureKey: [(text: String, font: CTFont)]] = [:]
     private var widthCache: [MeasureKey: Double] = [:]
@@ -111,21 +106,28 @@ final class TextLayoutEngine {
         widthCache.removeAll(keepingCapacity: false)
     }
 
+    private func normalizedFamily(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed != "system-ui" else { return nil }
+        return trimmed
+    }
+
     private func measureKey(_ text: String, _ config: LyricsConfiguration, _ size: Double) -> MeasureKey {
         MeasureKey(
             text: text,
-            family: config.fontName,
-            familyCJK: config.fontNameCJK?.trimmingCharacters(in: .whitespacesAndNewlines),
+            family: normalizedFamily(config.typography.fontFamily),
+            familyCJK: normalizedFamily(config.typography.cjkFontFamily),
             size: size,
-            fontWeight: config.fontWeight
+            cssWeight: config.resolvedFontWeight.resolvedCSSWeight
         )
     }
 
     func group(_ group: PreparedGroup, width: Double, config: LyricsConfiguration, dynamic: Bool, hasDuet: Bool) -> GroupTextLayout {
         layoutCount += 1
-        let size = max(10,config.fontSize)
+        let size = config.resolvedFontSize(for: width)
         let pad = config.resolvedHorizontalPadding(for: width)
-        let inner = max(20,width-pad*2)
+        let inner = max(20, width - pad * 2)
         let content: Double
         if width <= 500 {
             content = max(10, hasDuet ? inner * 0.88 : inner)
@@ -133,37 +135,38 @@ final class TextLayoutEngine {
             content = max(10, hasDuet ? inner * 0.85 - size * 0.2 : inner - size * 0.4)
         }
         let naturalWrap = config.usesNaturalWrapping(for: width)
-        return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size,naturalWrap:naturalWrap),
-                               background:group.background.map { line($0,width:content,config:config,dynamic:dynamic,fontSize:max(10,size*0.7),naturalWrap:naturalWrap) },
-                               padding:size*0.4,gap:size*0.3,width:width)
+        return GroupTextLayout(
+            main: line(group.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
+            background: group.background.map { line($0, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: max(10, size * 0.7), naturalWrap: naturalWrap) },
+            padding: size * 0.4,
+            gap: size * 0.3,
+            width: width
+        )
     }
 
     /// Resolve one concrete face for the script represented by `text`.
-    /// CoreText will fall back between families when a single font is used for
-    /// a mixed lyric, but that also makes the CJK weight silently inherit the
-    /// Latin face.  Selecting the family per script keeps the two fullscreen
-    /// typography controls independent.
+    /// When `fontFamily` / `cjkFontFamily` is `nil`, delegates cleanly to the
+    /// system font and Apple's native cross-script fallback chain.
     private func font(_ config: LyricsConfiguration, size: Double, text: String? = nil) -> CTFont {
-        let familyName: String = {
-            guard let text, isCJK(text),
-                  let cjk = config.fontNameCJK?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !cjk.isEmpty else { return config.fontName }
-            return cjk
+        let familyName: String? = {
+            if let text, isCJK(text), let cjk = normalizedFamily(config.typography.cjkFontFamily) {
+                return cjk
+            }
+            return normalizedFamily(config.typography.fontFamily)
         }()
-        let cssWeight = max(100, min(900, config.fontWeight * 500 + 400))
-        if familyName == LyricsConfiguration.systemFontName {
-            // The system font is not reachable by family name, but it has a
-            // face for every weight.
-            let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: false, fontWeight: config.fontWeight)
+        let resolvedWeight = config.resolvedFontWeight
+        let cssWeight = resolvedWeight.resolvedCSSWeight
+        guard let familyName else {
+            let key = FontKey(family: nil, size: size, cssWeight: cssWeight, italic: false)
             if let cached = fontCache[key] { return cached }
-            let resolved = PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight)) as CTFont
+            let resolved = PlatformFont.systemFont(ofSize: size, weight: resolvedWeight.platformWeight) as CTFont
             fontCache[key] = resolved
             return resolved
         }
         let base = PlatformFont(name: familyName, size: size)
-            ?? PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight))
+            ?? PlatformFont.systemFont(ofSize: size, weight: resolvedWeight.platformWeight)
         let italic = CTFontGetSymbolicTraits(base as CTFont).contains(.traitItalic)
-        let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic, fontWeight: config.fontWeight)
+        let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic)
         if let cached = fontCache[key] { return cached }
         let resolved = resolveFont(base: base, config: config, size: size, cssWeight: cssWeight, italic: italic)
         fontCache[key] = resolved
@@ -286,12 +289,12 @@ final class TextLayoutEngine {
 
         #if os(macOS)
         let descriptor = base.fontDescriptor.addingAttributes([
-            .traits: [NSFontDescriptor.TraitKey.weight: config.fontWeight]
+            .traits: [NSFontDescriptor.TraitKey.weight: config.resolvedFontWeight.coreTextSymbolicWeight]
         ])
         return (NSFont(descriptor: descriptor, size: size) ?? base) as CTFont
         #elseif os(iOS)
         let descriptor = base.fontDescriptor.addingAttributes([
-            .traits: [UIFontDescriptor.TraitKey.weight: config.fontWeight]
+            .traits: [UIFontDescriptor.TraitKey.weight: config.resolvedFontWeight.coreTextSymbolicWeight]
         ])
         return UIFont(descriptor: descriptor, size: size) as CTFont
         #endif
@@ -338,21 +341,44 @@ final class TextLayoutEngine {
         return width
     }
 
-    private func select(_ layers: [LyricTextLayer], language: String) -> LyricTextLayer? {
-        layers.first { $0.language == language } ?? layers.first { !language.isEmpty && $0.language.hasPrefix(language.split(separator:"-").first.map(String.init) ?? language) } ?? layers.first
+    private func selectLayer(_ layers: [LyricTextLayer], preferred: String?, fallbackToLocale: Bool) -> LyricTextLayer? {
+        guard !layers.isEmpty else { return nil }
+        func match(_ tag: String) -> LyricTextLayer? {
+            let lowered = tag.lowercased()
+            if let exact = layers.first(where: { $0.language.lowercased() == lowered }) {
+                return exact
+            }
+            let base = lowered.split(separator: "-").first.map(String.init) ?? lowered
+            if !base.isEmpty,
+               let prefixMatch = layers.first(where: {
+                   let lang = $0.language.lowercased()
+                   return lang == base || lang.hasPrefix(base + "-")
+               }) {
+                return prefixMatch
+            }
+            return nil
+        }
+        if let preferred = preferred?.trimmingCharacters(in: .whitespacesAndNewlines), !preferred.isEmpty {
+            if let hit = match(preferred) { return hit }
+        } else if fallbackToLocale {
+            for preferredLocale in Locale.preferredLanguages {
+                if let hit = match(preferredLocale) { return hit }
+            }
+        }
+        return layers.first
     }
 
-    private func line(_ original: LyricLine, width: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
+    private func line(_ original: LyricLine, width: Double, viewportWidth: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
         var line = original
-        let product = config.profile == .currentPlayer && config.surface != .coreReference
         var subConfig = config
-        subConfig.fontName = config.translationFontName
-        subConfig.fontNameCJK = config.translationFontName == LyricsConfiguration.systemFontName
-            ? config.fontNameCJK
-            : config.translationFontName
-        subConfig.fontWeight = config.translationFontWeight
-        let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.55 : fontSize*0.5))
-        let roman = config.showRomanization ? select(line.romanizations,language:config.romanizationLanguage) : nil
+        let secondaryFamily = normalizedFamily(config.typography.secondaryFontFamily)
+        subConfig.typography.fontFamily = secondaryFamily ?? config.typography.fontFamily
+        subConfig.typography.cjkFontFamily = secondaryFamily ?? config.typography.cjkFontFamily
+        subConfig.typography.fontWeight = config.resolvedSecondaryFontWeight
+        let subSize = config.resolvedSecondaryFontSize(for: viewportWidth)
+        let roman = config.content.showsRomanization
+            ? selectLayer(line.romanizations, preferred: config.content.preferredRomanizationLanguage, fallbackToLocale: false)
+            : nil
         let sungWordIndices = line.words.indices.filter {
             !line.words[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -382,26 +408,23 @@ final class TextLayoutEngine {
                 if let best { line.words[i].romanization = roman.words[best.index].text; cursor = best.index+1 }
             }
         }
-        if !config.showRuby { for i in line.words.indices { line.words[i].ruby = [] } }
-        var atoms = makeAtoms(line,profile:config.profile,dynamic:dynamic,tokenizer:wordTokenizer)
-        for i in atoms.indices where atoms[i].word.isObscene && config.obscenity != .disabled {
+        if !config.content.showsRuby { for i in line.words.indices { line.words[i].ruby = [] } }
+        var atoms = makeAtoms(line, dynamic: dynamic, tokenizer: wordTokenizer)
+        for i in atoms.indices where atoms[i].word.isObscene && config.content.obscenityFilter != .disabled {
             let chars = Array(atoms[i].word.text)
-            atoms[i].word.text = chars.enumerated().map { index,ch in
-                if ch.isWhitespace || (config.obscenity == .partial && (index == 0 || index == chars.count-1)) { return String(ch) }
-                return config.maskCharacter
+            atoms[i].word.text = chars.enumerated().map { index, ch in
+                if ch.isWhitespace || (config.content.obscenityFilter == .partial && (index == 0 || index == chars.count - 1)) { return String(ch) }
+                return config.content.obscenityMaskCharacter
             }.joined()
         }
         let hasRuby = atoms.contains { !$0.word.ruby.isEmpty }
-        // Romanization follows Apple Music and AMLL: a word's syllables sit
-        // left-aligned under it, and the row opens up only where a syllable
-        // run is wider than its word.
-        let romanSize = max(10, fontSize*0.5)
-        let romanGap = romanSize*0.3
+        let romanSize = max(10, fontSize * 0.5)
+        let romanGap = romanSize * 0.3
         let hasRoman = romanUnderWords && line.words.contains { !$0.romanization.isEmpty }
         var firstAtomOfSource: [Int: Int] = [:]
         for i in atoms.indices where firstAtomOfSource[atoms[i].source] == nil { firstAtomOfSource[atoms[i].source] = i }
         var words: [WordPlacement] = []
-        let rowHeight = fontSize*(product ? 1.42 : 1.2) + (hasRuby ? fontSize*0.5 : 0) + (hasRoman ? fontSize*0.5 : 0)
+        let rowHeight = fontSize * 1.42 + (hasRuby ? fontSize * 0.5 : 0) + (hasRoman ? fontSize * 0.5 : 0)
         var atomWidths = atoms.map { atom -> Double in
             let base = measuredWidth(atom.word.text, config: config, size: fontSize)
             let ruby = measuredWidth(atom.word.ruby.map(\.text).joined(), config: config, size: max(10, fontSize*0.5))
@@ -511,7 +534,7 @@ final class TextLayoutEngine {
                 let baseX = max(0,(w-baseWidth)/2)
                 let mainY = hasRuby ? fontSize*0.5 : 0
                 var pieces: [GlyphPlacement] = []
-                if atom.emphasis != nil && config.emphasis {
+                if atom.emphasis != nil && config.effects.isEmphasisEnabled {
                     // 逐字符保持字形身份与时间；同一 run 内只解析一次字体，
                     // 宽度仍按字符逐个度量。
                     var cx = baseX
@@ -581,7 +604,7 @@ final class TextLayoutEngine {
             y += rowHeight
         }
         // The core's -1em margin cancels most of the product's 1.05em bottom padding.
-        y += original.isBackground ? fontSize*0.4 : (product ? fontSize*0.05 : 0)
+        y += original.isBackground ? fontSize * 0.4 : fontSize * 0.05
         var sublines: [GlyphPlacement] = []
         var sublineRowCount = 0
         func append(_ text: String) {
@@ -613,12 +636,14 @@ final class TextLayoutEngine {
                     sublines.append(.init(text:run.text,origin:CGPoint(x:x,y:y),width:runWidth,font:run.font))
                     x += runWidth
                 }
-                offset += count; y += subSize*(product ? 1.42 : 1.5); sublineRowCount += 1
+                offset += count; y += subSize * 1.42; sublineRowCount += 1
             }
         }
         // Pronunciation reads directly under the lyric, ahead of the translation.
         if let roman, !romanUnderWords { append(roman.text) }
-        if config.showTranslation { append(select(line.translations,language:config.translationLanguage)?.text ?? "") }
+        if config.content.showsTranslation {
+            append(selectLayer(line.translations, preferred: config.content.preferredTranslationLanguage, fallbackToLocale: true)?.text ?? "")
+        }
         return LineTextLayout(
             words: words, sublines: sublines, height: max(fontSize*1.2, y),
             width: width, fontSize: fontSize, isDynamic: dynamic,
@@ -657,7 +682,7 @@ private func isCJK(_ text: String) -> Bool {
     text.unicodeScalars.contains { (0x2E80...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) || (0xF900...0xFAFF).contains($0.value) }
 }
 
-func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokenizer sharedTokenizer: NLTokenizer? = nil) -> [TextAtom] {
+func makeAtoms(_ line: LyricLine, dynamic: Bool, tokenizer sharedTokenizer: NLTokenizer? = nil) -> [TextAtom] {
     var atoms: [TextAtom] = [], chunk = 0, mergingLatin = false
     // The fall starts when the last authored word highlight has finished, not
     // when a paragraph's container range happens to end.  Imported TTML can
@@ -720,7 +745,7 @@ func makeAtoms(_ line: LyricLine, profile: LyricsProfile, dynamic: Bool, tokeniz
             }
         }
     }
-    if profile == .currentPlayer {
+    do {
         var i = 0
         while i<atoms.count {
             guard isCJK(atoms[i].word.text), atoms[i].word.ruby.isEmpty else { i += 1; continue }

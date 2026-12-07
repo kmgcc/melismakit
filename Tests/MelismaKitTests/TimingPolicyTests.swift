@@ -25,10 +25,10 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.trackOffset = 0.2
-        configuration.timing.globalAdvance = 0.1
-        configuration.timing.leadIn = 0.6
-        configuration.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.trackOffset = 0.2
+        configuration.behavior.timing.visualAdvance = 0.1
+        configuration.behavior.timing.leadIn = 0.6
+        configuration.behavior.timing.nearSwitchGap = 0.16
 
         let prepared = TimingPolicy.prepare(document, configuration)
         XCTAssertEqual(prepared[0].range.start, 0.1, accuracy: 0.0001)
@@ -52,9 +52,9 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.enabled = false
-        configuration.timing.trackOffset = 1
-        configuration.timing.globalAdvance = 0.5
+        configuration.behavior.timing.isLeadInEnabled = false
+        configuration.behavior.timing.trackOffset = 1
+        configuration.behavior.timing.visualAdvance = 0.5
         let prepared = TimingPolicy.prepare(document, configuration)
         // The explicit track/global correction is presentation state; the
         // `enabled` switch only disables lead-in/near-switch preprocessing.
@@ -75,7 +75,7 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.trackOffset = 20
+        configuration.behavior.timing.trackOffset = 20
         let prepared = TimingPolicy.prepare(document, configuration)
         // The first line also receives the normal one-second lead-in cap;
         // the important part is that the 20-second offset survives (a
@@ -107,8 +107,8 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.leadIn = 0.6
-        configuration.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.leadIn = 0.6
+        configuration.behavior.timing.nearSwitchGap = 0.16
 
         let prepared = TimingPolicy.prepare(document, configuration)
         XCTAssertEqual(prepared[1].range.start, 33.119, accuracy: 0.0001)
@@ -148,8 +148,8 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.leadIn = 0.6
-        configuration.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.leadIn = 0.6
+        configuration.behavior.timing.nearSwitchGap = 0.16
 
         let prepared = TimingPolicy.prepare(document, configuration)
         // The 0.1-second gap is measured from the preceding main end (3.0),
@@ -182,8 +182,8 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.leadIn = 0.6
-        configuration.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.leadIn = 0.6
+        configuration.behavior.timing.nearSwitchGap = 0.16
 
         let prepared = TimingPolicy.prepare(document, configuration)
         let words = prepared[1].main.words
@@ -232,8 +232,8 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.timing.enabled = false
-        configuration.timing.bridgeShortGap = 2.0
+        configuration.behavior.timing.isLeadInEnabled = false
+        configuration.behavior.timing.bridgeShortGap = 2.0
 
         let prepared = TimingPolicy.prepare(document, configuration)
         XCTAssertEqual(prepared[0].main.range.resolvedEnd, 4.0, accuracy: 0.0001)
@@ -245,7 +245,7 @@ final class TimingPolicyTests: XCTestCase {
         // Seamless single-frame handoff across the bridged gap.
         var timeline = LyricsTimeline(
             bounds: prepared.map(\.range),
-            profile: configuration.profile,
+            advanceStrategy: configuration.behavior.timing.advanceStrategy,
             preserveParallelHighlight: false
         )
         let duringGap = timeline.update(3.6)

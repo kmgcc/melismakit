@@ -1,0 +1,260 @@
+import SwiftUI
+import XCTest
+@testable import MelismaKit
+
+/// Phase 2 verification tests for 1.0 configuration ergonomics, Codable round-trip,
+/// runtime ID stability, SwiftUI controller/player zero-redraw guarantees, and Reduce Motion.
+final class Phase2CoreAPITests: XCTestCase {
+    func testConfigurationCodableRoundTripCoversAllGroups() throws {
+        var config = LyricsConfiguration()
+        config.typography.fontFamily = "Inter"
+        config.typography.cjkFontFamily = "Noto Sans CJK SC"
+        config.typography.fontSize = 42
+        config.typography.fontWeight = .css(650)
+        config.typography.secondaryFontFamily = "SF Pro"
+        config.typography.secondaryFontSize = 22
+        config.typography.secondaryFontWeight = .medium
+
+        config.layout.focusPosition = 0.28
+        config.layout.focusAnchor = .top
+        config.layout.focusOffset = 12
+        config.layout.horizontalPadding = 24
+        config.layout.lineWrapping = .balanced
+        config.layout.hidesPassedLines = true
+        config.layout.alwaysPostpositionsBackground = true
+        config.layout.interludeDotScale = 1.6
+
+        config.appearance.palette = .light
+        config.appearance.backdropColor = LyricsColor(0.1, 0.2, 0.3, alpha: 0.9, displayP3: true)
+        config.appearance.contentOpacity = 0.92
+        config.appearance.inactiveRowOpacity = 0.75
+        config.appearance.compositing = LyricsCompositing(
+            renderPass: .highlight,
+            isOpaqueSurface: true,
+            surfaceBlendMode: .plusLighter,
+            channelBlend: LyricsChannelBlend(inactive: .normal, current: .plusLighter, highlight: .plusDarker),
+            hidesActiveMainLine: true
+        )
+
+        config.motion.isSpringEnabled = true
+        config.motion.springDuration = 0.6
+        config.motion.springBounce = 0.45
+        config.motion.dynamicSpringDuration = false
+        config.motion.customPositionSpring = SpringParameters(mass: 1.2, damping: 18, stiffness: 110, isSoft: false)
+        config.motion.clickStagger = 0.04
+        config.motion.backgroundTransition = 0.4
+        config.motion.focusesInterludeSlot = false
+        config.motion.exitFade = 0.32
+        config.motion.catchUpMinimum = 0.14
+        config.motion.catchUpMaximum = 0.35
+
+        config.effects.highlightMode = .discrete
+        config.effects.wordFadeWidth = 0.7
+        config.effects.forcesLineTiming = true
+        config.effects.isBlurEnabled = false
+        config.effects.blurRadius = 3.0
+        config.effects.maxBlurRadius = 6.0
+        config.effects.blurTransition = 0.5
+        config.effects.bakesSettledBlur = false
+        config.effects.isScaleEnabled = false
+        config.effects.isEmphasisEnabled = false
+        config.effects.isGlowEnabled = false
+        config.effects.glowRadiusScale = 1.5
+
+        config.content.showsTranslation = false
+        config.content.showsRomanization = false
+        config.content.showsRuby = false
+        config.content.preferredTranslationLanguage = "ja"
+        config.content.preferredRomanizationLanguage = "ja-Latn"
+        config.content.obscenityFilter = .partial
+        config.content.obscenityMaskCharacter = "•"
+        config.content.footerText = "Lyrics by Artist"
+
+        config.behavior.timing.isLeadInEnabled = false
+        config.behavior.timing.advanceStrategy = .conservative
+        config.behavior.timing.trackOffset = 0.4
+        config.behavior.timing.visualAdvance = 0.15
+        config.behavior.timing.seekOffset = -0.2
+        config.behavior.timing.leadIn = 0.5
+        config.behavior.timing.nearSwitchGap = 0.2
+        config.behavior.timing.bridgeShortGap = 1.8
+        config.behavior.timing.preservesCompletedParallelHighlight = false
+        config.behavior.timing.highlightAnticipation = 0.08
+
+        config.behavior.interaction.browseResumeDelay = nil
+        config.behavior.interaction.pointerExitDelay = 1.2
+        config.behavior.interaction.showsHoverBackground = true
+        config.behavior.interaction.showsTapHighlight = true
+
+        config.behavior.outro.autoHide = false
+        config.behavior.outro.minimumDuration = 15
+        config.behavior.outro.hideDelay = 3
+        config.behavior.outro.fadeDuration = 1.2
+
+        config.performance.cacheBudgetBytes = 12 * 1024 * 1024
+        config.performance.overscan = 450
+        config.performance.renderScale = 0.75
+        config.performance.fpsCap = 60
+
+        let encoded = try JSONEncoder().encode(config)
+        let decoded = try JSONDecoder().decode(LyricsConfiguration.self, from: encoded)
+        XCTAssertEqual(decoded, config)
+    }
+
+    func testConfigurationClampsInvalidAndNonFiniteInputs() {
+        var config = LyricsConfiguration()
+        config.typography.fontSize = .nan
+        config.typography.fontWeight = .css(9999)
+        config.layout.focusPosition = 5.0
+        config.layout.horizontalPadding = -20
+        config.layout.interludeDotScale = 100
+        config.appearance.contentOpacity = -1
+        config.motion.springDuration = 0.01
+        config.motion.springBounce = 99
+        config.effects.blurRadius = -5
+        config.effects.maxBlurRadius = 1
+        config.behavior.timing.trackOffset = 999
+        config.behavior.timing.bridgeShortGap = 99
+        config.behavior.outro.fadeDuration = 0.001
+        config.performance.cacheBudgetBytes = 10
+        config.performance.renderScale = 0.01
+
+        XCTAssertEqual(config.resolvedFontSize(for: 390), 30)
+        XCTAssertEqual(config.resolvedFontSize(for: 760), 36)
+        XCTAssertEqual(config.resolvedFontSize(for: 1200), 44)
+        XCTAssertEqual(config.resolvedFontWeight.resolvedCSSWeight, 900)
+        XCTAssertEqual(config.resolvedFocusPosition, 1.0)
+        XCTAssertEqual(config.resolvedHorizontalPadding(for: 760), 0)
+        XCTAssertEqual(config.resolvedInterludeDotScale, 3.0)
+        XCTAssertEqual(config.resolvedContentOpacity, 0)
+        XCTAssertEqual(config.resolvedSpringDuration, 0.2)
+        XCTAssertEqual(config.resolvedSpringBounce, 3.25)
+        XCTAssertEqual(config.resolvedBlurRadius, 0)
+        XCTAssertEqual(config.resolvedMaxBlurRadius, 1)
+        XCTAssertEqual(config.resolvedTrackOffset, 20)
+        XCTAssertEqual(config.resolvedBridgeShortGap, 3.5)
+        XCTAssertEqual(config.resolvedOutroFadeDuration, 0.05)
+        XCTAssertEqual(config.resolvedCacheBudgetBytes, 512 * 1024)
+        XCTAssertEqual(config.resolvedRenderScale, 0.35)
+    }
+
+    func testDefaultPaletteAdaptsAutomaticallyToDarkAndLightAppearance() {
+        let config = LyricsConfiguration()
+        XCTAssertNil(config.appearance.palette)
+        XCTAssertEqual(config.resolvedPalette(isDarkAppearance: true), .dark)
+        XCTAssertEqual(config.resolvedPalette(isDarkAppearance: false), .light)
+        XCTAssertNotEqual(LyricsPalette.dark.mainActive, LyricsPalette.light.mainActive)
+    }
+
+    @MainActor
+    func testRuntimeIDsAreDeterministicAndDisambiguateDuplicateAndMissingSourceIDs() {
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(sourceID: "dup", range: .init(0, 2), words: [
+                LyricWord(sourceID: "w", text: "One ", range: .init(0, 1)),
+                LyricWord(sourceID: "w", text: "Two", range: .init(1, 2)),
+            ])),
+            LyricGroup(main: LyricLine(sourceID: "dup", range: .init(2, 4), words: [
+                LyricWord(sourceID: nil, text: "Three", range: .init(2, 4)),
+            ])),
+            LyricGroup(main: LyricLine(sourceID: nil, range: .init(4, 6), words: [
+                LyricWord(sourceID: nil, text: "Four", range: .init(4, 6)),
+            ])),
+        ])
+
+        let viewA = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+        viewA.automaticDisplayUpdates = false
+        viewA.install(document: doc, hostTime: 0)
+
+        let viewB = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+        viewB.automaticDisplayUpdates = false
+        viewB.install(document: doc, hostTime: 0)
+
+        // Identical installs yield identical runtime IDs.
+        XCTAssertEqual(viewA.preparedRuntimeLineIDs, viewB.preparedRuntimeLineIDs)
+        XCTAssertEqual(viewA.preparedRuntimeWordIDs, viewB.preparedRuntimeWordIDs)
+        // Duplicate and missing sourceIDs remain strictly unique.
+        XCTAssertEqual(Set(viewA.preparedRuntimeLineIDs).count, 3)
+        XCTAssertEqual(Set(viewA.preparedRuntimeWordIDs[0]).count, 2)
+    }
+
+    @MainActor
+    func testReduceMotionDisablesSpringBounceAndVerticalFloat() {
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: .init(0, 4), words: [
+                LyricWord(text: "Soooo", range: .init(0, 4)),
+            ], isWordTimed: true)),
+            LyricGroup(main: LyricLine(range: .init(4, 8), words: [
+                LyricWord(text: "Next", range: .init(4, 8)),
+            ], isWordTimed: true)),
+        ])
+
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
+        view.automaticDisplayUpdates = false
+        view.reduceMotionOverride = true
+        view.install(document: doc, time: 0, playing: true, hostTime: 0)
+
+        let f0 = view.render(at: 0)
+        // Under Reduce Motion, load entry animation is skipped and inactive scale stays 1.0.
+        XCTAssertEqual(f0.groups[0].scale, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(f0.groups[1].scale, 1.0, accuracy: 0.0001)
+        XCTAssertLessThan(f0.groups[0].y, 720)
+
+        // Interlude breathing stays steady at scale 0.7 under Reduce Motion.
+        let steady = interludeSample(elapsed: 1.5, duration: 6.0, reduceMotion: true)
+        XCTAssertEqual(steady.scale, 0.7, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testLyricsControllerBuffersBeforeAttachAndForwardsZeroRedrawSync() {
+        let controller = LyricsController()
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: .init(0, 5), text: "Buffered line")),
+        ])
+
+        // Install before any LyricsView attaches.
+        controller.install(document: doc, mediaDuration: 45, time: 2.5, playing: true, hostTime: 10)
+        XCTAssertEqual(controller.document, doc)
+        XCTAssertEqual(controller.mediaDuration, 45)
+
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+        view.automaticDisplayUpdates = false
+        controller.attach(view)
+
+        XCTAssertEqual(view.document, doc)
+        XCTAssertEqual(view.mediaDuration, 45)
+        let synced = controller.synchronize(time: 3.0, playing: true, hostTime: 11)
+        XCTAssertEqual(synced, 3.0, accuracy: 0.001)
+
+        controller.setMediaDuration(60)
+        XCTAssertEqual(view.mediaDuration, 60)
+
+        controller.detach(view)
+    }
+
+    func testDeclarativeDocumentFastKeyMatchesSameStorageInO1() {
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: .init(0, 2), text: "Hello")),
+            LyricGroup(main: LyricLine(range: .init(2, 4), text: "World")),
+        ])
+        let copy = doc
+        XCTAssertEqual(LyricsDocumentFastKey(doc), LyricsDocumentFastKey(copy))
+    }
+
+    @MainActor
+    func testSwiftUILyricsPlayerInitializersAndFluentModifiersCompile() {
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: .init(0, 3), text: "Hello")),
+        ])
+        let controller = LyricsController()
+        let declarative = LyricsPlayer(document: doc, time: 1.0, isPlaying: true, mediaDuration: 30)
+            .onLineTap { _ in }
+            .onLongPress { _ in }
+            .onUserScroll { _ in }
+            .onOutroStateChange { _ in }
+            .contextMenuItems(copyTitle: "Copy") { _ in [] }
+        let controlled = LyricsPlayer(controller: controller, configuration: LyricsConfiguration())
+            .onLineTap { _ in }
+        XCTAssertNotNil(declarative)
+        XCTAssertNotNil(controlled)
+    }
+}

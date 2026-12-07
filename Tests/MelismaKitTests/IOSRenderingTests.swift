@@ -16,7 +16,7 @@ final class IOSRenderingTests: XCTestCase {
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
         var configuration = view.configuration
-        configuration.backdropColor = LyricsColor(0.07, 0.08, 0.12)
+        configuration.appearance.backdropColor = LyricsColor(0.07, 0.08, 0.12)
         view.configuration = configuration
         try view.load(ttml: data, time: time, playing: playing, hostTime: 0)
         return view

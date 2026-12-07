@@ -29,8 +29,8 @@ final class ShowcaseCaptureTests: XCTestCase {
         let view = LyricsView(frame: CGRect(origin: .zero, size: size))
         view.automaticDisplayUpdates = false
         var configuration = view.configuration
-        configuration.fontSize = 30
-        configuration.backdropColor = nil
+        configuration.typography.fontSize = 30
+        configuration.appearance.backdropColor = nil
         configure(&configuration)
         view.configuration = configuration
         try view.load(ttml: data, time: time, playing: playing, hostTime: 0)

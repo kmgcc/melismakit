@@ -11,25 +11,11 @@ import Accelerate
 import CoreText
 import QuartzCore
 
-extension LyricsColor {
-    var cgColor: CGColor {
-        if displayP3 { return PlatformColor.displayP3(red,green,blue,alpha) }
-        return PlatformColor.srgb(red,green,blue,alpha)
-    }
-}
-
-/// Linear interpolation in the same color space supplied by the host.  The
+/// Linear interpolation in the same color space supplied by the host. The
 /// interlude marker uses this instead of opacity to express its per-dot walk,
 /// keeping inactive and active dots on the exact main-lyric palette.
 func interpolateLyricsColor(_ from: LyricsColor, _ to: LyricsColor, _ amount: Double) -> LyricsColor {
-    let t = Curves.clamp(amount)
-    return LyricsColor(
-        from.red + (to.red-from.red)*t,
-        from.green + (to.green-from.green)*t,
-        from.blue + (to.blue-from.blue)*t,
-        alpha: from.alpha + (to.alpha-from.alpha)*t,
-        displayP3: from.displayP3 || to.displayP3
-    )
+    from.blended(toward: to, amount: Curves.clamp(amount))
 }
 
 /// Bounded, shared glyph bitmap cache. Text is shaped only on layout/cache misses.
@@ -92,7 +78,7 @@ func compositeInk(base: LyricsColor, highlight: LyricsColor, baseAlpha: Double, 
         if mode == .plusDarker { return (max(0,s+d-1)*sa*da+s*sa*(1-da)+d*da*(1-sa))/alpha }
         return (s*sa+d*da*(1-sa))/alpha
     }
-    return LyricsColor(channel(base.red,highlight.red),channel(base.green,highlight.green),channel(base.blue,highlight.blue),alpha:alpha,displayP3:base.displayP3 || highlight.displayP3)
+    return LyricsColor(channel(base.red,highlight.red),channel(base.green,highlight.green),channel(base.blue,highlight.blue),alpha:alpha,displayP3:base.usesDisplayP3 || highlight.usesDisplayP3)
 }
 
 final class GlyphLayers {
@@ -137,8 +123,9 @@ final class GlyphLayers {
     #if os(macOS)
     private var blendKey = ""
     func updateBlend(active: Bool, config: LyricsConfiguration) {
-        let base = config.channelBlend.isExplicit ? (active ? config.channelBlend.current : config.channelBlend.inactive) : nil
-        let highlight = config.channelBlend.isExplicit ? config.channelBlend.highlight : nil
+        let channelBlend = config.appearance.compositing.channelBlend
+        let base = channelBlend.isExplicit ? (active ? channelBlend.current : channelBlend.inactive) : nil
+        let highlight = channelBlend.isExplicit ? channelBlend.highlight : nil
         let key = "\(base?.rawValue ?? "normal")/\(highlight?.rawValue ?? "normal")"
         guard key != blendKey else { return }; blendKey = key
         root.compositingFilter = blendFilter(base)
@@ -223,49 +210,48 @@ final class GlyphLayers {
         gradient.removeFromSuperlayer()
         root.removeFromSuperlayer()
     }
-    func update(now: Double, media: Double, logicalX: Double, cursor: Double, fade: Double, darkAlpha: Double, brightAlpha: Double, emphasis: EmphasisEnvelope?, fontSize: Double, config: LyricsConfiguration, float: Double, background: Bool = false, subline: Bool = false, lifetime: Double = 1, floatLifetime: Double? = nil, emphasisExitMedia: Double? = nil, emphasisExitElapsed: Double? = nil, baseVisible: Bool = true, highlightVisible: Bool = true, glowVisible: Bool = true, lineTimed: Bool = false, discreteOpacity: Double? = nil, animateGradient: Bool = true, sharedInkKey: UnsafeMutablePointer<InkKey?>? = nil, sharedCGColors: UnsafeMutablePointer<[CGColor]>? = nil) {
+    func update(now: Double, media: Double, logicalX: Double, cursor: Double, fade: Double, darkAlpha: Double, brightAlpha: Double, emphasis: EmphasisEnvelope?, fontSize: Double, config: LyricsConfiguration, palette: LyricsPalette, reduceMotion: Bool = false, float: Double, background: Bool = false, subline: Bool = false, lifetime: Double = 1, floatLifetime: Double? = nil, emphasisExitMedia: Double? = nil, emphasisExitElapsed: Double? = nil, baseVisible: Bool = true, highlightVisible: Bool = true, glowVisible: Bool = true, lineTimed: Bool = false, discreteOpacity: Double? = nil, animateGradient: Bool = true, sharedInkKey: UnsafeMutablePointer<InkKey?>? = nil, sharedCGColors: UnsafeMutablePointer<[CGColor]>? = nil) {
         x.resolve(now); y.resolve(now)
         var e = EmphasisSample()
-        if config.emphasis, let emphasis, let character = placement.characterIndex {
-            e = emphasis.sample(media,character:character,fontSize:fontSize,radiusScale:config.glowRadiusScale,exitMedia:emphasisExitMedia,exitElapsed:emphasisExitElapsed)
+        if config.effects.isEmphasisEnabled, let emphasis, let character = placement.characterIndex {
+            e = emphasis.sample(media, character: character, fontSize: fontSize, radiusScale: config.resolvedGlowRadiusScale, exitMedia: emphasisExitMedia, exitElapsed: emphasisExitElapsed)
         }
-        e.scale = 1+(e.scale-1)*lifetime
+        if reduceMotion {
+            e.scale = 1
+            e.x = 0
+            e.y = 0
+            e.floatY = 0
+        }
+        e.scale = 1 + (e.scale - 1) * lifetime
         e.x *= lifetime; e.y *= lifetime; e.glowOpacity *= lifetime
         let w = root.bounds.width
         let motionLifetime = floatLifetime ?? lifetime
-        // Float is an independent element animation. During an exit its
-        // lifetime must not collapse together with the highlight fade, or a
-        // line will snap down before the authored exit motion has finished.
-        let position = CGPoint(x:x.value(now)-padding+w/2+e.x,y:y.value(now)-padding+root.bounds.height/2+e.y+e.floatY*motionLifetime+float*motionLifetime)
+        let effectiveFloat = reduceMotion ? 0 : float
+        let position = CGPoint(x: x.value(now) - padding + w / 2 + e.x, y: y.value(now) - padding + root.bounds.height / 2 + e.y + e.floatY * motionLifetime + effectiveFloat * motionLifetime)
         if position != lastPosition {
             root.position = position
             lastPosition = position
         }
-        if !lastScale.isFinite || abs(lastScale-e.scale) > 0.0001 {
-            root.transform = CATransform3DMakeScale(e.scale,e.scale,1)
+        if !lastScale.isFinite || abs(lastScale - e.scale) > 0.0001 {
+            root.transform = CATransform3DMakeScale(e.scale, e.scale, 1)
             lastScale = e.scale
         }
         let baseColor: LyricsColor, highColor: LyricsColor
+        let bgBaseOpacity = palette.sanitizedBackgroundBaseOpacity
+        let bgKaraokeOpacity = palette.sanitizedBackgroundKaraokeOpacity
         if let discreteOpacity, !subline, !lineTimed {
             let opacity = min(1, max(0, discreteOpacity.isFinite ? discreteOpacity : 0))
             if config.usesOpaqueCompositing {
-                // Opaque skins carry hierarchy in colour. The inactive ink
-                // stays solid, and each word's lit amount only fades the
-                // highlight channel above it.
-                baseColor = background ? config.palette.backgroundInactive : config.palette.mainInactive
-                highColor = background ? config.palette.backgroundKaraoke : config.palette.mainActive
-                baseOpacity = baseVisible ? (background ? config.palette.backgroundBaseOpacity : 1) : 0
-                highlightOpacity = highlightVisible ? opacity*(background ? config.palette.backgroundKaraokeOpacity : 1) : 0
+                baseColor = background ? palette.backgroundInactive : palette.mainInactive
+                highColor = background ? palette.backgroundKaraoke : palette.mainActive
+                baseOpacity = baseVisible ? (background ? bgBaseOpacity : 1) : 0
+                highlightOpacity = highlightVisible ? opacity * (background ? bgKaraokeOpacity : 1) : 0
             } else {
-                let color = background ? config.palette.backgroundKaraoke : config.palette.mainActive
-                let bgScale = background ? Curves.clamp(config.palette.backgroundKaraokeOpacity) : 1
+                let color = background ? palette.backgroundKaraoke : palette.mainActive
+                let bgScale = background ? bgKaraokeOpacity : 1
                 let scaledOpacity = opacity * bgScale
                 baseColor = color
                 highColor = color
-
-                // Discrete highlighting is a single opacity value per word. Keep
-                // it in whichever ink channel is currently visible so the same
-                // renderer works for both the window and fullscreen surfaces.
                 if baseVisible {
                     baseOpacity = scaledOpacity
                     highlightOpacity = 0
@@ -279,57 +265,41 @@ final class GlyphLayers {
             }
         } else if config.usesOpaqueCompositing {
             if subline {
-                // Cover-blur keeps a dedicated line-timing sub color.  The
-                // artistic fullscreen CSS intentionally uses the regular
-                // sub-color for this layer, so only the cover profile opts in.
-                baseColor = lineTimed && config.usesCoverBlurCompositing
-                    ? config.palette.lineTimingSubInactive
-                    : config.palette.translation
+                baseColor = lineTimed ? palette.effectiveLineTimingSecondary : palette.secondary
             } else if background {
-                baseColor = config.palette.backgroundInactive
+                baseColor = palette.backgroundInactive
             } else {
-                baseColor = lineTimed ? config.palette.lineTimingInactive : config.palette.mainInactive
+                baseColor = lineTimed ? palette.effectiveLineTimingInactive : palette.mainInactive
             }
-            highColor = background ? config.palette.backgroundKaraoke : config.palette.mainActive
-            baseOpacity = baseVisible ? (subline ? 1 : background ? config.palette.backgroundBaseOpacity : 1) : 0
-            highlightOpacity = highlightVisible && !subline ? lifetime*(background ? config.palette.backgroundKaraokeOpacity : 1) : 0
+            highColor = background ? palette.backgroundKaraoke : palette.mainActive
+            baseOpacity = baseVisible ? (subline ? 1 : background ? bgBaseOpacity : 1) : 0
+            highlightOpacity = highlightVisible && !subline ? lifetime * (background ? bgKaraokeOpacity : 1) : 0
         } else {
-            let bgScale = background ? Curves.clamp(config.palette.backgroundKaraokeOpacity) : 1
+            let bgScale = background ? bgKaraokeOpacity : 1
             if lineTimed && !subline {
-                // A line-level LRC span still needs a visible left-to-right
-                // sweep. Keep its inactive ink opaque and use the same mask
-                // cursor as karaoke timing instead of dimming the whole row
-                // to a flat, already-bright colour.
-                baseColor = config.palette.mainInactive
-                highColor = config.palette.mainActive
+                baseColor = palette.effectiveLineTimingInactive
+                highColor = palette.mainActive
                 baseOpacity = baseVisible ? bgScale : 0
                 highlightOpacity = highlightVisible ? lifetime * bgScale : 0
             } else if subline {
-                // Respect `config.palette.translation` uniformly across both
-                // word-timed and line-timed documents so translation opacity
-                // never diverges between lyric sources.
-                baseColor = config.palette.translation
-                highColor = config.palette.translation
+                baseColor = palette.secondary
+                highColor = palette.secondary
                 baseOpacity = baseVisible ? bgScale : 0
                 highlightOpacity = 0
             } else {
-                // Dynamic rows retain the composited alpha model used by the
-                // native window surface, scaling background vocals by
-                // `palette.backgroundKaraokeOpacity` so they sit below the
-                // main line consistently across macOS and iOS.
                 let scaledDark = darkAlpha * bgScale
                 let scaledBright = brightAlpha * bgScale
-                baseColor = config.palette.mainActive
-                highColor = config.palette.mainActive
+                baseColor = palette.mainActive
+                highColor = palette.mainActive
                 baseOpacity = baseVisible ? scaledDark : 0
                 highlightOpacity = highlightVisible
-                    ? max(0,(scaledBright-scaledDark)/max(0.0001,1-scaledDark))
+                    ? max(0, (scaledBright - scaledDark) / max(0.0001, 1 - scaledDark))
                     : 0
             }
         }
         // Compose ink before applying the glyph silhouette. Highlight never
         // samples the window backdrop, and glyph edges are masked only once.
-        let mode = config.channelBlend.highlight ?? .normal
+        let mode = config.appearance.compositing.channelBlend.highlight ?? .normal
         let key = InkKey(base:baseColor,high:highColor,baseAlpha:baseOpacity,highAlpha:highlightOpacity,mode:mode)
         // Fast path for iOS GPU Render Server: `CAGradientLayer` with a
         // `.mask` triggers a per-glyph offscreen render pass on every frame.
@@ -338,7 +308,7 @@ final class GlyphLayers {
         // render `solid` directly with `contents = maskImage` and `opacity` —
         // bit-for-bit identical with ZERO offscreen GPU mask passes, leaving
         // only the 1-2 glyphs straddling the sweep boundary on `gradient`.
-        let pureWhiteInk = !baseColor.displayP3 && !highColor.displayP3
+        let pureWhiteInk = !baseColor.usesDisplayP3 && !highColor.usesDisplayP3
             && baseColor.red >= 0.999 && baseColor.green >= 0.999 && baseColor.blue >= 0.999
             && highColor.red >= 0.999 && highColor.green >= 0.999 && highColor.blue >= 0.999
         let boundary = animateGradient
@@ -445,44 +415,40 @@ final class GlyphLayers {
                 }
             }
         }
-        let wantsGlow = config.glow
-            && !config.coverBlurSuppressEmphasisGlow
+        let wantsGlow = config.effectiveGlowEnabled
             && glowVisible
             && e.glowOpacity > 0.0001
         let glowOpacity = wantsGlow ? e.glowOpacity : 0
-        if abs(lastGlowOpacity-glowOpacity) > 0.0001 {
+        if abs(lastGlowOpacity - glowOpacity) > 0.0001 {
             glow.opacity = Float(glowOpacity)
             lastGlowOpacity = glowOpacity
         }
         #if os(macOS)
-        // The image alpha is the glow source. Its transparent padding bounds
-        // the blur expansion while keeping the glyph silhouette as the only
-        // painted source; the tile itself is never filled as a rectangle.
         if wantsGlow {
             if !glowFiltersInstalled {
                 glowFiltersInstalled = true
                 appliedGlowRadius = -1
                 appliedGlowColor = nil
-                glow.compositingFilter = CIFilter(name:"CIAdditionCompositing")
+                glow.compositingFilter = CIFilter(name: "CIAdditionCompositing")
             }
             let glowRadius = e.glowRadius
-            let glowColorChanged = appliedGlowColor != config.palette.emphasisGlow
+            let glowColorChanged = appliedGlowColor != palette.emphasisGlow
             if glowColorChanged {
-                appliedGlowColor = config.palette.emphasisGlow
-                if let color = CIFilter(name:"CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor:config.palette.emphasisGlow.cgColor),forKey:kCIInputColorKey)
-                    color.setValue(1,forKey:kCIInputIntensityKey)
-                    glowBlur?.setValue(appliedGlowRadius >= 0 ? appliedGlowRadius : glowRadius,forKey:kCIInputRadiusKey)
-                    glow.filters = [color,glowBlur].compactMap { $0?.copy() as? CIFilter }
+                appliedGlowColor = palette.emphasisGlow
+                if let color = CIFilter(name: "CIColorMonochrome") {
+                    color.setValue(CIColor(cgColor: palette.emphasisGlow.cgColor), forKey: kCIInputColorKey)
+                    color.setValue(1, forKey: kCIInputIntensityKey)
+                    glowBlur?.setValue(appliedGlowRadius >= 0 ? appliedGlowRadius : glowRadius, forKey: kCIInputRadiusKey)
+                    glow.filters = [color, glowBlur].compactMap { $0?.copy() as? CIFilter }
                 }
             }
-            if abs(appliedGlowRadius-glowRadius)>0.001 {
+            if abs(appliedGlowRadius - glowRadius) > 0.001 {
                 appliedGlowRadius = glowRadius
-                glowBlur?.setValue(appliedGlowRadius,forKey:kCIInputRadiusKey)
-                if let color = CIFilter(name:"CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor:config.palette.emphasisGlow.cgColor),forKey:kCIInputColorKey)
-                    color.setValue(1,forKey:kCIInputIntensityKey)
-                    glow.filters = [color,glowBlur].compactMap { $0?.copy() as? CIFilter }
+                glowBlur?.setValue(appliedGlowRadius, forKey: kCIInputRadiusKey)
+                if let color = CIFilter(name: "CIColorMonochrome") {
+                    color.setValue(CIColor(cgColor: palette.emphasisGlow.cgColor), forKey: kCIInputColorKey)
+                    color.setValue(1, forKey: kCIInputIntensityKey)
+                    glow.filters = [color, glowBlur].compactMap { $0?.copy() as? CIFilter }
                 }
             }
         } else if glowFiltersInstalled {
@@ -494,9 +460,6 @@ final class GlyphLayers {
         }
         #elseif os(iOS)
         if wantsGlow {
-            // A Gaussian shadow cast by the glyph outlines. Core Animation
-            // blurs it on the GPU, so the radius can follow the emphasis
-            // envelope every frame without re-rasterizing anything.
             if !glowInstalled {
                 glowInstalled = true
                 if glowPath == nil { glowPath = makeGlowPath() }
@@ -506,9 +469,9 @@ final class GlyphLayers {
                 appliedGlowRadius = -1
                 appliedGlowColor = nil
             }
-            if appliedGlowColor != config.palette.emphasisGlow {
-                appliedGlowColor = config.palette.emphasisGlow
-                glow.shadowColor = config.palette.emphasisGlow.cgColor
+            if appliedGlowColor != palette.emphasisGlow {
+                appliedGlowColor = palette.emphasisGlow
+                glow.shadowColor = palette.emphasisGlow.cgColor
             }
             // Quantize shadowRadius to 0.5pt steps so Core Animation avoids
             // re-rasterizing and re-blurring every emphasized glyph's CGPath
@@ -555,7 +518,7 @@ final class WordLayers {
         root.anchorPoint = .zero
         for glyph in glyphs { root.addSublayer(glyph.root) }
     }
-    func update(now: Double, media: Double, cursor: Double, fade: Double, dark: Double, bright: Double, config: LyricsConfiguration, floatTime: Double, lineFallStartMedia: Double? = nil, lineFallMultiplier: Double? = nil, background: Bool, lifetime: Double, floatLifetime: Double? = nil, emphasisExitMedia: Double? = nil, emphasisExitElapsed: Double? = nil, baseVisible: Bool = true, highlightVisible: Bool = true, glowVisible: Bool = true, lineTimed: Bool = false, discreteOpacity: Double? = nil, animateGradient: Bool = true, sharedInkKey: inout GlyphLayers.InkKey?, sharedCGColors: inout [CGColor]) {
+    func update(now: Double, media: Double, cursor: Double, fade: Double, dark: Double, bright: Double, config: LyricsConfiguration, palette: LyricsPalette, reduceMotion: Bool = false, floatTime: Double, lineFallStartMedia: Double? = nil, lineFallMultiplier: Double? = nil, background: Bool, lifetime: Double, floatLifetime: Double? = nil, emphasisExitMedia: Double? = nil, emphasisExitElapsed: Double? = nil, baseVisible: Bool = true, highlightVisible: Bool = true, glowVisible: Bool = true, lineTimed: Bool = false, discreteOpacity: Double? = nil, animateGradient: Bool = true, sharedInkKey: inout GlyphLayers.InkKey?, sharedCGColors: inout [CGColor]) {
         x.resolve(now); y.resolve(now)
         let rootPosition = CGPoint(x:x.value(now),y:y.value(now))
         if rootPosition != lastRootPosition {
@@ -567,13 +530,13 @@ final class WordLayers {
         let baseRiseAtFall = lineFallStartMedia.map {
             -Curves.easeOut.value(at:Curves.clamp(($0-placement.atom.word.range.start)/duration))*placement.fontSize*0.05*(background ? 2 : 1)
         }
-        let float = lineFallMultiplier.flatMap { multiplier in
+        let float = reduceMotion ? 0 : (lineFallMultiplier.flatMap { multiplier in
             baseRiseAtFall.map { $0 * multiplier }
-        } ?? baseRise
+        } ?? baseRise)
         withUnsafeMutablePointer(to: &sharedInkKey) { keyPtr in
             withUnsafeMutablePointer(to: &sharedCGColors) { colorsPtr in
                 for glyph in glyphs {
-                    glyph.update(now:now,media:media,logicalX:logicalX,cursor:cursor,fade:fade,darkAlpha:dark,brightAlpha:bright,emphasis:placement.atom.emphasis,fontSize:placement.fontSize,config:config,float:float,background:background,lifetime:lifetime,floatLifetime:floatLifetime,emphasisExitMedia:emphasisExitMedia,emphasisExitElapsed:emphasisExitElapsed,baseVisible:baseVisible,highlightVisible:highlightVisible,glowVisible:glowVisible,lineTimed:lineTimed,discreteOpacity:discreteOpacity,animateGradient:animateGradient,sharedInkKey:keyPtr,sharedCGColors:colorsPtr)
+                    glyph.update(now:now,media:media,logicalX:logicalX,cursor:cursor,fade:fade,darkAlpha:dark,brightAlpha:bright,emphasis:placement.atom.emphasis,fontSize:placement.fontSize,config:config,palette:palette,reduceMotion:reduceMotion,float:float,background:background,lifetime:lifetime,floatLifetime:floatLifetime,emphasisExitMedia:emphasisExitMedia,emphasisExitElapsed:emphasisExitElapsed,baseVisible:baseVisible,highlightVisible:highlightVisible,glowVisible:glowVisible,lineTimed:lineTimed,discreteOpacity:discreteOpacity,animateGradient:animateGradient,sharedInkKey:keyPtr,sharedCGColors:colorsPtr)
                 }
             }
         }
@@ -635,7 +598,7 @@ final class LineLayers {
     private var lastSharedInkKey: GlyphLayers.InkKey?
     private var lastSharedCGColors: [CGColor] = []
     init(_ layout: LineTextLayout, cache: GlyphCache, scale: Double, config: LyricsConfiguration, previous: LineLayers?, now: Double, buildContent: Bool = true, preserveWordMotion: Bool = true) {
-        self.layout = layout; fade = max(0.01,(layout.words.first?.fadeHeight ?? layout.fontSize*1.2)*config.wordFadeWidth)
+        self.layout = layout; fade = max(0.01,(layout.words.first?.fadeHeight ?? layout.fontSize*1.2)*config.resolvedWordFadeWidth)
         mask = MaskPath(layout.words,fadeWidth:fade)
         root.anchorPoint = .zero; root.bounds = CGRect(x:0,y:0,width:layout.width,height:layout.height)
         if let previous {
@@ -721,12 +684,10 @@ final class LineLayers {
         sublines.removeAll { !continuedSublines.contains($0.placement.text) }
         return orphans
     }
-    func update(now: Double, media: Double, floatTime: Double, active: Bool, alpha: Double, background: Bool, config: LyricsConfiguration, playing: Bool = true, seek: Bool = false, highlightHold: Bool = false, highlightCatchUpProgress: Double? = nil, highlightFadeDuration: Double? = nil, preserveHighlight: Bool = false) {
-        // `preserveHighlight` is the completed member of a parallel
-        // foreground span.  It remains fully bright until the whole span is
-        // gone; it is deliberately separate from `active` so a normal line
-        // transition still gets the authored enter/exit fade.
+    func update(now: Double, media: Double, floatTime: Double, active: Bool, alpha: Double, background: Bool, config: LyricsConfiguration, palette: LyricsPalette? = nil, reduceMotion: Bool = false, playing: Bool = true, seek: Bool = false, highlightHold: Bool = false, highlightCatchUpProgress: Double? = nil, highlightFadeDuration: Double? = nil, preserveHighlight: Bool = false) {
+        let palette = palette ?? config.appearance.palette ?? .dark
         let keepHighlight = active || preserveHighlight
+        let exitFadeDuration = config.resolvedExitFade
         if seek {
             highlight.snap(keepHighlight ? 1 : 0)
             wasActive = keepHighlight
@@ -742,45 +703,34 @@ final class LineLayers {
             } else {
                 emphasisExitMedia = media; emphasisExitHost = now
             }
-            let fadeDuration = max(config.motion.exitFade,highlightFadeDuration ?? config.motion.exitFade)
-            highlight.set(keepHighlight ? 1 : 0,at:now,duration:keepHighlight ? 0.2 : fadeDuration)
-            if keepHighlight && config.lineTimingOnly { highlight.start += 0.05 }
+            let fadeDuration = max(exitFadeDuration, highlightFadeDuration ?? exitFadeDuration)
+            highlight.set(keepHighlight ? 1 : 0, at: now, duration: keepHighlight ? 0.2 : fadeDuration)
+            if keepHighlight && config.effects.forcesLineTiming { highlight.start += 0.05 }
             wasActive = keepHighlight
         }
-        // Keep enough active ink to make the moving catch-up mask readable on
-        // artwork. The final exit fade still starts from this floor once the
-        // mask reaches the line end.
         let exitCatchUpFloor = 0.55
         if !highlightHold && highlightWasHeld && !keepHighlight {
             highlight.snap(exitCatchUpFloor)
-            highlight.set(0,at:now,duration:config.motion.exitFade)
+            highlight.set(0, at: now, duration: exitFadeDuration)
         }
         let lifetime = highlight.value(now)
         let visualActive = keepHighlight || highlightHold
         let catchUpLifetime = highlightCatchUpProgress.map {
-            let progress = pow(Curves.clamp($0),1.65)
-            return 1-(1-exitCatchUpFloor)*progress
+            let progress = pow(Curves.clamp($0), 1.65)
+            return 1 - (1 - exitCatchUpFloor) * progress
         }
         let highlightLifetime = preserveHighlight
             ? 1
-            : catchUpLifetime.map { max(exitCatchUpFloor,$0) }
-                ?? (highlightHold && !keepHighlight ? max(exitCatchUpFloor,lifetime) : lifetime)
+            : catchUpLifetime.map { max(exitCatchUpFloor, $0) }
+                ?? (highlightHold && !keepHighlight ? max(exitCatchUpFloor, lifetime) : lifetime)
         highlightWasHeld = highlightHold
-        // Only the active row and its short exit transition need a moving
-        // karaoke mask. Future/settled rows can leave their gradient endpoints
-        // untouched until they re-enter this state.
         let animateGradient = visualActive || highlightLifetime > 0.001
-        let smooth = layout.isDynamic && !config.lineTimingOnly && config.highlightMode == .smooth
-        // Discrete mode is a presentation choice, not a statement that the
-        // source must contain independent word spans.  A line-timed document
-        // still has one real timed atom; treating that atom as a single
-        // discrete word removes the left-to-right mask instead of silently
-        // falling back to smooth highlighting.
+        let smooth = layout.isDynamic && !config.effects.forcesLineTiming && config.effects.highlightMode == .smooth
         let discrete = config.usesDiscreteHighlight
-        let renderLayer = config.effectiveRenderLayer
-        let highlightOnly = renderLayer == .highlight
-        let baseOnly = renderLayer == .base
-        let exitElapsed = emphasisExitHost.map { max(0,now-$0) }
+        let renderPass = config.effectiveRenderPass
+        let highlightOnly = renderPass == .highlight
+        let baseOnly = renderPass == .base
+        let exitElapsed = emphasisExitHost.map { max(0, now - $0) }
         let floatLifetime: Double? = exitElapsed == nil ? nil : 1
         let lineEnd = layout.words.map { $0.atom.word.range.resolvedEnd }
             .filter { $0.isFinite }
@@ -795,74 +745,56 @@ final class LineLayers {
             exitMedia: emphasisExitMedia,
             exitElapsed: exitElapsed
         )
-        // A host can render a cover-blur base and highlight surface separately.
-        // Keep the exit channel alive for the same half-second line fade that
-        // the reference behavior uses, so the highlight surface does not pop
-        // out when a line leaves the hot set.
         let hasHighlightLifetime = visualActive || highlightLifetime > 0.001
-        let hideActiveMain = !background && config.coverBlurHideActiveMainLine && active
+        let hideActiveMain = !background && config.appearance.compositing.hidesActiveMainLine && active
         let baseVisible = !highlightOnly && !hideActiveMain
         let highlightVisible = !baseOnly && (!highlightOnly || hasHighlightLifetime) && !hideActiveMain
-        let glowVisible = renderLayer != .base && !config.coverBlurSuppressEmphasisGlow
+        let glowVisible = renderPass != .base && config.effectiveGlowEnabled
         let firstUpdate = !hasUpdated || previousTime == nil
-        let delta = max(0,now-(previousTime ?? now)); previousTime = now
-        let targetDark = 0.26+0.14*alpha, targetBright = active || preserveHighlight ? 1 : targetDark+(1-targetDark)*highlightLifetime
+        let delta = max(0, now - (previousTime ?? now)); previousTime = now
+        let targetDark = 0.26 + 0.14 * alpha, targetBright = active || preserveHighlight ? 1 : targetDark + (1 - targetDark) * highlightLifetime
         lastTargetDark = targetDark
         hasUpdated = true
         if firstUpdate {
             darkAlpha = targetDark
             brightAlpha = targetBright
         } else {
-            brightAlpha = active || preserveHighlight ? brightAlpha+(targetBright-brightAlpha)*(1-exp(-50*delta)) : targetBright
-            darkAlpha += (targetDark-darkAlpha)*(1-exp(-(targetDark>darkAlpha ? 50 : 14)*delta))
+            brightAlpha = active || preserveHighlight ? brightAlpha + (targetBright - brightAlpha) * (1 - exp(-50 * delta)) : targetBright
+            darkAlpha += (targetDark - darkAlpha) * (1 - exp(-(targetDark > darkAlpha ? 50 : 14) * delta))
         }
-        let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha+(1-darkAlpha)*highlightLifetime) : ((background ? 0.4 : 0.28)+(background ? 0.6 : 0.72)*highlightLifetime)
+        let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha + (1 - darkAlpha) * highlightLifetime) : ((background ? 0.4 : 0.28) + (background ? 0.6 : 0.72) * highlightLifetime)
         let dark = smooth ? darkAlpha : bright
-        let target = playing && active ? mask.anticipatedPosition(at:media,amount:config.motion.highlightAnticipation) : mask.position(at:media)
+        let target = playing && active ? mask.anticipatedPosition(at: media, amount: config.resolvedHighlightAnticipation) : mask.position(at: media)
         let maskCursor = smooth
-            ? cursor.sample(target:target,now:now,playing:playing && visualActive,reset:seek,fadeWidth:fade)
-            : mask.position(at:media)
+            ? cursor.sample(target: target, now: now, playing: playing && visualActive, reset: seek, fadeWidth: fade)
+            : mask.position(at: media)
         renderedCursor = maskCursor
         for word in words {
-            var wordDark = dark, wordBright = bright, wordLifetime = highlightLifetime
+            var wordDark = dark, wordBright = bright
+            let wordLifetime = highlightLifetime
             var discreteOpacity: Double?
             if discrete {
                 let range = word.placement.atom.word.range
-                let duration = max(0.3,min(2,range.resolvedDuration))
-                // A row that leaves before its last word is sung keeps the lit
-                // amount it had at the exit. Its fade starts from there instead
-                // of snapping every word to fully lit.
-                let litMedia = keepHighlight ? media : min(media,emphasisExitMedia ?? media)
-                // A line-timed source has one atom for the whole line.  There
-                // is no word boundary to sweep through, so discrete mode
-                // must switch that atom as a unit instead of turning the
-                // entire line into a slow continuous opacity ramp.
+                let duration = max(0.3, min(2, range.resolvedDuration))
+                let litMedia = keepHighlight ? media : min(media, emphasisExitMedia ?? media)
                 let progress = layout.isDynamic
-                    ? Curves.sampled((litMedia-range.start)/duration,count:18) { log1p($0*2.2)/log1p(2.2) }
+                    ? Curves.sampled((litMedia - range.start) / duration, count: 18) { log1p($0 * 2.2) / log1p(2.2) }
                     : 1
                 let lit = preserveHighlight ? 1 : progress
-                let litAmount = lit*highlightLifetime
-                // Opaque surfaces take the lit amount as the highlight alpha.
-                // Window surfaces fade the whole word from its inactive opacity.
+                let litAmount = lit * highlightLifetime
                 let inactive = background ? 0.4 : 0.28
                 discreteOpacity = config.usesOpaqueCompositing ? litAmount : inactive + (1 - inactive) * litAmount
                 wordDark = discreteOpacity ?? inactive
                 wordBright = wordDark
             }
-            // Discrete mode is an opacity transition per word. The continuous
-            // line cursor must not remain active in fullscreen, otherwise the
-            // opaque base/highlight channels still reveal a left-to-right
-            // sweep even though the setting says one word at a time. A word's
-            // rect is row-local, but glyph boundaries use the line-wide logical
-            // x, so the far cursor keeps every glyph on the highlight side.
             let wordCursor = discrete ? 1e9 : maskCursor
-            let lineTimed = !layout.isDynamic && !config.lineTimingOnly && !discrete
-            word.update(now:now,media:media,cursor:wordCursor,fade:fade,dark:wordDark,bright:wordBright,config:config,floatTime:config.lineTimingOnly ? -1e9 : floatTime,lineFallStartMedia:lineFallStartMedia,lineFallMultiplier:lineFallMultiplier,background:background,lifetime:wordLifetime,floatLifetime:floatLifetime,emphasisExitMedia:emphasisExitMedia,emphasisExitElapsed:exitElapsed,baseVisible:baseVisible,highlightVisible:highlightVisible,glowVisible:glowVisible,lineTimed:lineTimed,discreteOpacity:discreteOpacity,animateGradient:animateGradient,sharedInkKey:&lastSharedInkKey,sharedCGColors:&lastSharedCGColors)
-            for glyph in word.glyphs { glyph.updateBlend(active:keepHighlight || highlightHold,config:config) }
+            let lineTimed = !layout.isDynamic && !config.effects.forcesLineTiming && !discrete
+            word.update(now: now, media: media, cursor: wordCursor, fade: fade, dark: wordDark, bright: wordBright, config: config, palette: palette, reduceMotion: reduceMotion, floatTime: config.effects.forcesLineTiming ? -1e9 : floatTime, lineFallStartMedia: lineFallStartMedia, lineFallMultiplier: lineFallMultiplier, background: background, lifetime: wordLifetime, floatLifetime: floatLifetime, emphasisExitMedia: emphasisExitMedia, emphasisExitElapsed: exitElapsed, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: glowVisible, lineTimed: lineTimed, discreteOpacity: discreteOpacity, animateGradient: animateGradient, sharedInkKey: &lastSharedInkKey, sharedCGColors: &lastSharedCGColors)
+            for glyph in word.glyphs { glyph.updateBlend(active: keepHighlight || highlightHold, config: config) }
         }
         for subline in sublines {
-            subline.update(now:now,media:media,logicalX:0,cursor:1e9,fade:1,darkAlpha:0.3,brightAlpha:0.3,emphasis:nil,fontSize:layout.fontSize,config:config,float:0,background:background,subline:true,lifetime:highlightLifetime,baseVisible:baseVisible,highlightVisible:highlightVisible,glowVisible:false,lineTimed:!layout.isDynamic && !config.lineTimingOnly && !discrete,animateGradient:false)
-            subline.updateBlend(active:keepHighlight || highlightHold,config:config)
+            subline.update(now: now, media: media, logicalX: 0, cursor: 1e9, fade: 1, darkAlpha: 0.3, brightAlpha: 0.3, emphasis: nil, fontSize: layout.fontSize, config: config, palette: palette, reduceMotion: reduceMotion, float: 0, background: background, subline: true, lifetime: highlightLifetime, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: false, lineTimed: !layout.isDynamic && !config.effects.forcesLineTiming && !discrete, animateGradient: false)
+            subline.updateBlend(active: keepHighlight || highlightHold, config: config)
         }
     }
     func settled(_ time: Double) -> Bool {
@@ -1170,11 +1102,7 @@ final class GroupLayers {
     @discardableResult
     func bakeBlur(radius: Double, scale: Double, renderScale: Double = 1, context: CIContext, colorSpace: CGColorSpace? = nil, tolerance: Double = 0.02) -> Bool {
         guard radius > 0.01, scale > 0.01 else { unbakeBlur(); return false }
-        var radiusMultiplier = scale
-        if let raw = ProcessInfo.processInfo.environment["KMGCCC_BAKE_RADIUS_K"], let k = Double(raw), k > 0.01 {
-            radiusMultiplier = k
-        }
-        let effectiveRadius = radius * radiusMultiplier
+        let effectiveRadius = radius * scale
         if isBlurBaked, abs(bakedBlurRadius - radius) <= tolerance, abs(bakedBlurScale - scale) <= 0.0001 { return false }
         if isBlurBaked { unbakeBlur() }
         let bounds = root.bounds
@@ -1183,12 +1111,7 @@ final class GroupLayers {
         let pixelWidth = Int(((bounds.width + pad * 2) * scale).rounded())
         let pixelHeight = Int(((bounds.height + pad * 2) * scale).rounded())
         guard pixelWidth > 0, pixelHeight > 0, pixelWidth <= 8192, pixelHeight <= 8192 else { return false }
-        let snapshotScale: Double = {
-            guard let raw = ProcessInfo.processInfo.environment["KMGCCC_BAKE_SNAPSHOT_SCALE"],
-                  let value = Double(raw), value > 0.01, abs(value - scale) > 0.001
-            else { return scale }
-            return min(2, value)
-        }()
+        let snapshotScale = scale
         let snapshotPixelWidth = Int(((bounds.width + pad * 2) * snapshotScale).rounded())
         let snapshotPixelHeight = Int(((bounds.height + pad * 2) * snapshotScale).rounded())
         guard snapshotPixelWidth > 0, snapshotPixelHeight > 0 else { return false }
@@ -1324,23 +1247,14 @@ final class GroupLayers {
     }
 
     func updateCompositor(_ config: LyricsConfiguration) {
-        if config.channelBlend.isExplicit { root.compositingFilter = nil; compositorKey = ""; return }
-        let mode: LyricsBlendMode
-        switch config.blendMode {
-        case .normal: mode = .normal
-        case .plusLighter: mode = .plusLighter
-        case .plusDarker: mode = .plusDarker
-        case .automatic:
-            mode = config.usesCoverBlurCompositing
-                ? (config.effectiveCoverBlurProfile == .darker ? .plusDarker : .plusLighter)
-                : .normal
-        }
+        if config.appearance.compositing.channelBlend.isExplicit { root.compositingFilter = nil; compositorKey = ""; return }
+        let mode = config.appearance.compositing.surfaceBlendMode
         guard mode.rawValue != compositorKey else { return }
         compositorKey = mode.rawValue
         switch mode {
         case .plusLighter: root.compositingFilter = lighterCompositor
         case .plusDarker: root.compositingFilter = darkerCompositor
-        case .normal, .automatic: root.compositingFilter = nil
+        case .normal: root.compositingFilter = nil
         }
     }
     #elseif os(iOS)
@@ -1355,16 +1269,6 @@ final class GroupLayers {
     }
 
     private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .userInitiated)
-    private static let bakeRadiusOverrideK: Double? = {
-        guard let raw = ProcessInfo.processInfo.environment["KMGCCC_BAKE_RADIUS_K"],
-              let k = Double(raw), k > 0.01 else { return nil }
-        return k
-    }()
-    private static let bakeSnapshotScaleOverride: Double? = {
-        guard let raw = ProcessInfo.processInfo.environment["KMGCCC_BAKE_SNAPSHOT_SCALE"],
-              let value = Double(raw), value > 0.01 else { return nil }
-        return min(2, value)
-    }()
     private var blurBakeGeneration: UInt64 = 0
     private var blurBakeWorkItem: DispatchWorkItem?
     private var pendingBlurBakeKey: BlurBakeKey?
@@ -1424,34 +1328,12 @@ final class GroupLayers {
         if hasValidBlurLadder(radius: radius, scale: scale, tolerance: tolerance, contentVariant: contentVariant) {
             return false
         }
-        // A CALayer filter's `inputRadius` is interpreted in the layer's point
-        // coordinate space, so the compositor displays a blur of
-        // `radius × backingScale` effective pixels. The bake blurs in the
-        // display-scale bitmap, so it must use that same effective value or a
-        // row that switches to the live path visibly softens. Calibrated with
-        // the headless parity harness (bake vs CARenderer live render): the
-        // live edge is ~2× wider at backing scale 2.0, matching radius×scale.
-        // `KMGCCC_BAKE_RADIUS_K` overrides the multiplier for calibration.
-        let radiusMultiplier = Self.bakeRadiusOverrideK ?? scale
-        let effectiveRadius = radius * radiusMultiplier
-        // The blur needs room to expand into (in integer points), otherwise the
-        // row would be clipped at its edges instead of fading out like a live
-        // filter. Integer padding keeps the top-left crop origin exact.
+        let effectiveRadius = radius * scale
         let pad = ceil(radius * 3 + 2)
         let pixelWidth = Int(ceil((bounds.width + pad * 2) * scale))
         let pixelHeight = Int(ceil((bounds.height + pad * 2) * scale))
         guard pixelWidth > 0, pixelHeight > 0, pixelWidth <= 8192, pixelHeight <= 8192 else { return false }
-        // A/B knob: render the snapshot at the lyrics render scale and let the
-        // bake upscale it to the display, replicating the live path (content at
-        // renderScale, compositor bilinear-upscales to the display, then the
-        // filter runs in display pixels). Unset keeps the old 1:1 display-scale
-        // snapshot.
-        let snapshotScale: Double = {
-            if let override = Self.bakeSnapshotScaleOverride, abs(override - scale) > 0.001 {
-                return override
-            }
-            return scale
-        }()
+        let snapshotScale = scale
         let snapshotPixelWidth = Int(ceil((bounds.width + pad * 2) * snapshotScale))
         let snapshotPixelHeight = Int(ceil((bounds.height + pad * 2) * snapshotScale))
         guard snapshotPixelWidth > 0, snapshotPixelHeight > 0 else { return false }

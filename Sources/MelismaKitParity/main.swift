@@ -115,13 +115,13 @@ func savePNG(_ image: CGImage, _ path: String) {
     try! view.load(ttml: Data(ttml.utf8), time: 0, playing: false)
     // Match a typical window-surface configuration so the blur ramp,
     // spring and render scale reflect real-world playback.
-    view.configuration.profile = .currentPlayer
-    view.configuration.surface = .window
-    view.configuration.blur = true
-    view.configuration.spring = true
-    view.configuration.renderScale = 0.75
-    view.configuration.wordFadeWidth = 0.7
-    view.configuration.overscan = 260
+    view.configuration.behavior.timing.advanceStrategy = .adaptive
+    view.configuration.appearance.compositing.isOpaqueSurface = false
+    view.configuration.effects.isBlurEnabled = true
+    view.configuration.motion.isSpringEnabled = true
+    view.configuration.performance.renderScale = 0.75
+    view.configuration.effects.wordFadeWidth = 0.7
+    view.configuration.performance.overscan = 260
     return view
 }
 
@@ -146,7 +146,7 @@ struct MelismaKitParity {
 
     @MainActor static func runSettled(view: LyricsView, renderer: HeadlessRenderer, viewSize: CGSize, scale: CGFloat, base: Double) {
         // Settle at a fixed media position with blurred neighbours around the focus.
-        view.configuration.bakeSettledBlur = false
+        view.configuration.effects.bakesSettledBlur = false
         for i in 0..<360 {
             _ = view.render(at: base + Double(i) * (1.0 / 60.0))
         }
@@ -159,7 +159,7 @@ struct MelismaKitParity {
         print("LIVE frame: focus-blur rows: " + frameLive.groups.map { String(format: "i%d b%.2f a%d", $0.index, $0.blur, $0.active ? 1 : 0) }.joined(separator: " "))
 
         // Same position, baked mode
-        view.configuration.bakeSettledBlur = true
+        view.configuration.effects.bakesSettledBlur = true
         _ = view.render(at: base + 6.0)
         _ = view.render(at: base + 6.0)
         _ = view.render(at: base + 6.0)
@@ -178,7 +178,7 @@ struct MelismaKitParity {
     /// already settled (no seek re-animation) so only the focus transition is
     /// measured.
     @MainActor static func runTransition(view: LyricsView, renderer: HeadlessRenderer, viewSize: CGSize, scale: CGFloat, base: Double) {
-        view.configuration.bakeSettledBlur = false
+        view.configuration.effects.bakesSettledBlur = false
         // Settle at media 0 while paused.
         for i in 0..<300 {
             _ = view.render(at: base + Double(i) * (1.0 / 60.0))
@@ -205,7 +205,7 @@ struct MelismaKitParity {
         }
         print("transition focus history: " + focusHistory.enumerated().map { "\($0.offset):\($0.element)" }.joined(separator: " "))
         // Baked pass: same time sequence, starting from a fresh settle.
-        view.configuration.bakeSettledBlur = true
+        view.configuration.effects.bakesSettledBlur = true
         for i in 0..<300 {
             _ = view.render(at: base + Double(i) * (1.0 / 60.0))
         }

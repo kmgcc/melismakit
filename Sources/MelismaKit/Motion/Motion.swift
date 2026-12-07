@@ -4,20 +4,35 @@
 import Foundation
 import SwiftUI
 
-public struct SpringParameters: Equatable, Sendable {
+public struct SpringParameters: Equatable, Hashable, Codable, Sendable {
     public var mass: Double
     public var damping: Double
     public var stiffness: Double
-    public var soft: Bool
-    public init(mass: Double = 1, damping: Double = 10, stiffness: Double = 100, soft: Bool = false) {
-        self.mass = mass; self.damping = damping; self.stiffness = stiffness; self.soft = soft
+    public var isSoft: Bool
+
+    public init(mass: Double = 1, damping: Double = 10, stiffness: Double = 100, isSoft: Bool = false) {
+        self.mass = mass
+        self.damping = damping
+        self.stiffness = stiffness
+        self.isSoft = isSoft
     }
+
     var system: Spring {
-        Spring(mass:mass,stiffness:stiffness,damping:soft ? 2*sqrt(mass*stiffness) : damping,allowOverDamping:false)
+        let safeMass = max(0.01, mass.isFinite ? mass : 1)
+        let safeStiffness = max(0.01, stiffness.isFinite ? stiffness : 100)
+        let safeDamping = max(0.01, damping.isFinite ? damping : 10)
+        return Spring(
+            mass: safeMass,
+            stiffness: safeStiffness,
+            damping: isSoft ? 2 * sqrt(safeMass * safeStiffness) : safeDamping,
+            allowOverDamping: false
+        )
     }
-    public static let position = SpringParameters(mass:0.9,damping:15,stiffness:90)
-    public static let scale = SpringParameters(mass:2,damping:25,stiffness:100)
-    public static let background = SpringParameters(mass:1,damping:20,stiffness:50)
+
+    public static let position = SpringParameters(mass: 0.9, damping: 15, stiffness: 90)
+    public static let scale = SpringParameters(mass: 2, damping: 25, stiffness: 100)
+    public static let background = SpringParameters(mass: 1, damping: 20, stiffness: 50)
+
     /// A seek preview follows the same position solver family, but is always
     /// critically damped. Scrubbing must accelerate/decelerate naturally
     /// without overshooting the lyric target on every pointer sample.
@@ -28,56 +43,49 @@ public struct SpringParameters: Equatable, Sendable {
             mass: mass,
             damping: 2 * sqrt(mass * stiffness),
             stiffness: stiffness,
-            soft: true
+            isSoft: true
         )
     }
+
     /// Maps high-level duration and bounce controls relative to the default
-    /// position spring while preserving its damping ratio before bounce
-    /// shaping. The default pair is mapped explicitly too, so configured
-    /// values and renderer curves always follow the same solver path.
+    /// position spring while preserving its damping ratio before bounce shaping.
     public static func positionOverride(
         duration: Double,
         bounce: Double,
-        // Keep these solver reference values aligned with the public AMLL
-        // implementation. They are not the settings defaults: the public
-        // defaults may change independently, while the control mapping must
-        // continue to produce the same physical curve for the same values.
         referenceDuration: Double = 0.5,
         referenceBounce: Double = 0.3
     ) -> Self {
-        let resolvedDuration = min(1.2,max(0.3,duration.isFinite ? duration : referenceDuration))
-        let resolvedBounce = min(3.25,max(-0.25,bounce.isFinite ? bounce : referenceBounce))
-        let speedRatio = referenceDuration/resolvedDuration
+        let resolvedDuration = min(1.5, max(0.2, duration.isFinite ? duration : referenceDuration))
+        let resolvedBounce = min(3.25, max(-0.25, bounce.isFinite ? bounce : referenceBounce))
+        let speedRatio = referenceDuration / resolvedDuration
         let base = Self.position
-        let stiffness = min(5_000,max(8,base.stiffness*speedRatio*speedRatio))
-        var damping = base.damping*speedRatio
-        let bounceOffset = resolvedBounce-referenceBounce
+        let stiffness = min(5_000, max(8, base.stiffness * speedRatio * speedRatio))
+        var damping = base.damping * speedRatio
+        let bounceOffset = resolvedBounce - referenceBounce
         if bounceOffset > 0 {
-            let primary = min(1,bounceOffset)
-            // AMLL compresses the primary bounce range quadratically. A cubic
-            // here made the new 0.55/0.75 default almost critically damped,
-            // which looked like a plain translation and removed the settle
-            // back that the settings promise.
-            damping *= 1-pow(primary,2)*0.55
-            let extraRange = max(0.001,3.25-referenceBounce-1)
-            let extra = min(1,max(0,bounceOffset-1)/extraRange)
-            damping *= 1-extra*0.35
+            let primary = min(1, bounceOffset)
+            damping *= 1 - pow(primary, 2) * 0.55
+            let extraRange = max(0.001, 3.25 - referenceBounce - 1)
+            let extra = min(1, max(0, bounceOffset - 1) / extraRange)
+            damping *= 1 - extra * 0.35
         } else if bounceOffset < 0 {
-            let range = max(0.001,referenceBounce-(-0.25))
-            damping *= 1+sqrt(min(1,-bounceOffset/range))*1.15
+            let range = max(0.001, referenceBounce - (-0.25))
+            damping *= 1 + sqrt(min(1, -bounceOffset / range)) * 1.15
         }
-        return Self(mass:base.mass,damping:min(260,max(0.8,damping)),stiffness:stiffness,soft:false)
+        return Self(mass: base.mass, damping: min(260, max(0.8, damping)), stiffness: stiffness, isSoft: false)
     }
+
     /// Convenience spelling for the high-level duration/bounce controls.
     public static func position(duration: Double, bounce: Double) -> Self {
         positionOverride(duration: duration, bounce: bounce)
     }
-    static func position(interval: Double?, slow: Bool, end: Bool, profile: LyricsProfile) -> Self {
+
+    static func position(interval: Double?, slow: Bool, end: Bool, strategy: LyricsAdvanceStrategy) -> Self {
         if slow || interval == nil { return .position }
-        if end && profile == .upstream { return Self(mass:0.9,damping:22,stiffness:140) }
-        let ratio = pow(max(0,1 - (min(800,max(100,interval!*1000))-100)/700),0.2)
-        let k = 170 + ratio*50
-        return Self(mass:0.9,damping:2.2*sqrt(k),stiffness:k)
+        if end && strategy == .conservative { return Self(mass: 0.9, damping: 22, stiffness: 140) }
+        let ratio = pow(max(0, 1 - (min(800, max(100, interval! * 1000)) - 100) / 700), 0.2)
+        let k = 170 + ratio * 50
+        return Self(mass: 0.9, damping: 2.2 * sqrt(k), stiffness: k)
     }
 }
 
@@ -210,9 +218,9 @@ func exitCatchUpTime(start: Double, end: Double, elapsed: Double, duration: Doub
     return min(end,start+t+max(0,remaining-d)*pow(t/d,2))
 }
 
-/// Samples the karaoke mask without adding a trailing filter.  The host clock
+/// Samples the karaoke mask without adding a trailing filter. The host clock
 /// is already authoritative; smoothing the sampled position makes imprecise
-/// LDDC line timing look late and can leave a word visibly stuck behind audio.
+/// line timing look late and can leave a word visibly stuck behind audio.
 /// Anticipation through authored gaps is handled by `MaskPath`, before this
 /// sampler, and remains bounded to the source timing.
 struct HighlightSmoother {
@@ -403,20 +411,27 @@ public struct InterludeSample: Codable, Sendable {
     public var walk: [Double]
 }
 
-func interludeSample(elapsed: Double, duration: Double, profile: LyricsProfile) -> InterludeSample {
-    guard duration > 0, elapsed >= 0, elapsed <= duration else { return .init(scale:0,opacity:0,walk:[0,0,0]) }
-    let breathe = duration/ceil(duration/(profile == .upstream ? 4.5 : 1.5))
-    var scale = sin(1.5 * .pi - elapsed/breathe*2*(profile == .upstream ? .pi : 1))/20 + 1
-    if elapsed < 2 { scale *= 1-pow(2,-10*elapsed/2) }
-    var opacity = Curves.clamp((elapsed-0.5)/0.5)
-    let remaining = duration-elapsed
-    if remaining < 0.75 {
-        let x = (0.75-remaining)/0.75/2, c2 = 1.70158*1.525
-        let ease = pow(2*x,2)*((c2+1)*2*x-c2)/2
-        scale *= 1-ease
+func interludeSample(elapsed: Double, duration: Double, reduceMotion: Bool = false) -> InterludeSample {
+    guard duration > 0, elapsed >= 0, elapsed <= duration else { return .init(scale: 0, opacity: 0, walk: [0, 0, 0]) }
+    let remaining = duration - elapsed
+    var opacity = Curves.clamp((elapsed - 0.5) / 0.5)
+    if remaining < 0.375 { opacity *= Curves.clamp(remaining / 0.375) }
+
+    var scale: Double
+    if reduceMotion {
+        scale = 1.0
+    } else {
+        let breathe = duration / ceil(duration / 1.5)
+        scale = sin(1.5 * .pi - elapsed / breathe * 2) / 20 + 1
+        if elapsed < 2 { scale *= 1 - pow(2, -10 * elapsed / 2) }
+        if remaining < 0.75 {
+            let x = (0.75 - remaining) / 0.75 / 2, c2 = 1.70158 * 1.525
+            let ease = pow(2 * x, 2) * ((c2 + 1) * 2 * x - c2) / 2
+            scale *= 1 - ease
+        }
     }
-    if remaining < 0.375 { opacity *= Curves.clamp(remaining/0.375) }
-    let d = duration-0.75
+
+    let d = duration - 0.75
     let walk: [Double] = (0..<3).map { i in
         guard d > 0 else { return 0.25 }
         let indexOffset = Double(i) * d / 3
@@ -424,5 +439,5 @@ func interludeSample(elapsed: Double, duration: Double, profile: LyricsProfile) 
         let candidate = normalized * 0.75
         return max(0.25, min(1, candidate))
     }
-    return .init(scale:max(0,scale)*0.7,opacity:opacity,walk:walk)
+    return .init(scale: max(0, scale) * 0.7, opacity: opacity, walk: walk)
 }

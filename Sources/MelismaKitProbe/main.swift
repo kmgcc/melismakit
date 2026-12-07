@@ -117,8 +117,8 @@ private func parseArgs() -> Options {
     _ = NSApplication.shared
     let view = LyricsView(frame: NSRect(x: 0, y: 0, width: o.width, height: o.height))
     view.automaticDisplayUpdates = false
-    if o.core { view.configuration.surface = .coreReference }
-    if o.upstream { view.configuration.profile = .upstream }
+    if o.core { view.configuration.appearance.compositing.isOpaqueSurface = false }
+    if o.upstream { view.configuration.behavior.timing.advanceStrategy = .conservative }
 
     let time = o.time ?? (o.scale != nil || o.file == nil ? 10 : 8)
     try view.load(ttml: ttml, time: o.paused ? time : 0, playing: !o.paused, hostTime: 0)
@@ -130,7 +130,9 @@ private func parseArgs() -> Options {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     try encoder.encode(frames).write(to: output.appendingPathComponent("trace.json"))
-    try encoder.encode(view.diagnosticTimings).write(to: output.appendingPathComponent("timing.json"))
+    if let doc = view.document {
+        try encoder.encode(doc.groups).write(to: output.appendingPathComponent("timing.json"))
+    }
     if let image = view.snapshotImage(),
        let dest = CGImageDestinationCreateWithURL(output.appendingPathComponent("frame.png") as CFURL, UTType.png.identifier as CFString, 1, nil) {
         CGImageDestinationAddImage(dest, image, nil)
