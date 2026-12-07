@@ -263,4 +263,41 @@ final class Phase2CoreAPITests: XCTestCase {
         XCTAssertEqual(LyricsPalette.dark.secondary.alpha, LyricsPalette.dark.mainInactive.alpha, accuracy: 0.0001)
         XCTAssertEqual(LyricsPalette.light.secondary.alpha, LyricsPalette.light.mainInactive.alpha, accuracy: 0.0001)
     }
+
+    @MainActor
+    func testMaskCursorNeverMovesBackwardAcrossShortWordAndEarlyExit() throws {
+        let ttml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+          <body dur="03:30.000">
+            <div>
+              <p begin="03:22.810" end="03:23.740" ttm:agent="v1" itunes:key="L69"><span begin="03:22.810" end="03:23.010">Cause</span> <span begin="03:23.010" end="03:23.360">above</span> <span begin="03:23.360" end="03:23.500">the</span> <span begin="03:23.500" end="03:23.740">rain</span></p>
+              <p begin="03:23.740" end="03:25.090" ttm:agent="v1" itunes:key="L70"><span begin="03:23.740" end="03:24.150">Above</span> <span begin="03:24.150" end="03:24.210">the</span> <span begin="03:24.210" end="03:25.090">clouds</span></p>
+              <p begin="03:25.120" end="03:25.840" ttm:agent="v1" itunes:key="L71"><span begin="03:25.120" end="03:25.180">It</span> <span begin="03:25.180" end="03:25.590">always</span> <span begin="03:25.590" end="03:25.840">bright</span></p>
+            </div>
+          </body>
+        </tt>
+        """
+        let doc = try TTMLDecoder().decode(Data(ttml.utf8))
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 920, height: 700))
+        view.automaticDisplayUpdates = false
+        view.configuration = LyricsConfiguration()
+        view.install(document: doc, mediaDuration: 210, time: 203.0, playing: true, hostTime: 10.0)
+
+        var started = false
+        var previousMask: Double = -.infinity
+        var backwardDrop: (t: Double, active: Bool, prev: Double, cur: Double)?
+        for step in 0...140 {
+            let dt = Double(step) * (1.0 / 60.0)
+            let frame = view.render(at: 10.0 + dt)
+            let g1 = frame.groups[1]
+            if g1.active { started = true }
+            guard started else { continue }
+            if g1.maskPosition < previousMask - 0.5 {
+                backwardDrop = (203.0 + dt, g1.active, previousMask, g1.maskPosition)
+                break
+            }
+            previousMask = max(previousMask, g1.maskPosition)
+        }
+        XCTAssertNil(backwardDrop, "Mask cursor moved backward: \(String(describing: backwardDrop))")
+    }
 }

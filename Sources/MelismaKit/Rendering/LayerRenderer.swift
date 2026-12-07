@@ -774,7 +774,7 @@ final class LineLayers {
         }
         let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha + (1 - darkAlpha) * highlightLifetime) : ((background ? 0.4 : 0.28) + (background ? 0.6 : 0.72) * highlightLifetime)
         let dark = smooth ? darkAlpha : bright
-        let target = playing && active ? mask.anticipatedPosition(at: media, amount: config.resolvedHighlightAnticipation) : mask.position(at: media)
+        let target = playing && visualActive ? mask.anticipatedPosition(at: media, amount: config.resolvedHighlightAnticipation) : mask.position(at: media)
         let maskCursor = smooth
             ? cursor.sample(target: target, now: now, playing: playing && visualActive, reset: seek, fadeWidth: fade)
             : mask.position(at: media)
