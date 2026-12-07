@@ -282,9 +282,19 @@ final class GlyphLayers {
                 baseOpacity = baseVisible ? bgScale : 0
                 highlightOpacity = highlightVisible ? lifetime * bgScale : 0
             } else if subline {
-                baseColor = palette.secondary
-                highColor = palette.secondary
-                baseOpacity = baseVisible ? bgScale : 0
+                if lineTimed {
+                    baseColor = palette.effectiveLineTimingSecondary
+                    highColor = palette.effectiveLineTimingSecondary
+                    baseOpacity = baseVisible ? bgScale : 0
+                } else {
+                    let mainRefAlpha = palette.mainInactive.sanitized.alpha
+                    let secAlpha = palette.secondary.sanitized.alpha
+                    let ratio = mainRefAlpha > 0.001 ? (secAlpha / mainRefAlpha) : 1
+                    let unifiedAlpha = min(1, max(0, darkAlpha * ratio * bgScale))
+                    baseColor = palette.secondary.withAlpha(1)
+                    highColor = baseColor
+                    baseOpacity = baseVisible ? unifiedAlpha : 0
+                }
                 highlightOpacity = 0
             } else {
                 let scaledDark = darkAlpha * bgScale
@@ -793,7 +803,7 @@ final class LineLayers {
             for glyph in word.glyphs { glyph.updateBlend(active: keepHighlight || highlightHold, config: config) }
         }
         for subline in sublines {
-            subline.update(now: now, media: media, logicalX: 0, cursor: 1e9, fade: 1, darkAlpha: 0.3, brightAlpha: 0.3, emphasis: nil, fontSize: layout.fontSize, config: config, palette: palette, reduceMotion: reduceMotion, float: 0, background: background, subline: true, lifetime: highlightLifetime, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: false, lineTimed: !layout.isDynamic && !config.effects.forcesLineTiming && !discrete, animateGradient: false)
+            subline.update(now: now, media: media, logicalX: 0, cursor: 1e9, fade: 1, darkAlpha: dark, brightAlpha: bright, emphasis: nil, fontSize: layout.fontSize, config: config, palette: palette, reduceMotion: reduceMotion, float: 0, background: background, subline: true, lifetime: highlightLifetime, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: false, lineTimed: !layout.isDynamic && !config.effects.forcesLineTiming && !discrete, animateGradient: false)
             subline.updateBlend(active: keepHighlight || highlightHold, config: config)
         }
     }
