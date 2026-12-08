@@ -5,14 +5,17 @@ internal struct FluidBackdropState: Equatable, Sendable {
     /// Rolling 4-sample window interval (~66.7ms) to reject single-buffer FFT spikes frame-rate-independently.
     static let audioSampleInterval: Double = 1.0 / 60.0
     /// Leaky peak-hold decay time constants (seconds) per musical band.
-    static let bassDecayTau: Double = 0.85
-    static let lowMidDecayTau: Double = 1.65
-    static let midHighDecayTau: Double = 8.0
-    static let presenceDecayTau: Double = 1.65
+    /// Short enough that consecutive beats read as separate pulses.
+    static let bassDecayTau: Double = 0.5
+    static let lowMidDecayTau: Double = 0.9
+    static let midHighDecayTau: Double = 2.5
+    static let presenceDecayTau: Double = 0.9
     /// Fast decay while idle-paused so audio energy settles cleanly within ~1.2s.
     static let pauseAudioDecayTau: Double = 0.28
-    /// Smooth follower time constant (seconds) tracking the peak-hold envelope.
-    static let audioFollowTau: Double = 0.085
+    /// Follower time constants (seconds). A short attack brings a hit to the screen within
+    /// a couple of frames; the longer release keeps the fall silky instead of twitchy.
+    static let audioAttackTau: Double = 0.022
+    static let audioReleaseTau: Double = 0.12
     /// Motion velocity smoothing time constants (seconds) for smooth ~1.0s exhale/inhale on pause/resume.
     static let motionAccelerateTau: Double = 0.28
     static let motionDecelerateTau: Double = 0.45
@@ -192,12 +195,12 @@ internal struct FluidBackdropState: Equatable, Sendable {
             }
         }
 
-        // Stage 3: Smooth follower tracking held peak
+        // Stage 3: Asymmetric follower tracking held peak (fast attack, slow release)
         smoothedAudio = BackdropAudioEnergy(
-            bass: Self.smoothStep(current: smoothedAudio.bass, target: heldAudio.bass, dt: dt, tau: Self.audioFollowTau),
-            lowMid: Self.smoothStep(current: smoothedAudio.lowMid, target: heldAudio.lowMid, dt: dt, tau: Self.audioFollowTau),
-            midHigh: Self.smoothStep(current: smoothedAudio.midHigh, target: heldAudio.midHigh, dt: dt, tau: Self.audioFollowTau),
-            presence: Self.smoothStep(current: smoothedAudio.presence, target: heldAudio.presence, dt: dt, tau: Self.audioFollowTau)
+            bass: Self.follow(current: smoothedAudio.bass, target: heldAudio.bass, dt: dt),
+            lowMid: Self.follow(current: smoothedAudio.lowMid, target: heldAudio.lowMid, dt: dt),
+            midHigh: Self.follow(current: smoothedAudio.midHigh, target: heldAudio.midHigh, dt: dt),
+            presence: Self.follow(current: smoothedAudio.presence, target: heldAudio.presence, dt: dt)
         )
         if heldAudio == .zero && smoothedAudio.peak < Self.settleThreshold {
             smoothedAudio = .zero
@@ -284,5 +287,9 @@ internal struct FluidBackdropState: Equatable, Sendable {
         guard tau > 1e-6 else { return target }
         let alpha = Float(1.0 - exp(-dt / tau))
         return current + (target - current) * alpha
+    }
+
+    private static func follow(current: Float, target: Float, dt: Double) -> Float {
+        smoothStep(current: current, target: target, dt: dt, tau: target > current ? audioAttackTau : audioReleaseTau)
     }
 }

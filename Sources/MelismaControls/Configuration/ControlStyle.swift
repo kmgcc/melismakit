@@ -118,14 +118,24 @@ public enum ControlReduceMotionBehavior: String, CaseIterable, Hashable, Codable
 /// Visual styling and feedback options for transport controls.
 public struct ControlStyle: Equatable, Hashable, Sendable {
     private static let defaultColorTransitionDuration: TimeInterval = 0.35
+    private static let defaultDisabledOpacity: Double = 0.35
 
     private var _colorTransitionDuration: TimeInterval
+    private var _disabledOpacity: Double
 
     /// Symbol fill color when enabled. Defaults to `.primary`.
     public var tintColor: ControlColor
 
-    /// Symbol fill color when disabled. Defaults to `.tertiary`.
-    public var disabledColor: ControlColor
+    /// Optional explicit symbol fill color when disabled.
+    /// When `nil` (the default), disabled controls preserve `tintColor` at `disabledOpacity`.
+    public var disabledColor: ControlColor?
+
+    /// Opacity multiplier applied to `tintColor` when disabled and `disabledColor == nil`.
+    /// Defaults to `0.35`. Clamped to `0...1`.
+    public var disabledOpacity: Double {
+        get { _disabledOpacity }
+        set { _disabledOpacity = Self.sanitizeOpacity(newValue) }
+    }
 
     /// Duration in seconds for animated color transitions. Defaults to `0.35`. Clamped to `>= 0`.
     public var colorTransitionDuration: TimeInterval {
@@ -141,13 +151,15 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
 
     public init(
         tintColor: ControlColor = .primary,
-        disabledColor: ControlColor = .tertiary,
+        disabledColor: ControlColor? = nil,
+        disabledOpacity: Double = 0.35,
         colorTransitionDuration: TimeInterval = 0.35,
         blendMode: ControlBlendMode = .normal,
         hapticFeedback: ControlHapticFeedback = .automatic
     ) {
         self.tintColor = tintColor
         self.disabledColor = disabledColor
+        self._disabledOpacity = Self.sanitizeOpacity(disabledOpacity)
         self._colorTransitionDuration = Self.sanitizeDuration(colorTransitionDuration)
         self.blendMode = blendMode
         self.hapticFeedback = hapticFeedback
@@ -158,5 +170,10 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
     private static func sanitizeDuration(_ value: TimeInterval) -> TimeInterval {
         guard value.isFinite else { return defaultColorTransitionDuration }
         return max(0, value)
+    }
+
+    private static func sanitizeOpacity(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultDisabledOpacity }
+        return min(1, max(0, value))
     }
 }

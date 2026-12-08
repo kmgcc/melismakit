@@ -32,6 +32,7 @@ internal final class FluidBackdropRenderer {
 
     static let artworkResolution: Int = 256
     static let minQuarterDimension: Int = 64
+    static let maxQuarterDimension: Int = 256
 
     let device: MTLDevice
     private let commandQueue: MTLCommandQueue
@@ -523,8 +524,19 @@ internal final class FluidBackdropRenderer {
     }
 
     private func ensureQuarterTextures(forTargetWidth targetWidth: Int, targetHeight: Int) throws {
-        let desiredW = max(Self.minQuarterDimension, max(targetWidth, 1) / 4)
-        let desiredH = max(Self.minQuarterDimension, max(targetHeight, 1) / 4)
+        let rawW = max(Self.minQuarterDimension, max(targetWidth, 1) / 4)
+        let rawH = max(Self.minQuarterDimension, max(targetHeight, 1) / 4)
+        let maxRaw = max(rawW, rawH)
+        let desiredW: Int
+        let desiredH: Int
+        if maxRaw > Self.maxQuarterDimension {
+            let downscale = Double(Self.maxQuarterDimension) / Double(maxRaw)
+            desiredW = max(Self.minQuarterDimension, Int((Double(rawW) * downscale).rounded()))
+            desiredH = max(Self.minQuarterDimension, Int((Double(rawH) * downscale).rounded()))
+        } else {
+            desiredW = rawW
+            desiredH = rawH
+        }
 
         if composedTex != nil && blurredTex != nil && quarterSize.width == desiredW && quarterSize.height == desiredH {
             return

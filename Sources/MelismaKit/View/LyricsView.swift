@@ -34,19 +34,25 @@ private enum LyricsEntryAnimation: Equatable {
     case wake
 }
 
-/// Some Apple/AMLL exports declare word timing but wrap an entire lyric line
-/// in one timed span. There is no authored word boundary to render, but
-/// keeping the line in the line-timed layout makes its vertical float move as
-/// one block. In that narrow case the layout engine may distribute the single
-/// span across its visible tokens for presentation only. The document's source
-/// ranges and seek semantics remain untouched.
+/// Only lines with real word/ruby boundaries — or isolated single-word lines
+/// inside an already word-timed document — use word-level sweep timing.
+/// Line-timed documents and multi-word single-span lines stay on whole-line
+/// highlighting instead of synthesizing pseudo word-by-word sweep.
 func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     if line.hasEffectiveWordTiming { return true }
-    guard (document.declaredTimingMode ?? document.effectiveTimingMode) == .word,
+    guard document.effectiveTimingMode == .word,
           line.isWordTimed,
           line.words.count == 1,
-          let text = line.words.first?.text else { return false }
-    return text.lazy.filter { !$0.isWhitespace }.count > 1
+          let raw = line.words.first?.text else { return false }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+    let hasCJKOrKana = trimmed.unicodeScalars.contains {
+        (0x2E80...0x9FFF).contains($0.value)
+            || (0xAC00...0xD7AF).contains($0.value)
+            || (0xF900...0xFAFF).contains($0.value)
+            || (0x3040...0x30FF).contains($0.value)
+    }
+    return !hasCJKOrKana || trimmed.count <= 3
 }
 
 /// Reusable, layer-backed native lyrics surface for macOS (AppKit) and iOS (UIKit).
@@ -100,6 +106,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     /// Title of the built-in item that copies the clicked or pressed row.
     public var copyLyricsMenuTitle = "Copy lyrics"
+    /// Title of the built-in item that shows or hides the translation rows.
+    public var translationMenuTitle = "Translation"
+    /// Title of the built-in item that shows or hides the romanization rows.
+    public var romanizationMenuTitle = "Romanization"
+    /// Shows the built-in translation / romanization row toggles whenever the document carries those layers.
+    public var showsRowVisibilityMenuItems = true
+    /// Reports a built-in row visibility toggle so the host can mirror it into its own configuration.
+    public var onRowVisibilityChange: ((LyricsRowVisibility) -> Void)?
     /// Host items appended to the context menu with exact row/whitespace context.
     public var contextMenuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
 
@@ -166,6 +180,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     var blurBakedGroupIndices: [Int] {
         groups.filter { $0.isBlurBaked && !$0.active }.map(\.index)
     }
+    var rasterizedGroupIndices: [Int] {
+        groups.filter(\.isRasterized).map(\.index)
+    }
+    #if os(macOS)
+    var isContentScaledFilterIsolationActive: Bool {
+        contentScaledFilterIsolation
+    }
+    #endif
     var hasPendingBlurBake: Bool {
         groups.contains(where: \.isBlurBakePending)
     }
@@ -176,6 +198,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
     }
     #endif
+
+    /// When hosted inside SwiftUI `LyricsPlayer`, surface-level blending is applied
+    /// directly via SwiftUI `.blendMode(...)` against the sibling backdrop view rather
+    /// than per-row `CALayer.compositingFilter` (which cannot cross NSView boundaries).
+    var defersSurfaceBlendToHost = false
 
     private var hostMediaDuration: Double?
     private var outroController = OutroController()
@@ -247,12 +274,18 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var lastBackdropColor: LyricsColor?
     private var hasAppliedBackdropColor = false
     private var lastContentOpacity: Double?
+    #if os(macOS)
+    private var contentScaledFilterIsolation = false
+    private var lastContentRasterizationScale = CGFloat.nan
+    #endif
     private var lastBottomText: String?
     private var lastBottomFontSize: CGFloat?
     private var lastBottomContentsScale: CGFloat?
     private var lastBottomColor: LyricsColor?
     private var lastBottomFrame: CGRect?
     private var dotsHidden: Bool?
+    /// Upward offset currently applied to the content layer during an outro exit.
+    private var currentExitOffset: Double = 0
 
     private var effectiveFontSize: Double {
         configuration.resolvedFontSize(for: bounds.width)
@@ -844,13 +877,47 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             content.frame = bounds
             lastContentFrame = bounds
         }
+        #if os(macOS)
+        // Core Animation's macOS `CIGaussianBlur` filter snaps its expanded
+        // offscreen extent to screen pixels, causing ±0.9 px sawtooth jitter
+        // during radius ramps whenever an ancestor layer applies a non-unit
+        // scale (e.g. SwiftUI `.scaleEffect` or zoomed preview containers).
+        // Rasterizing `content` at native `backingScale` before the ancestor
+        // transform executes every `CIGaussianBlur` in 1:1 backing space with
+        // 0.00 px drift while leaving normal 1:1 windows untouched.
+        let ancestorScale: Double = {
+            guard hostLayer.superlayer != nil else { return 1.0 }
+            let mapped = hostLayer.convert(CGRect(x: 0, y: 0, width: 100, height: 100), to: nil)
+            let avg = (abs(Double(mapped.width)) + abs(Double(mapped.height))) * 0.005
+            return (avg.isFinite && avg > 0.01) ? avg : 1.0
+        }()
+        let isolateScaledBlur = abs(ancestorScale - 1.0) > 0.005
+        if contentScaledFilterIsolation != isolateScaledBlur {
+            contentScaledFilterIsolation = isolateScaledBlur
+            content.shouldRasterize = isolateScaledBlur
+        }
+        if isolateScaledBlur {
+            let targetRasterScale = max(0.5, CGFloat(backingScale))
+            if !lastContentRasterizationScale.isFinite || abs(lastContentRasterizationScale - targetRasterScale) > 0.0001 {
+                content.rasterizationScale = targetRasterScale
+                lastContentRasterizationScale = targetRasterScale
+            }
+        }
+        #endif
         let backdropColor = configuration.appearance.backdropColor
         if !hasAppliedBackdropColor || lastBackdropColor != backdropColor {
             hostLayer.backgroundColor = backdropColor?.cgColor
             lastBackdropColor = backdropColor
             hasAppliedBackdropColor = true
         }
-        let effectiveContentOpacity = configuration.resolvedContentOpacity * outroController.opacity
+        let exitProgress = outroController.exitProgress
+        // The exit is carried by its travel: rows stay opaque while they move and fade only
+        // as they leave the viewport. Under Reduce Motion there is no movement, so the
+        // `fadeDuration` curve stands in for it.
+        let outroOpacity = reduceMotion
+            ? outroController.opacity
+            : Self.exitOpacityFactor(exitProgress)
+        let effectiveContentOpacity = configuration.resolvedContentOpacity * outroOpacity
         if lastContentOpacity.map({ abs($0 - effectiveContentOpacity) > 0.0001 }) ?? true {
             content.opacity = Float(effectiveContentOpacity)
             lastContentOpacity = effectiveContentOpacity
@@ -1019,7 +1086,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let maxBlur = configuration.resolvedMaxBlurRadius
         let blurTransition = reduceMotion ? 0 : configuration.resolvedBlurTransition
         #if os(macOS)
-        var bakeBudget = groups.contains(where: \.isBlurBakePending) ? 0 : 1
+        let deferBakeForFocus = focusTransition || (clock.isPlaying && lastFocusTime.map { (now - $0) < 0.06 } == true)
+        var bakeBudget = (deferBakeForFocus || groups.contains(where: \.isBlurBakePending)) ? 0 : 1
         #elseif os(iOS)
         let deferBakeForFocus = focusTransition || (clock.isPlaying && lastFocusTime.map { (now - $0) < 0.06 } == true)
         var bakeBudget = (deferBakeForFocus || groups.contains(where: \.isBlurBakePending)) ? 0 : 1
@@ -1105,7 +1173,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 let remaining = max(0, wordEnd - group.exitMedia)
                 let duration = max(configuration.resolvedCatchUpMinimum, min(configuration.resolvedCatchUpMaximum, remaining))
                 let catchUpDuration = max(0.001, min(duration, remaining))
-                let discreteHighlight = configuration.usesDiscreteHighlight
+                let isLineTimedGroup = configuration.effects.forcesLineTiming
+                    || (!group.main.layout.isDynamic && !(group.background?.layout.isDynamic ?? false))
+                let discreteHighlight = configuration.usesDiscreteHighlight || isLineTimedGroup
                 highlightFadeDuration = discreteHighlight ? nil : max(configuration.resolvedExitFade, duration * 1.5)
                 if !discreteHighlight,
                    !parallelHighlight,
@@ -1171,7 +1241,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             group.opacity.set(passed ? 0 : groupAlpha, at: now)
             let groupOpacity = Float(group.opacity.value(now))
             let groupBounds = CGRect(x: 0, y: 0, width: bounds.width, height: heights[i])
-            group.updateCompositor(configuration)
+            group.updateCompositor(configuration, deferSurfaceBlend: defersSurfaceBlendToHost)
             let blur = group.blur.value(now)
             let duet = i < preparedIsDuet.count ? preparedIsDuet[i] : false
             let x = duet ? bounds.width - pad - group.layout.main.width : pad
@@ -1246,7 +1316,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let active = group.active
             let presentationActive = snapshot.playing.contains(i) || snapshot.highlighted.contains(i)
             #if os(macOS)
-            let canRasterize = group.isVisible
+            // Core Animation's `shouldRasterize` on a layer carrying a live
+            // `CIGaussianBlur` filter shifts rendered pixels by
+            // `-1 / rasterizationScale` points (nearly 2 px at low `renderScale`)
+            // and alters blur luminance, causing visible jitter whenever rows
+            // settle or focus advances. Only rasterize unblurred rows; settled
+            // blurred rows are cached via off-main-thread blur baking instead.
+            let canRasterize = blur <= 0.01
+                && group.isVisible
                 && !active
                 && !presentationActive
                 && !highlightHold
@@ -1254,7 +1331,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !seek
                 && !entryMotionActive
                 && !group.isReflowing
-                && group.blur.settled(now)
                 && (group.isRasterized || group.settled(now))
             let canBake = group.isVisible
                 && !active
@@ -1265,7 +1341,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !entryMotionActive
                 && !group.isReflowing
                 && group.blur.settled(now)
-                && !clock.isPlaying
                 && blur > 0.01
                 && configuration.effects.bakesSettledBlur
                 && !group.isHovered
@@ -1364,12 +1439,23 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 }
             }
             #if os(macOS)
-            if canBake, bakeBudget > 0,
-               group.bakeBlur(radius: blur, scale: backingScale, renderScale: renderScale, context: imageContext, colorSpace: displayColorSpace, tolerance: 0.12) {
+            if canBake, !builtContentThisFrame, bakeBudget > 0,
+               group.bakeBlur(
+                   radius: blur,
+                   scale: backingScale,
+                   renderScale: renderScale,
+                   context: imageContext,
+                   colorSpace: displayColorSpace,
+                   tolerance: 0.12,
+                   allowSynchronousSnapshot: !clock.isPlaying,
+                   allowOffscreenGlyphDraw: !configuration.appearance.compositing.channelBlend.isExplicit
+               ) {
                 bakeBudget -= 1
             }
             if !group.isBlurBaked {
-                if blur > 0.01 && abs(blur - group.appliedBlur) > 0.001 {
+                let blurDelta = abs(blur - group.appliedBlur)
+                let settledExact = group.blur.settled(now) && blurDelta > 0.001
+                if blur > 0.01 && (blurDelta > 0.04 || group.appliedBlur <= 0.01 || settledExact) {
                     if group.blurFilter == nil { group.blurFilter = CIFilter(name: "CIGaussianBlur") }
                     group.blurFilter?.setValue(blur, forKey: kCIInputRadiusKey)
                     group.root.filters = group.blurFilter.map { [$0.copy() as! CIFilter] }
@@ -1379,8 +1465,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     group.appliedBlur = 0
                 }
             }
-            let rasterizeEligible = canRasterize && !group.isBlurBaked
-            group.setRasterized(rasterizeEligible, scale: scale)
+            let rasterizeEligible = canRasterize && !group.isBlurBaked && !isolateScaledBlur
+            // Always rasterize unblurred rows at native `backingScale` rather
+            // than `backingScale * renderScale`: glyph bitmaps are already
+            // cached at `scale`, and rasterizing a settled row at a coarser
+            // grid shifts position and softens text when toggling hover.
+            group.setRasterized(rasterizeEligible, scale: backingScale)
             #elseif os(iOS)
             if inactiveBlurEligible,
                blurTarget > 0.01,
@@ -1392,7 +1482,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 bakeBudget -= 1
             }
             let rasterizeEligible = canRasterize && !group.isBlurBaked
-            group.setRasterized(rasterizeEligible, scale: scale)
+            // Always rasterize unblurred rows at native `backingScale` rather
+            // than `backingScale * renderScale`: glyph bitmaps are already
+            // cached at `scale`, and rasterizing a settled row at a coarser
+            // grid shifts position and softens text when toggling hover.
+            group.setRasterized(rasterizeEligible, scale: backingScale)
             #endif
             frames.append(.init(index: i, y: y, height: heights[i], scale: ms, backgroundScale: bs, backgroundSlide: 0, opacity: group.opacity.value(now), blur: blur, active: group.active, maskPosition: group.main.renderedCursor))
             if target + layoutHeights[i] >= 0 && !seekCascade { stagger += baseDelay; if i >= focus { baseDelay /= 1.05 } }
@@ -1468,6 +1562,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 lastBottomFrame = bottomFrame
             }
         }
+        let contentBottom = (frames.last.map { $0.y + $0.height } ?? 0) + (footerText.isEmpty ? 0 : fontSize * 3)
+        let exitOffset = exitProgress * max(bounds.height, contentBottom)
+        let contentFrame = bounds.offsetBy(dx: 0, dy: -exitOffset)
+        if lastContentFrame != contentFrame {
+            content.frame = contentFrame
+            lastContentFrame = contentFrame
+        }
+        currentExitOffset = exitOffset
         CATransaction.commit()
         if let changedOutroState {
             onOutroStateChange?(changedOutroState)
@@ -1793,19 +1895,28 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     public func groupIndex(at point: CGPoint) -> Int? {
         let now = previousHost ?? CACurrentMediaTime()
+        // Rows move with the content layer during an outro exit, so hit-testing uses content coordinates.
+        let local = CGPoint(x: point.x, y: point.y + currentExitOffset)
         if let group = groups.first(where: { group in
             guard group.opacity.value(now) > 0.01 else { return false }
             let reveal = group.reveal.value(now)
             let height = group.layout.collapsedHeight
                 + (group.layout.expandedHeight - group.layout.collapsedHeight) * reveal
             let y = group.y.value(now)
-            return point.y >= y && point.y < y + height
+            return local.y >= y && local.y < y + height
         }) {
             return group.index
         }
         return lastFrame?.groups.first {
-            $0.opacity > 0.01 && point.y >= $0.y && point.y < $0.y + $0.height
+            $0.opacity > 0.01 && local.y >= $0.y && local.y < $0.y + $0.height
         }?.index
+    }
+
+    /// Keeps the content opaque through the first half of the exit travel, then fades it
+    /// out as it crosses the top edge, so the movement carries the exit.
+    private static func exitOpacityFactor(_ progress: Double) -> Double {
+        let t = min(1, max(0, (progress - 0.45) / 0.5))
+        return 1 - t * t * (3 - 2 * t)
     }
 
     private func lyricViewportContains(_ point: CGPoint) -> Bool {
@@ -1846,6 +1957,37 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             return LyricsMenuContext(groupIndex: index, sourceID: source.main.sourceID, group: source, seekTime: seekTime)
         }
         return LyricsMenuContext()
+    }
+
+    private var hasTranslationLayers: Bool {
+        prepared.contains { group in
+            [group.source.main, group.source.background].compactMap { $0 }.contains { line in
+                line.translations.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            }
+        }
+    }
+
+    private var hasRomanizationLayers: Bool {
+        prepared.contains { group in
+            [group.source.main, group.source.background].compactMap { $0 }.contains { line in
+                line.romanizations.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                    || line.words.contains { !$0.romanization.isEmpty }
+            }
+        }
+    }
+
+    private func setRowVisibility(translation: Bool? = nil, romanization: Bool? = nil) {
+        var content = configuration.content
+        if let translation { content.showsTranslation = translation }
+        if let romanization { content.showsRomanization = romanization }
+        guard content != configuration.content else { return }
+        configuration.content = content
+        onRowVisibilityChange?(
+            LyricsRowVisibility(
+                showsTranslation: content.showsTranslation,
+                showsRomanization: content.showsRomanization
+            )
+        )
     }
 
     public func scroll(by delta: Double, hostTime: Double = CACurrentMediaTime()) {
@@ -2055,12 +2197,37 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             item.target = self
             item.tag = i
         }
+        if showsRowVisibilityMenuItems {
+            let hasTranslation = hasTranslationLayers
+            let hasRomanization = hasRomanizationLayers
+            if hasTranslation || hasRomanization {
+                if !menu.items.isEmpty { menu.addItem(.separator()) }
+                if hasTranslation {
+                    let item = menu.addItem(withTitle: translationMenuTitle, action: #selector(toggleTranslationRows(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.state = configuration.content.showsTranslation ? .on : .off
+                }
+                if hasRomanization {
+                    let item = menu.addItem(withTitle: romanizationMenuTitle, action: #selector(toggleRomanizationRows(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.state = configuration.content.showsRomanization ? .on : .off
+                }
+            }
+        }
         let hostItems = contextMenuProvider?(context) ?? []
         if !hostItems.isEmpty {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             for item in hostItems { menu.addItem(item) }
         }
         return menu.items.isEmpty ? nil : menu
+    }
+
+    @objc private func toggleTranslationRows(_ sender: NSMenuItem) {
+        setRowVisibility(translation: !configuration.content.showsTranslation)
+    }
+
+    @objc private func toggleRomanizationRows(_ sender: NSMenuItem) {
+        setRowVisibility(romanization: !configuration.content.showsRomanization)
     }
 
     @objc private func copyLyric(_ sender: NSMenuItem) {
@@ -2232,8 +2399,37 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         if let text = copyableText(at: point) {
             elements.append(UIAction(title: copyLyricsMenuTitle, image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text })
         }
+        if showsRowVisibilityMenuItems {
+            let toggles = rowVisibilityElements()
+            if !toggles.isEmpty { elements.append(UIMenu(options: .displayInline, children: toggles)) }
+        }
         let hostItems = contextMenuProvider?(context) ?? []
         if !hostItems.isEmpty { elements.append(UIMenu(options: .displayInline, children: hostItems)) }
+        return elements
+    }
+
+    private func rowVisibilityElements() -> [UIMenuElement] {
+        var elements: [UIMenuElement] = []
+        if hasTranslationLayers {
+            let isOn = configuration.content.showsTranslation
+            elements.append(UIAction(
+                title: translationMenuTitle,
+                image: UIImage(systemName: "character.bubble"),
+                state: isOn ? .on : .off
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setRowVisibility(translation: !isOn) }
+            })
+        }
+        if hasRomanizationLayers {
+            let isOn = configuration.content.showsRomanization
+            elements.append(UIAction(
+                title: romanizationMenuTitle,
+                image: UIImage(systemName: "textformat.abc"),
+                state: isOn ? .on : .off
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setRowVisibility(romanization: !isOn) }
+            })
+        }
         return elements
     }
 

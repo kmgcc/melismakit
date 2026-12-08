@@ -43,16 +43,22 @@ final class OutroControllerTests: XCTestCase {
     private func makeView() -> LyricsView {
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
+        view.configuration.appearance.contentOpacity = 1.0
         view.configuration.motion.isSpringEnabled = false
+        view.configuration.motion.outroExitDuration = 0.50
         view.configuration.effects.isBlurEnabled = false
         view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.behavior.outro.minimumDuration = 10.0
+        view.configuration.behavior.outro.hideDelay = 0.0
         return view
     }
 
-    /// 1. Normal long outro: holds for `hideDelay`, fades over `fadeDuration`, settles to `.hidden`.
+    /// 1. Long outro with an explicit hold: waits for `hideDelay`, exits over the fast
+    /// travel spring, reports `.hidden` once the opacity curve has finished.
     @MainActor
     func testLongOutroHoldsFadesAndHides() {
         let view = makeView()
+        view.configuration.behavior.outro.hideDelay = 2.0
         var reported: [LyricsOutroState] = []
         view.onOutroStateChange = { reported.append($0) }
         view.install(document: makeDocument(lastEnd: 20, mediaDuration: 50), time: 18, playing: true, hostTime: 0)
@@ -69,10 +75,14 @@ final class OutroControllerTests: XCTestCase {
         let fadeStart = view.render(at: 4.1) // media = 22.1 (>= 22.0)
         XCTAssertEqual(fadeStart.outro.visibility, .fadingOut)
 
-        let midFade = view.render(at: 4.4) // 0.3s into 0.8s fade
+        let midFade = view.render(at: 4.4) // 0.3s into the exit travel
         XCTAssertEqual(midFade.outro.visibility, .fadingOut)
         XCTAssertLessThan(midFade.contentOpacity, 0.9)
         XCTAssertGreaterThan(midFade.contentOpacity, 0.05)
+
+        let leftViewport = view.render(at: 4.7) // 0.6s: the travel has left the viewport
+        XCTAssertEqual(leftViewport.outro.visibility, .hidden)
+        XCTAssertLessThan(leftViewport.contentOpacity, 0.05)
 
         let hidden = view.render(at: 5.5) // well past fadeDuration
         XCTAssertEqual(hidden.outro.visibility, .hidden)
@@ -83,6 +93,52 @@ final class OutroControllerTests: XCTestCase {
         _ = view.render(at: 6.0)
         _ = view.render(at: 7.0)
         XCTAssertEqual(reported.count, countBefore, "onOutroStateChange must be strictly edge-triggered")
+    }
+
+    /// 15. The exit is the last row's own ending: with the default `hideDelay` of `0`
+    /// it begins on the frame that row's highlight lands, and it takes the configured
+    /// `motion.outroExitDuration` (0.5 s by default) to travel out.
+    @MainActor
+    func testExitStartsWithLastRowAndUsesConfiguredDuration() {
+        let view = makeView()
+        view.install(document: makeDocument(lastEnd: 20, mediaDuration: 50), time: 19.5, playing: true, hostTime: 0)
+
+        let singing = view.render(at: 0.4) // media = 19.9
+        XCTAssertEqual(singing.outro.visibility, .visible)
+        XCTAssertEqual(singing.contentOpacity, 1.0, accuracy: 0.001)
+
+        let atEnd = view.render(at: 0.55) // media = 20.05: the last row has finished
+        XCTAssertEqual(atEnd.outro.phase, .outro)
+        XCTAssertEqual(atEnd.outro.visibility, .fadingOut, "the exit must begin when the last row finishes")
+        XCTAssertEqual(atEnd.contentOpacity, 1.0, accuracy: 0.01, "the first exit frame must not flash")
+
+        let moving = view.render(at: 0.85) // 0.3s into the travel
+        XCTAssertLessThan(moving.contentOpacity, 0.45)
+        XCTAssertGreaterThan(moving.contentOpacity, 0.05, "the rows must still be visible while they move")
+
+        let gone = view.render(at: 1.15) // 0.6s into the travel
+        XCTAssertEqual(gone.outro.visibility, .hidden)
+        XCTAssertLessThan(gone.contentOpacity, 0.05)
+    }
+
+    /// 16. `motion.outroExitDuration` is an independent knob: a longer value keeps the
+    /// rows on screen longer, and it never depends on `outro.fadeDuration`.
+    @MainActor
+    func testOutroExitDurationControlsTravelSpeed() {
+        let slow = makeView()
+        slow.configuration.motion.outroExitDuration = 1.2
+        slow.install(document: makeDocument(lastEnd: 20, mediaDuration: 50), time: 19.5, playing: true, hostTime: 0)
+        _ = slow.render(at: 0.55) // start the exit
+        let slowFrame = slow.render(at: 0.87) // 0.32s in
+        XCTAssertEqual(slowFrame.outro.visibility, .fadingOut)
+        XCTAssertGreaterThan(slowFrame.contentOpacity, 0.9, "a long exit duration must keep the rows on screen")
+
+        let quick = makeView()
+        quick.configuration.motion.outroExitDuration = 0.25
+        quick.install(document: makeDocument(lastEnd: 20, mediaDuration: 50), time: 19.5, playing: true, hostTime: 0)
+        _ = quick.render(at: 0.55)
+        let quickFrame = quick.render(at: 0.87)
+        XCTAssertLessThan(quickFrame.contentOpacity, 0.1, "a short exit duration must leave the viewport quickly")
     }
 
     /// 2. Short outro (< minimumDuration) never hides lyrics.

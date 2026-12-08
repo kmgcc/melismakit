@@ -92,3 +92,54 @@ swift run --quiet MelismaKitBench --verify-fixtures
 - **宿主侧 Profiling**：仓库提供 `script/summarize_profile.py` 辅助汇总 Xcode Instruments 导出结果；涉及真实窗口合成、透明背景或移动端热节流时请直接在宿主应用中测量。
 
 提交性能相关 PR 时，请附上同环境下的优化前后基准对比与复现命令；视觉改动与纯性能优化建议拆分提交。
+
+## 8. 背景音频响应延迟与补偿
+
+`MelismaBackground` 的丝绸背景按四段能量（`BackdropAudioEnergy`）呼吸。从音频到画面经过一条固定链路，每一段都有自己的延迟，宿主能控制的只有其中一部分。
+
+### 8.1 延迟链路
+
+| 环节 | 典型耗时 | 归属 |
+|---|---|---|
+| 分析窗口 | 10–12 ms（1024 点 Hann 窗，窗中心落后最新采样半个窗） | 宿主 |
+| 采样节拍 | 10–21 ms（tap 缓冲 512–1024 帧，48 kHz） | 宿主 |
+| 主线程投递 | 1–2 帧（`Task { @MainActor }` 排队、SwiftUI 更新、`updateNSView`） | 宿主 |
+| 组件包络 | 约 3–4 帧，见 8.2 | 组件 |
+| 渲染与上屏 | 1–2 帧 | 系统 |
+
+### 8.2 组件包络
+
+`FluidBackdropState` 把输入能量经过三级处理：
+
+1. 60 Hz 定间隔的 4 点滑动平均，压掉单个缓冲的毛刺，代价是约 25 ms 的群延迟。
+2. 泄漏峰值保持：起音瞬时，衰减时间常数为 bass 0.5 s、lowMid 0.9 s、midHigh 2.5 s、presence 0.9 s，相邻鼓点因此读得出先后。
+3. 非对称跟随：起音时间常数 22 ms，释放 120 ms；随后做五次 smootherstep 整形，安静段落保持平静。
+
+一次明显的鼓点在能量到达视图后 3–4 帧内可见（60 Hz 下 50–67 ms）。
+
+### 8.3 降低延迟的做法
+
+- 分析端用 512 帧的 tap（48 kHz 下约 94 Hz），让分析窗口每次前移半个窗。
+- 用 `FluidBackdropView.audioEnergyProvider`（或 `MelismaBackdropView(audioEnergyProvider:)`）在每帧渲染时直接读最新能量，跳过主线程投递与 SwiftUI 更新。分析线程把结果写进一个加锁或无锁的最新值盒子即可。
+- 继续给 `audioEnergy` 赋值时，每次赋值都会触发一次主线程更新，频率越高开销越大。
+
+### 8.4 音频输出延迟与补偿
+
+tap 挂在 `mainMixerNode` 上时，采样点位于输出设备之前，所以画面比耳朵听到的声音早出输出延迟那么多：内置扬声器约 10–30 ms，蓝牙耳机可达 150–300 ms。
+
+组件不做任何补偿。需要音画对齐的宿主自行测量输出延迟，并把喂给背景的能量延后同样的时间：
+
+- iOS：`AVAudioSession.sharedInstance().outputLatency`（先 `setActive(true)`）。
+- macOS：`AVAudioEngine.outputNode.presentationLatency` 加上当前输出设备的延迟。
+
+补偿方向是延后画面，不是提前画面。
+
+### 8.5 SwiftUI 注意事项
+
+- `MelismaBackdropView` 是 representable，`audioEnergy` 的变化要等下一次 SwiftUI 事务才到 `updateNSView`；用 `@Published` 驱动时，每个采样还要多一次主线程排队。
+- 承载它的视图应当是只观察 `isPlaying` 的叶子视图，避免高频能量让工具栏和参数面板一起重算。
+- 渲染循环仍由 `isPlaying` 与 `pauseWhenIdle` 决定；provider 只在已经渲染的帧上被采样。
+
+### 8.6 宿主需要自己弄清的部分
+
+音频图结构、tap 的位置与缓冲大小、输出设备延迟、是否经过变速或混音节点，都属于宿主。组件只对能量到达视图之后的行为负责。

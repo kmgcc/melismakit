@@ -135,9 +135,18 @@ final class TextLayoutEngine {
             content = max(10, hasDuet ? inner * 0.85 - size * 0.2 : inner - size * 0.4)
         }
         let naturalWrap = config.usesNaturalWrapping(for: width)
+        let backgroundLayout: LineTextLayout? = group.background.map { bgLine in
+            var bgConfig = config
+            let bgFamily = normalizedFamily(config.typography.backgroundFontFamily)
+            bgConfig.typography.fontFamily = bgFamily ?? config.typography.fontFamily
+            bgConfig.typography.cjkFontFamily = bgFamily ?? config.typography.cjkFontFamily
+            bgConfig.typography.fontWeight = config.resolvedBackgroundFontWeight
+            let bgSize = config.resolvedBackgroundFontSize(for: width)
+            return line(bgLine, width: content, viewportWidth: width, config: bgConfig, dynamic: dynamic, fontSize: bgSize, naturalWrap: naturalWrap)
+        }
         return GroupTextLayout(
             main: line(group.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
-            background: group.background.map { line($0, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: max(10, size * 0.7), naturalWrap: naturalWrap) },
+            background: backgroundLayout,
             padding: size * 0.4,
             gap: size * 0.3,
             width: width

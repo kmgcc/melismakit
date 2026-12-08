@@ -14,17 +14,22 @@ public struct MelismaBackdropView {
     public var configuration: BackdropConfiguration
     public var audioEnergy: BackdropAudioEnergy
     public var isPlaying: Bool
+    /// Optional per-frame energy source sampled by the view on every rendered frame.
+    /// See `FluidBackdropView.audioEnergyProvider`.
+    public var audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
 
     public init(
         artwork: CGImage? = nil,
         configuration: BackdropConfiguration = .standard,
         audioEnergy: BackdropAudioEnergy = .zero,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
     ) {
         self.artwork = artwork
         self.configuration = configuration
         self.audioEnergy = audioEnergy
         self.isPlaying = isPlaying
+        self.audioEnergyProvider = audioEnergyProvider
     }
 
     #if os(macOS)
@@ -32,13 +37,15 @@ public struct MelismaBackdropView {
         artwork: NSImage,
         configuration: BackdropConfiguration = .standard,
         audioEnergy: BackdropAudioEnergy = .zero,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
     ) {
         self.init(
             artwork: artwork.cgImage(forProposedRect: nil, context: nil, hints: nil),
             configuration: configuration,
             audioEnergy: audioEnergy,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            audioEnergyProvider: audioEnergyProvider
         )
     }
 
@@ -46,13 +53,15 @@ public struct MelismaBackdropView {
         nsImage: NSImage?,
         configuration: BackdropConfiguration = .standard,
         audioEnergy: BackdropAudioEnergy = .zero,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
     ) {
         self.init(
             artwork: nsImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
             configuration: configuration,
             audioEnergy: audioEnergy,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            audioEnergyProvider: audioEnergyProvider
         )
     }
     #elseif os(iOS)
@@ -60,13 +69,15 @@ public struct MelismaBackdropView {
         artwork: UIImage,
         configuration: BackdropConfiguration = .standard,
         audioEnergy: BackdropAudioEnergy = .zero,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
     ) {
         self.init(
             artwork: artwork.cgImage,
             configuration: configuration,
             audioEnergy: audioEnergy,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            audioEnergyProvider: audioEnergyProvider
         )
     }
 
@@ -74,13 +85,15 @@ public struct MelismaBackdropView {
         uiImage: UIImage?,
         configuration: BackdropConfiguration = .standard,
         audioEnergy: BackdropAudioEnergy = .zero,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
     ) {
         self.init(
             artwork: uiImage?.cgImage,
             configuration: configuration,
             audioEnergy: audioEnergy,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            audioEnergyProvider: audioEnergyProvider
         )
     }
     #endif
@@ -105,6 +118,7 @@ public struct MelismaBackdropView {
         if view.audioEnergy != audioEnergy {
             view.audioEnergy = audioEnergy
         }
+        view.audioEnergyProvider = audioEnergyProvider
         if !coordinator.hasAppliedInitialArtwork || coordinator.lastArtwork !== artwork {
             let animate = coordinator.hasAppliedInitialArtwork
             coordinator.hasAppliedInitialArtwork = true

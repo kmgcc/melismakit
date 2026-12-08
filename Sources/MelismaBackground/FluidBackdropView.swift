@@ -50,6 +50,12 @@ public final class FluidBackdropView: NSView {
         }
     }
 
+    /// Optional per-frame energy source. When set, it is sampled on every rendered frame
+    /// instead of waiting for `audioEnergy` assignments, so a host can feed analysis results
+    /// without a main-actor hop and a SwiftUI update per sample. The render loop still
+    /// follows `isPlaying` and `configuration.pauseWhenIdle`.
+    public var audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
+
     public var isPlaying: Bool = true {
         didSet {
             guard isPlaying != oldValue else { return }
@@ -146,6 +152,12 @@ public final class FluidBackdropView: UIView {
             updateRenderLoopState()
         }
     }
+
+    /// Optional per-frame energy source. When set, it is sampled on every rendered frame
+    /// instead of waiting for `audioEnergy` assignments, so a host can feed analysis results
+    /// without a main-actor hop and a SwiftUI update per sample. The render loop still
+    /// follows `isPlaying` and `configuration.pauseWhenIdle`.
+    public var audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
 
     public var isPlaying: Bool = true {
         didSet {
@@ -355,6 +367,9 @@ private extension FluidBackdropView {
         }
         lastFrameTimestamp = now
 
+        if let audioEnergyProvider {
+            state.setTargetAudio(audioEnergyProvider())
+        }
         let keepRunning = state.step(deltaTime: dt, configuration: configuration)
 
         renderer.render(

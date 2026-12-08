@@ -109,6 +109,7 @@ final class TimingPolicyTests: XCTestCase {
         var configuration = LyricsConfiguration()
         configuration.behavior.timing.leadIn = 0.6
         configuration.behavior.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.bridgeShortGap = 0
 
         let prepared = TimingPolicy.prepare(document, configuration)
         XCTAssertEqual(prepared[1].range.start, 33.119, accuracy: 0.0001)
@@ -150,6 +151,7 @@ final class TimingPolicyTests: XCTestCase {
         var configuration = LyricsConfiguration()
         configuration.behavior.timing.leadIn = 0.6
         configuration.behavior.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.bridgeShortGap = 0
 
         let prepared = TimingPolicy.prepare(document, configuration)
         // The 0.1-second gap is measured from the preceding main end (3.0),
@@ -184,6 +186,7 @@ final class TimingPolicyTests: XCTestCase {
         var configuration = LyricsConfiguration()
         configuration.behavior.timing.leadIn = 0.6
         configuration.behavior.timing.nearSwitchGap = 0.16
+        configuration.behavior.timing.bridgeShortGap = 0
 
         let prepared = TimingPolicy.prepare(document, configuration)
         let words = prepared[1].main.words

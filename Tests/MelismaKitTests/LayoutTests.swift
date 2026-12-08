@@ -18,30 +18,62 @@ final class LayoutTests: XCTestCase {
         XCTAssertFalse(layout.main.isDynamic)
     }
 
-    func testWordModeSingleSpanGetsVisualWordTimingOnlyInWordMode() {
-        let word = LyricWord(sourceID: "line", text: "CB on the beat", range: .init(1, 4))
-        let line = LyricLine(sourceID: "line", range: .init(1, 4), words: [word], isWordTimed: true)
-        let wordDocument = LyricsDocument(
-            groups: [LyricGroup(main: line)],
+    func testSingleSpanMultiWordLineDoesNotSynthesizePseudoWordTiming() {
+        let multiWord = LyricLine(
+            sourceID: "multi",
+            range: .init(1, 4),
+            words: [LyricWord(sourceID: "line", text: "CB on the beat", range: .init(1, 4))],
+            isWordTimed: true
+        )
+        let bogusWordHeaderDocument = LyricsDocument(
+            groups: [LyricGroup(main: multiWord)],
             title: "single-span-word-mode",
             mediaDuration: 4,
             declaredTimingMode: .word,
             diagnostics: []
         )
-        XCTAssertTrue(usesVisualWordTiming(line, document: wordDocument))
+        XCTAssertFalse(usesVisualWordTiming(multiWord, document: bogusWordHeaderDocument))
         let layout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            PreparedGroup(source: .init(main: multiWord), main: multiWord, background: nil),
             width: 760,
             config: LyricsConfiguration(),
-            dynamic: usesVisualWordTiming(line, document: wordDocument),
+            dynamic: usesVisualWordTiming(multiWord, document: bogusWordHeaderDocument),
             hasDuet: false
         )
-        XCTAssertTrue(layout.main.isDynamic)
+        XCTAssertFalse(layout.main.isDynamic)
 
-        var lineDocument = wordDocument
-        lineDocument.declaredTimingMode = .line
-        XCTAssertFalse(usesVisualWordTiming(line, document: lineDocument))
-        XCTAssertEqual(line.words[0].range, .init(1, 4))
+        // Inside a genuinely word-timed song, an isolated single-word line
+        // (e.g. "Again") still uses word timing, while a multi-word single-span
+        // line stays on whole-line highlighting.
+        let realWordTimedLine = LyricLine(
+            sourceID: "real",
+            range: .init(0, 1),
+            words: [
+                LyricWord(sourceID: "w1", text: "One ", range: .init(0, 0.5)),
+                LyricWord(sourceID: "w2", text: "two", range: .init(0.5, 1))
+            ],
+            isWordTimed: true
+        )
+        let singleWordLine = LyricLine(
+            sourceID: "solo",
+            range: .init(4, 5),
+            words: [LyricWord(sourceID: "solo-w", text: "Again", range: .init(4, 5))],
+            isWordTimed: true
+        )
+        let mixedWordDocument = LyricsDocument(
+            groups: [
+                LyricGroup(main: realWordTimedLine),
+                LyricGroup(main: multiWord),
+                LyricGroup(main: singleWordLine)
+            ],
+            title: "mixed-word-mode",
+            mediaDuration: 5,
+            declaredTimingMode: .word,
+            diagnostics: []
+        )
+        XCTAssertFalse(usesVisualWordTiming(multiWord, document: mixedWordDocument))
+        XCTAssertTrue(usesVisualWordTiming(singleWordLine, document: mixedWordDocument))
+        XCTAssertEqual(multiWord.words[0].range, .init(1, 4))
     }
 
     func testDistinctWordRangesEnableKaraokeWordTiming() {
@@ -144,29 +176,41 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(path.position(at:5),200)
         XCTAssertEqual(path.position(at:4.5),145)
     }
-    func testFlattenedSingleSpanStillHasAContinuousSweep() {
+    func testLineTimedLineHighlightsWholeLineWithoutPseudoWordSweep() throws {
         let line = LyricLine(
             sourceID: "good-night",
             range: .init(0, 4),
             words: [LyricWord(sourceID: "good-night-word", text: "good night", range: .init(0, 4))],
             isWordTimed: false
         )
+        var lightConfig = LyricsConfiguration()
+        lightConfig.appearance.palette = .light
         let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
             width: 760,
-            config: LyricsConfiguration(),
+            config: lightConfig,
             dynamic: false,
             hasDuet: false
         ).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: LyricsConfiguration(), previous: nil, now: 0)
-        layers.update(now: 0, media: 0, floatTime: 0, active: false, alpha: 0, background: false, config: LyricsConfiguration(), seek: true)
+        XCTAssertFalse(layout.isDynamic)
+        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: lightConfig, previous: nil, now: 0)
+        layers.update(now: 0, media: 0, floatTime: 0, active: false, alpha: 0, background: false, config: lightConfig, seek: true)
         let start = layers.renderedCursor
-        layers.update(now: 1, media: 2, floatTime: 2, active: true, alpha: 1, background: false, config: LyricsConfiguration())
+        layers.update(now: 1, media: 2, floatTime: 2, active: true, alpha: 1, background: false, config: lightConfig)
+        layers.update(now: 1.5, media: 2.5, floatTime: 2.5, active: true, alpha: 1, background: false, config: lightConfig)
         let middle = layers.renderedCursor
-        layers.update(now: 2, media: 4, floatTime: 4, active: true, alpha: 1, background: false, config: LyricsConfiguration())
+        layers.update(now: 2, media: 4, floatTime: 4, active: true, alpha: 1, background: false, config: lightConfig)
         let end = layers.renderedCursor
-        XCTAssertGreaterThan(middle, start)
-        XCTAssertGreaterThan(end, middle)
+        XCTAssertGreaterThanOrEqual(start, 1e8)
+        XCTAssertEqual(middle, start)
+        XCTAssertEqual(end, middle)
+        // Every word in the active line is uniformly lit (no left-to-right gradient edge across the line).
+        for word in layers.words where !word.glyphs.isEmpty {
+            let glyph = try XCTUnwrap(word.glyphs.first)
+            XCTAssertEqual(glyph.highlightOpacity, 1, accuracy: 0.001)
+            XCTAssertGreaterThan(glyph.gradient.startPoint.x, 0.99)
+            XCTAssertGreaterThan(glyph.gradient.endPoint.x, 0.99)
+        }
     }
     func testTimedRubyControlsBaseSweep() {
         let word = LyricWord(sourceID:"a",text:"星空",range:.init(1,5),ruby:[.init(text:"ほし",range:.init(1,2)),.init(text:"ぞら",range:.init(4,5))])
@@ -244,7 +288,7 @@ final class LayoutTests: XCTestCase {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.automaticDisplayUpdates = false
         try view.load(
-            ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'><span begin='0s' end='10s'>Moving</span></p></div></body></tt>".utf8),
+            ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'><span begin='0s' end='5s'>Moving </span><span begin='5s' end='10s'>on</span></p></div></body></tt>".utf8),
             time:1,
             playing:true,
             hostTime:100

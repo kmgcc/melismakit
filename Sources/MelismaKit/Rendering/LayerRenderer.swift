@@ -72,11 +72,38 @@ final class GlyphCache {
 func compositeInk(base: LyricsColor, highlight: LyricsColor, baseAlpha: Double, highlightAlpha: Double, mode: LyricsBlendMode) -> LyricsColor {
     let da = Curves.clamp(baseAlpha*base.alpha), sa = Curves.clamp(highlightAlpha*highlight.alpha)
     let alpha = mode == .plusLighter ? min(1,sa+da) : sa+da*(1-sa)
+    func blendRGB(_ d: Double, _ s: Double) -> Double {
+        switch mode {
+        case .normal, .saturation:
+            return s
+        case .plusLighter:
+            return min(1, d + s)
+        case .plusDarker:
+            return max(0, d + s - 1)
+        case .multiply:
+            return d * s
+        case .screen:
+            return d + s - d * s
+        case .overlay:
+            return d < 0.5 ? (2 * d * s) : (1 - 2 * (1 - d) * (1 - s))
+        case .darken:
+            return min(d, s)
+        case .lighten:
+            return max(d, s)
+        case .colorDodge:
+            if d <= 0 { return 0 }
+            if s >= 1 { return 1 }
+            return min(1, d / (1 - s))
+        }
+    }
     func channel(_ d: Double, _ s: Double) -> Double {
         guard alpha > 0 else { return 0 }
         if mode == .plusLighter { return min(alpha,s*sa+d*da)/alpha }
-        if mode == .plusDarker { return (max(0,s+d-1)*sa*da+s*sa*(1-da)+d*da*(1-sa))/alpha }
-        return (s*sa+d*da*(1-sa))/alpha
+        if mode == .normal || mode == .saturation {
+            return (s*sa+d*da*(1-sa))/alpha
+        }
+        let b = blendRGB(d, s)
+        return (b * sa * da + s * sa * (1 - da) + d * da * (1 - sa)) / alpha
     }
     return LyricsColor(channel(base.red,highlight.red),channel(base.green,highlight.green),channel(base.blue,highlight.blue),alpha:alpha,displayP3:base.usesDisplayP3 || highlight.usesDisplayP3)
 }
@@ -100,6 +127,7 @@ final class GlyphLayers {
     private let solid = CALayer()
     #if os(macOS)
     let glowBlur = CIFilter(name:"CIGaussianBlur")
+    private var glowColorFilter: CIFilter?
     #endif
     let maskImage: CGImage
     let placement: GlyphPlacement
@@ -213,7 +241,7 @@ final class GlyphLayers {
     func update(now: Double, media: Double, logicalX: Double, cursor: Double, fade: Double, darkAlpha: Double, brightAlpha: Double, emphasis: EmphasisEnvelope?, fontSize: Double, config: LyricsConfiguration, palette: LyricsPalette, reduceMotion: Bool = false, float: Double, background: Bool = false, subline: Bool = false, lifetime: Double = 1, floatLifetime: Double? = nil, emphasisExitMedia: Double? = nil, emphasisExitElapsed: Double? = nil, baseVisible: Bool = true, highlightVisible: Bool = true, glowVisible: Bool = true, lineTimed: Bool = false, discreteOpacity: Double? = nil, animateGradient: Bool = true, sharedInkKey: UnsafeMutablePointer<InkKey?>? = nil, sharedCGColors: UnsafeMutablePointer<[CGColor]>? = nil) {
         x.resolve(now); y.resolve(now)
         var e = EmphasisSample()
-        if config.effects.isEmphasisEnabled, let emphasis, let character = placement.characterIndex {
+        if !lineTimed, config.effects.isEmphasisEnabled, let emphasis, let character = placement.characterIndex {
             e = emphasis.sample(media, character: character, fontSize: fontSize, radiusScale: config.resolvedGlowRadiusScale, exitMedia: emphasisExitMedia, exitElapsed: emphasisExitElapsed)
         }
         if reduceMotion {
@@ -277,9 +305,9 @@ final class GlyphLayers {
         } else {
             let bgScale = background ? bgKaraokeOpacity : 1
             if lineTimed && !subline {
-                baseColor = palette.effectiveLineTimingInactive
-                highColor = palette.mainActive
-                baseOpacity = baseVisible ? bgScale : 0
+                baseColor = background ? palette.backgroundInactive : palette.effectiveLineTimingInactive
+                highColor = background ? palette.backgroundKaraoke : palette.mainActive
+                baseOpacity = baseVisible ? (background ? bgBaseOpacity : 1) : 0
                 highlightOpacity = highlightVisible ? lifetime * bgScale : 0
             } else if subline {
                 if lineTimed {
@@ -287,19 +315,19 @@ final class GlyphLayers {
                     highColor = palette.effectiveLineTimingSecondary
                     baseOpacity = baseVisible ? bgScale : 0
                 } else {
-                    let mainRefAlpha = palette.mainInactive.sanitized.alpha
                     let secAlpha = palette.secondary.sanitized.alpha
-                    let ratio = mainRefAlpha > 0.001 ? (secAlpha / mainRefAlpha) : 1
-                    let unifiedAlpha = min(1, max(0, darkAlpha * ratio * bgScale))
+                    let unifiedAlpha = Curves.clamp(darkAlpha * (secAlpha / 0.42) * bgScale)
                     baseColor = palette.secondary.withAlpha(1)
                     highColor = baseColor
                     baseOpacity = baseVisible ? unifiedAlpha : 0
                 }
                 highlightOpacity = 0
             } else {
-                let scaledDark = darkAlpha * bgScale
-                let scaledBright = brightAlpha * bgScale
-                baseColor = palette.mainActive
+                let baseAlphaScale = palette.mainInactive.sanitized.alpha / 0.42
+                let scaledDark = Curves.clamp(darkAlpha * baseAlphaScale * bgScale)
+                let highlightFraction = Curves.clamp((brightAlpha - darkAlpha) / max(0.0001, 1 - darkAlpha))
+                let scaledBright = Curves.clamp(scaledDark + (bgScale - scaledDark) * highlightFraction)
+                baseColor = palette.mainInactive.withAlpha(1)
                 highColor = palette.mainActive
                 baseOpacity = baseVisible ? scaledDark : 0
                 highlightOpacity = highlightVisible
@@ -441,25 +469,26 @@ final class GlyphLayers {
                 appliedGlowColor = nil
                 glow.compositingFilter = CIFilter(name: "CIAdditionCompositing")
             }
-            let glowRadius = e.glowRadius
+            // Quantize glow radius to 0.25pt steps so Core Animation does not
+            // re-archive `CIFilter` via `NSKeyedArchiver` at 120 Hz for sub-pixel
+            // deltas; smooth breathing is carried by `glow.opacity`.
+            let quantizedRadius = (max(0, e.glowRadius) * 4).rounded() / 4
             let glowColorChanged = appliedGlowColor != palette.emphasisGlow
-            if glowColorChanged {
-                appliedGlowColor = palette.emphasisGlow
-                if let color = CIFilter(name: "CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor: palette.emphasisGlow.cgColor), forKey: kCIInputColorKey)
-                    color.setValue(1, forKey: kCIInputIntensityKey)
-                    glowBlur?.setValue(appliedGlowRadius >= 0 ? appliedGlowRadius : glowRadius, forKey: kCIInputRadiusKey)
-                    glow.filters = [color, glowBlur].compactMap { $0?.copy() as? CIFilter }
+            let glowRadiusChanged = abs(appliedGlowRadius - quantizedRadius) > 0.001
+            if glowColorChanged || glowRadiusChanged {
+                if glowColorChanged {
+                    appliedGlowColor = palette.emphasisGlow
+                    if glowColorFilter == nil {
+                        glowColorFilter = CIFilter(name: "CIColorMonochrome")
+                    }
+                    glowColorFilter?.setValue(CIColor(cgColor: palette.emphasisGlow.cgColor), forKey: kCIInputColorKey)
+                    glowColorFilter?.setValue(1, forKey: kCIInputIntensityKey)
                 }
-            }
-            if abs(appliedGlowRadius - glowRadius) > 0.001 {
-                appliedGlowRadius = glowRadius
-                glowBlur?.setValue(appliedGlowRadius, forKey: kCIInputRadiusKey)
-                if let color = CIFilter(name: "CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor: palette.emphasisGlow.cgColor), forKey: kCIInputColorKey)
-                    color.setValue(1, forKey: kCIInputIntensityKey)
-                    glow.filters = [color, glowBlur].compactMap { $0?.copy() as? CIFilter }
+                if glowRadiusChanged {
+                    appliedGlowRadius = quantizedRadius
+                    glowBlur?.setValue(appliedGlowRadius, forKey: kCIInputRadiusKey)
                 }
+                glow.filters = [glowColorFilter, glowBlur].compactMap { $0?.copy() as? CIFilter }
             }
         } else if glowFiltersInstalled {
             glowFiltersInstalled = false
@@ -734,9 +763,10 @@ final class LineLayers {
             : catchUpLifetime.map { max(exitCatchUpFloor, $0) }
                 ?? (highlightHold && !keepHighlight ? max(exitCatchUpFloor, lifetime) : lifetime)
         highlightWasHeld = highlightHold
+        let isLineTimed = !layout.isDynamic || config.effects.forcesLineTiming
         let animateGradient = visualActive || highlightLifetime > 0.001
-        let smooth = layout.isDynamic && !config.effects.forcesLineTiming && config.effects.highlightMode == .smooth
-        let discrete = config.usesDiscreteHighlight
+        let smooth = !isLineTimed && config.effects.highlightMode == .smooth
+        let discrete = config.usesDiscreteHighlight && !isLineTimed
         let renderPass = config.effectiveRenderPass
         let highlightOnly = renderPass == .highlight
         let baseOnly = renderPass == .base
@@ -775,9 +805,11 @@ final class LineLayers {
         let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha + (1 - darkAlpha) * highlightLifetime) : ((background ? 0.4 : 0.28) + (background ? 0.6 : 0.72) * highlightLifetime)
         let dark = smooth ? darkAlpha : bright
         let target = playing && visualActive ? mask.anticipatedPosition(at: media, amount: config.resolvedHighlightAnticipation) : mask.position(at: media)
-        let maskCursor = smooth
-            ? cursor.sample(target: target, now: now, playing: playing && visualActive, reset: seek, fadeWidth: fade)
-            : mask.position(at: media)
+        let maskCursor = isLineTimed
+            ? 1e9
+            : (smooth
+                ? cursor.sample(target: target, now: now, playing: playing && visualActive, reset: seek, fadeWidth: fade)
+                : mask.position(at: media))
         renderedCursor = maskCursor
         for word in words {
             var wordDark = dark, wordBright = bright
@@ -797,13 +829,12 @@ final class LineLayers {
                 wordDark = discreteOpacity ?? inactive
                 wordBright = wordDark
             }
-            let wordCursor = discrete ? 1e9 : maskCursor
-            let lineTimed = !layout.isDynamic && !config.effects.forcesLineTiming && !discrete
-            word.update(now: now, media: media, cursor: wordCursor, fade: fade, dark: wordDark, bright: wordBright, config: config, palette: palette, reduceMotion: reduceMotion, floatTime: config.effects.forcesLineTiming ? -1e9 : floatTime, lineFallStartMedia: lineFallStartMedia, lineFallMultiplier: lineFallMultiplier, background: background, lifetime: wordLifetime, floatLifetime: floatLifetime, emphasisExitMedia: emphasisExitMedia, emphasisExitElapsed: exitElapsed, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: glowVisible, lineTimed: lineTimed, discreteOpacity: discreteOpacity, animateGradient: animateGradient, sharedInkKey: &lastSharedInkKey, sharedCGColors: &lastSharedCGColors)
+            let wordCursor = (discrete || isLineTimed) ? 1e9 : maskCursor
+            word.update(now: now, media: media, cursor: wordCursor, fade: fade, dark: wordDark, bright: wordBright, config: config, palette: palette, reduceMotion: reduceMotion, floatTime: isLineTimed ? -1e9 : floatTime, lineFallStartMedia: lineFallStartMedia, lineFallMultiplier: lineFallMultiplier, background: background, lifetime: wordLifetime, floatLifetime: floatLifetime, emphasisExitMedia: emphasisExitMedia, emphasisExitElapsed: exitElapsed, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: glowVisible, lineTimed: isLineTimed, discreteOpacity: discreteOpacity, animateGradient: animateGradient, sharedInkKey: &lastSharedInkKey, sharedCGColors: &lastSharedCGColors)
             for glyph in word.glyphs { glyph.updateBlend(active: keepHighlight || highlightHold, config: config) }
         }
         for subline in sublines {
-            subline.update(now: now, media: media, logicalX: 0, cursor: 1e9, fade: 1, darkAlpha: dark, brightAlpha: bright, emphasis: nil, fontSize: layout.fontSize, config: config, palette: palette, reduceMotion: reduceMotion, float: 0, background: background, subline: true, lifetime: highlightLifetime, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: false, lineTimed: !layout.isDynamic && !config.effects.forcesLineTiming && !discrete, animateGradient: false)
+            subline.update(now: now, media: media, logicalX: 0, cursor: 1e9, fade: 1, darkAlpha: dark, brightAlpha: bright, emphasis: nil, fontSize: layout.fontSize, config: config, palette: palette, reduceMotion: reduceMotion, float: 0, background: background, subline: true, lifetime: highlightLifetime, baseVisible: baseVisible, highlightVisible: highlightVisible, glowVisible: false, lineTimed: isLineTimed, animateGradient: false)
             subline.updateBlend(active: keepHighlight || highlightHold, config: config)
         }
     }
@@ -818,9 +849,16 @@ final class LineLayers {
 #if os(macOS)
 private func blendFilter(_ mode: LyricsBlendMode?) -> CIFilter? {
     switch mode {
-    case .plusLighter: return CIFilter(name:"CIAdditionCompositing")
-    case .plusDarker: return CIFilter(name:"CILinearBurnBlendMode")
-    default: return nil
+    case .plusLighter: return CIFilter(name: "CIAdditionCompositing")
+    case .plusDarker: return CIFilter(name: "CILinearBurnBlendMode")
+    case .screen: return CIFilter(name: "CIScreenBlendMode")
+    case .overlay: return CIFilter(name: "CIOverlayBlendMode")
+    case .lighten: return CIFilter(name: "CILightenBlendMode")
+    case .darken: return CIFilter(name: "CIDarkenBlendMode")
+    case .multiply: return CIFilter(name: "CIMultiplyBlendMode")
+    case .colorDodge: return CIFilter(name: "CIColorDodgeBlendMode")
+    case .saturation: return CIFilter(name: "CISaturationBlendMode")
+    case .normal, .none: return nil
     }
 }
 #endif
@@ -862,8 +900,7 @@ final class GroupLayers {
     var blurFilter: CIFilter?
     var appliedBlur = 0.0
     private var compositorKey = ""
-    private let lighterCompositor = CIFilter(name:"CIAdditionCompositing")
-    private let darkerCompositor = CIFilter(name:"CILinearBurnBlendMode")
+    private var hasCompositingFilter = false
     #endif
     private var lastRootPosition: CGPoint?
     private var lastRootOpacity: Float?
@@ -950,7 +987,11 @@ final class GroupLayers {
         if lastRootBounds != bounds {
             root.bounds = bounds
             lastRootBounds = bounds
-            #if os(iOS)
+            #if os(macOS)
+            if isBlurBaked && (abs(bakedBlurBounds.width - bounds.width) > 0.5 || abs(bakedBlurBounds.height - bounds.height) > 0.5) {
+                unbakeBlur()
+            }
+            #elseif os(iOS)
             liveContent.frame = bounds
             if hasBlurLadder && (abs(bakedBlurBounds.width - bounds.width) > 0.5 || abs(bakedBlurBounds.height - bounds.height) > 0.5) {
                 unbakeBlur()
@@ -1092,10 +1133,16 @@ final class GroupLayers {
     private struct BlurBakeKey: Equatable {
         let radius: Double
         let scale: Double
+        let mainScale: Double
         let bounds: CGRect
         let effectiveRadius: Double
-        let snapshotScale: Double
         let colorSpaceHash: UInt
+    }
+
+    private struct BakedGlyphDraw {
+        let image: CGImage
+        let frameInRoot: CGRect
+        let color: CGColor
     }
 
     private static let blurBakeQueue = DispatchQueue(label: "MelismaKit.BlurBake", qos: .userInitiated)
@@ -1106,72 +1153,142 @@ final class GroupLayers {
 
     private var bakedBlurRadius = Double.nan
     private var bakedBlurScale = Double.nan
+    private var bakedBlurMainScale = Double.nan
+    private var bakedBlurBounds = CGRect.zero
     private var bakedBlurHidden: [CALayer] = []
     var isBlurBaked: Bool { !bakedBlurHidden.isEmpty }
 
     @discardableResult
-    func bakeBlur(radius: Double, scale: Double, renderScale: Double = 1, context: CIContext, colorSpace: CGColorSpace? = nil, tolerance: Double = 0.02) -> Bool {
+    func bakeBlur(
+        radius: Double,
+        scale: Double,
+        renderScale: Double = 1,
+        context: CIContext,
+        colorSpace: CGColorSpace? = nil,
+        tolerance: Double = 0.02,
+        allowSynchronousSnapshot: Bool = true,
+        allowOffscreenGlyphDraw: Bool = true
+    ) -> Bool {
         guard radius > 0.01, scale > 0.01 else { unbakeBlur(); return false }
-        let effectiveRadius = radius * scale
-        if isBlurBaked, abs(bakedBlurRadius - radius) <= tolerance, abs(bakedBlurScale - scale) <= 0.0001 { return false }
-        if isBlurBaked { unbakeBlur() }
         let bounds = root.bounds
         guard bounds.width > 0.5, bounds.height > 0.5 else { return false }
-        let pad = effectiveRadius * 3 + 2
-        let pixelWidth = Int(((bounds.width + pad * 2) * scale).rounded())
-        let pixelHeight = Int(((bounds.height + pad * 2) * scale).rounded())
+        let mainScale = Double(main.root.transform.m11)
+        let resolvedMainScale = (mainScale.isFinite && mainScale > 0.01) ? mainScale : 1.0
+        if isBlurBaked,
+           abs(bakedBlurRadius - radius) <= tolerance,
+           abs(bakedBlurScale - scale) <= 0.0001,
+           abs(bakedBlurMainScale - resolvedMainScale) <= 0.0005,
+           abs(bakedBlurBounds.width - bounds.width) <= 0.5,
+           abs(bakedBlurBounds.height - bounds.height) <= 0.5 {
+            return false
+        }
+        let effectiveRadius = radius * scale
+        // Size the padded canvas from exact integer pixel dimensions so the
+        // Core Image crop rect is strictly integral and `contentsGravity = .resize`
+        // maps every glyph back to its live coordinate with zero sub-pixel drift.
+        let padPx = Int(ceil((radius * 3 + 2) * scale))
+        let cropWidth = max(1, Int((bounds.width * scale).rounded()))
+        let cropHeight = max(1, Int((bounds.height * scale).rounded()))
+        let pixelWidth = cropWidth + padPx * 2
+        let pixelHeight = cropHeight + padPx * 2
         guard pixelWidth > 0, pixelHeight > 0, pixelWidth <= 8192, pixelHeight <= 8192 else { return false }
-        let snapshotScale = scale
-        let snapshotPixelWidth = Int(((bounds.width + pad * 2) * snapshotScale).rounded())
-        let snapshotPixelHeight = Int(((bounds.height + pad * 2) * snapshotScale).rounded())
-        guard snapshotPixelWidth > 0, snapshotPixelHeight > 0 else { return false }
+        let scaleX = Double(cropWidth) / Double(bounds.width)
+        let scaleY = Double(cropHeight) / Double(bounds.height)
         let key = BlurBakeKey(
             radius: radius,
             scale: scale,
+            mainScale: resolvedMainScale,
             bounds: bounds,
             effectiveRadius: effectiveRadius,
-            snapshotScale: snapshotScale,
             colorSpaceHash: colorSpace.map { CFHash($0) } ?? 0
         )
         if pendingBlurBakeKey == key { return false }
         cancelPendingBlurBake()
-        guard let snapshotCtx = CGContext(
-            data: nil,
-            width: snapshotPixelWidth,
-            height: snapshotPixelHeight,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else { return false }
-        bakedBlurHidden.forEach { $0.isHidden = false }
-        bakedBlurHidden.removeAll(keepingCapacity: true)
-        root.contents = nil
-        root.filters = nil
-        appliedBlur = 0
-        let pointHeight = bounds.height + pad * 2
-        snapshotCtx.scaleBy(x: CGFloat(snapshotScale), y: CGFloat(snapshotScale))
-        snapshotCtx.translateBy(x: 0, y: CGFloat(pointHeight))
-        snapshotCtx.scaleBy(x: 1, y: -1)
-        snapshotCtx.translateBy(x: CGFloat(pad), y: CGFloat(pad))
-        root.render(in: snapshotCtx)
-        guard let snapshot = snapshotCtx.makeImage() else { return false }
+        // Fast path: collect immutable glyph masks + scaled frames on the main
+        // thread (< 0.02 ms) so both rasterization and Core Image Gaussian blur
+        // execute completely off the main thread without hitching 120 Hz frames.
+        let backgroundVisible = background != nil && backgroundWrapper.opacity > 0.01
+        let offscreenGlyphDraws: [BakedGlyphDraw]? = (allowOffscreenGlyphDraw && root.backgroundColor == nil && !backgroundVisible)
+            ? collectScaledMainGlyphDraws(scale: resolvedMainScale)
+            : nil
+        let mainThreadSnapshot: CGImage?
+        if offscreenGlyphDraws == nil {
+            guard allowSynchronousSnapshot else { return false }
+            guard let snapshotCtx = CGContext(
+                data: nil,
+                width: pixelWidth,
+                height: pixelHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else { return false }
+            let previousHidden = bakedBlurHidden
+            let previousContents = root.contents
+            let previousFilters = root.filters
+            let previousOpacity = root.opacity
+            let previousHoverHidden = hover.isHidden
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            previousHidden.forEach { $0.isHidden = false }
+            root.contents = nil
+            root.filters = nil
+            // Snapshot at full layer opacity so `root.opacity` is applied once
+            // by the compositor rather than baked in and multiplied a second time.
+            root.opacity = 1
+            hover.isHidden = true
+            snapshotCtx.translateBy(x: CGFloat(padPx), y: CGFloat(pixelHeight - padPx))
+            snapshotCtx.scaleBy(x: CGFloat(scaleX), y: CGFloat(-scaleY))
+            root.render(in: snapshotCtx)
+            hover.isHidden = previousHoverHidden
+            root.opacity = previousOpacity
+            root.filters = previousFilters
+            root.contents = previousContents
+            previousHidden.forEach { $0.isHidden = true }
+            CATransaction.commit()
+            guard let image = snapshotCtx.makeImage() else { return false }
+            mainThreadSnapshot = image
+        } else {
+            mainThreadSnapshot = nil
+        }
         blurBakeGeneration &+= 1
         let generation = blurBakeGeneration
         pendingBlurBakeKey = key
+        final class WeakWorkItem { weak var item: DispatchWorkItem? }
+        let workItemBox = WeakWorkItem()
         let workItem = DispatchWorkItem { [weak self] in
-            let image = Self.makeBakedBlurImage(
-                snapshot: snapshot,
-                pixelWidth: pixelWidth,
-                pixelHeight: pixelHeight,
-                bounds: bounds,
-                pad: pad,
-                scale: scale,
-                snapshotScale: snapshotScale,
-                effectiveRadius: effectiveRadius,
-                context: context,
-                colorSpace: colorSpace
-            )
+            let cancelled = { [weak self] in
+                self == nil || (workItemBox.item?.isCancelled ?? true)
+            }
+            if cancelled() { return }
+            let snapshot: CGImage?
+            if let mainThreadSnapshot {
+                snapshot = mainThreadSnapshot
+            } else if let draws = offscreenGlyphDraws {
+                snapshot = Self.renderMacGlyphDrawsSnapshot(
+                    draws: draws,
+                    pixelWidth: pixelWidth,
+                    pixelHeight: pixelHeight,
+                    padPx: padPx,
+                    scaleX: scaleX,
+                    scaleY: scaleY,
+                    colorSpace: colorSpace
+                )
+            } else {
+                snapshot = nil
+            }
+            if cancelled() { return }
+            let image: CGImage? = snapshot.flatMap {
+                Self.makeBakedBlurImage(
+                    snapshot: $0,
+                    padPx: padPx,
+                    cropWidth: cropWidth,
+                    cropHeight: cropHeight,
+                    effectiveRadius: effectiveRadius,
+                    context: context,
+                    colorSpace: colorSpace
+                )
+            }
+            if cancelled() { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self,
                       self.blurBakeGeneration == generation,
@@ -1179,6 +1296,10 @@ final class GroupLayers {
                 self.blurBakeWorkItem = nil
                 self.pendingBlurBakeKey = nil
                 guard self.root.bounds == bounds, let image else { return }
+                // Atomic swap with implicit actions disabled so `main.root` never
+                // cross-fades on top of the freshly installed blurred bitmap.
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                defer { CATransaction.commit() }
                 self.root.filters = nil
                 self.appliedBlur = 0
                 self.bakedBlurHidden = [self.main.root, self.backgroundWrapper]
@@ -1188,53 +1309,126 @@ final class GroupLayers {
                 self.root.contentsGravity = .resize
                 self.bakedBlurRadius = radius
                 self.bakedBlurScale = scale
+                self.bakedBlurMainScale = resolvedMainScale
+                self.bakedBlurBounds = bounds
             }
         }
+        workItemBox.item = workItem
         blurBakeWorkItem = workItem
         Self.blurBakeQueue.async(execute: workItem)
         return true
     }
 
-    private static func makeBakedBlurImage(
-        snapshot: CGImage,
+    private func collectScaledMainGlyphDraws(scale s: Double) -> [BakedGlyphDraw]? {
+        guard !main.words.isEmpty || !main.sublines.isEmpty else { return nil }
+        let mainBounds = main.root.bounds
+        let mainAnchor = main.root.anchorPoint
+        let mainPos = main.root.position
+        let anchorX = mainAnchor.x * mainBounds.width
+        let anchorY = mainAnchor.y * mainBounds.height
+        let scaleCG = CGFloat(s)
+        var draws: [BakedGlyphDraw] = []
+        draws.reserveCapacity(main.words.count * 2 + main.sublines.count)
+        for word in main.words {
+            let wordPos = word.root.position
+            for glyph in word.glyphs {
+                guard let color = glyph.inactiveCGColor else { return nil }
+                let gw = glyph.root.bounds.width
+                let gh = glyph.root.bounds.height
+                let gp = glyph.root.position
+                let localMinX = wordPos.x + gp.x - gw / 2
+                let localMinY = wordPos.y + gp.y - gh / 2
+                let rect = CGRect(
+                    x: mainPos.x + (localMinX - anchorX) * scaleCG,
+                    y: mainPos.y + (localMinY - anchorY) * scaleCG,
+                    width: gw * scaleCG,
+                    height: gh * scaleCG
+                )
+                draws.append(BakedGlyphDraw(image: glyph.maskImage, frameInRoot: rect, color: color))
+            }
+        }
+        for subline in main.sublines {
+            guard let color = subline.inactiveCGColor else { return nil }
+            let gw = subline.root.bounds.width
+            let gh = subline.root.bounds.height
+            let gp = subline.root.position
+            let localMinX = gp.x - gw / 2
+            let localMinY = gp.y - gh / 2
+            let rect = CGRect(
+                x: mainPos.x + (localMinX - anchorX) * scaleCG,
+                y: mainPos.y + (localMinY - anchorY) * scaleCG,
+                width: gw * scaleCG,
+                height: gh * scaleCG
+            )
+            draws.append(BakedGlyphDraw(image: subline.maskImage, frameInRoot: rect, color: color))
+        }
+        return draws
+    }
+
+    private static func renderMacGlyphDrawsSnapshot(
+        draws: [BakedGlyphDraw],
         pixelWidth: Int,
         pixelHeight: Int,
-        bounds: CGRect,
-        pad: Double,
-        scale: Double,
-        snapshotScale: Double,
+        padPx: Int,
+        scaleX: Double,
+        scaleY: Double,
+        colorSpace: CGColorSpace?
+    ) -> CGImage? {
+        guard let ctx = CGContext(
+            data: nil,
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        let padX = CGFloat(padPx)
+        let topY = CGFloat(pixelHeight - padPx)
+        let sx = CGFloat(scaleX)
+        let sy = CGFloat(scaleY)
+        for draw in draws {
+            let r = draw.frameInRoot
+            let cgRect = CGRect(
+                x: padX + r.minX * sx,
+                y: topY - r.maxY * sy,
+                width: r.width * sx,
+                height: r.height * sy
+            )
+            ctx.saveGState()
+            ctx.clip(to: cgRect, mask: draw.image)
+            ctx.setFillColor(draw.color)
+            ctx.fill(cgRect)
+            ctx.restoreGState()
+        }
+        return ctx.makeImage()
+    }
+
+    private static func makeBakedBlurImage(
+        snapshot: CGImage,
+        padPx: Int,
+        cropWidth: Int,
+        cropHeight: Int,
         effectiveRadius: Double,
         context: CIContext,
         colorSpace: CGColorSpace?
     ) -> CGImage? {
-        var raw = snapshot
-        if abs(snapshotScale - scale) > 0.001 {
-            guard let upscaleCtx = CGContext(
-                data: nil,
-                width: pixelWidth,
-                height: pixelHeight,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-            ) else { return nil }
-            upscaleCtx.interpolationQuality = .medium
-            upscaleCtx.draw(snapshot, in: CGRect(x: 0, y: 0, width: CGFloat(pixelWidth), height: CGFloat(pixelHeight)))
-            guard let upscaled = upscaleCtx.makeImage() else { return nil }
-            raw = upscaled
-        }
-        let padPixels = pad * scale
         let contentBounds = CGRect(
-            x: padPixels,
-            y: padPixels,
-            width: bounds.width * scale,
-            height: bounds.height * scale
+            x: padPx,
+            y: padPx,
+            width: cropWidth,
+            height: cropHeight
         )
-        let blurred = CIImage(cgImage: raw)
+        let blurred = CIImage(cgImage: snapshot)
             .clampedToExtent()
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: effectiveRadius])
             .cropped(to: contentBounds)
-        return context.createCGImage(blurred, from: contentBounds)
+        return context.createCGImage(
+            blurred,
+            from: contentBounds,
+            format: .BGRA8,
+            colorSpace: colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        )
     }
 
     private func cancelPendingBlurBake() {
@@ -1253,19 +1447,26 @@ final class GroupLayers {
         root.contents = nil
         bakedBlurRadius = .nan
         bakedBlurScale = .nan
+        bakedBlurMainScale = .nan
+        bakedBlurBounds = .zero
         appliedBlur = 0
     }
 
-    func updateCompositor(_ config: LyricsConfiguration) {
-        if config.appearance.compositing.channelBlend.isExplicit { root.compositingFilter = nil; compositorKey = ""; return }
+    func updateCompositor(_ config: LyricsConfiguration, deferSurfaceBlend: Bool = false) {
+        if deferSurfaceBlend || config.appearance.compositing.channelBlend.isExplicit {
+            if hasCompositingFilter || !compositorKey.isEmpty {
+                root.compositingFilter = nil
+                compositorKey = ""
+                hasCompositingFilter = false
+            }
+            return
+        }
         let mode = config.appearance.compositing.surfaceBlendMode
         guard mode.rawValue != compositorKey else { return }
         compositorKey = mode.rawValue
-        switch mode {
-        case .plusLighter: root.compositingFilter = lighterCompositor
-        case .plusDarker: root.compositingFilter = darkerCompositor
-        case .normal: root.compositingFilter = nil
-        }
+        let filter = blendFilter(mode)
+        root.compositingFilter = filter
+        hasCompositingFilter = filter != nil
     }
     #elseif os(iOS)
     private struct BlurBakeKey: Equatable {
@@ -1875,7 +2076,7 @@ final class GroupLayers {
         setRootContents(nil)
     }
     /// iOS ignores `compositingFilter`; rows composite with normal blending.
-    func updateCompositor(_ config: LyricsConfiguration) {}
+    func updateCompositor(_ config: LyricsConfiguration, deferSurfaceBlend: Bool = false) {}
     #endif
     /// `preserveWordMotion` is for a content change at the same width (a
     /// sub-line switched on or off): words glide to their new places, new

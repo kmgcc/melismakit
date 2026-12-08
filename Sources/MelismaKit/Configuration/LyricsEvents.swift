@@ -24,9 +24,9 @@ public enum LyricsPlaybackPhase: String, Equatable, Hashable, Codable, Sendable 
 
 /// Visibility state of lyric content during a long instrumental outro.
 public enum LyricsOutroVisibility: String, Equatable, Hashable, Codable, Sendable {
-    /// Lyrics are normally visible (not in a long outro, or still within `hideDelay`).
+    /// Lyrics are normally visible (not in a long outro, or still within the outro's `hideDelay` hold).
     case visible
-    /// Lyrics are smoothly fading out over `fadeDuration`.
+    /// Lyrics are travelling out of the viewport while their opacity follows `fadeDuration`.
     case fadingOut
     /// Outro fade-out has completed and lyric content is hidden (document and layers remain intact).
     case hidden
@@ -116,6 +116,17 @@ public struct LyricsMenuContext: Equatable, Sendable {
         self.sourceID = sourceID
         self.group = group
         self.seekTime = seekTime
+    }
+}
+
+/// Visibility of the optional translation and romanization rows after a built-in context-menu toggle.
+public struct LyricsRowVisibility: Equatable, Sendable {
+    public var showsTranslation: Bool
+    public var showsRomanization: Bool
+
+    public init(showsTranslation: Bool, showsRomanization: Bool) {
+        self.showsTranslation = showsTranslation
+        self.showsRomanization = showsRomanization
     }
 }
 

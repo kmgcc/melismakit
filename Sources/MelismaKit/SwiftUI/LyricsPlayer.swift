@@ -25,7 +25,11 @@ public struct LyricsPlayer: View {
     private var longPressAction: ((LyricsLongPressEvent) -> Void)?
     private var userScrollAction: ((LyricsScrollEvent) -> Void)?
     private var outroStateAction: ((LyricsOutroState) -> Void)?
+    private var frameAction: ((LyricsFrame) -> Void)?
+    private var rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
     private var copyMenuTitle: String?
+    private var translationMenuTitle: String?
+    private var romanizationMenuTitle: String?
     private var menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
@@ -76,6 +80,21 @@ public struct LyricsPlayer: View {
         return copy
     }
 
+    /// Receives the per-frame presentation snapshot (render cost, cache telemetry, row frames).
+    public func onFrame(_ action: @escaping (LyricsFrame) -> Void) -> Self {
+        var copy = self
+        copy.frameAction = action
+        return copy
+    }
+
+    /// Reports a built-in context-menu toggle of the translation / romanization rows.
+    /// Mirror it into the host's `configuration.content` to keep both sides in sync.
+    public func onRowVisibilityChange(_ action: @escaping (LyricsRowVisibility) -> Void) -> Self {
+        var copy = self
+        copy.rowVisibilityAction = action
+        return copy
+    }
+
     public func contextMenuItems(
         copyTitle: String? = nil,
         _ provider: @escaping (LyricsMenuContext) -> [MelismaPlatformMenuItem]
@@ -84,6 +103,32 @@ public struct LyricsPlayer: View {
         copy.copyMenuTitle = copyTitle
         copy.menuProvider = provider
         return copy
+    }
+
+    /// Titles of the built-in translation / romanization row toggles in the row context menu.
+    public func rowVisibilityMenu(translationTitle: String, romanizationTitle: String) -> Self {
+        var copy = self
+        copy.translationMenuTitle = translationTitle
+        copy.romanizationMenuTitle = romanizationTitle
+        return copy
+    }
+
+    private var surfaceBlendMode: BlendMode {
+        guard !configuration.appearance.compositing.channelBlend.isExplicit else {
+            return .normal
+        }
+        switch configuration.appearance.compositing.surfaceBlendMode {
+        case .normal: return .normal
+        case .plusLighter: return .plusLighter
+        case .plusDarker: return .plusDarker
+        case .screen: return .screen
+        case .overlay: return .overlay
+        case .lighten: return .lighten
+        case .darken: return .darken
+        case .multiply: return .multiply
+        case .colorDodge: return .colorDodge
+        case .saturation: return .saturation
+        }
     }
 
     public var body: some View {
@@ -95,9 +140,14 @@ public struct LyricsPlayer: View {
             longPressAction: longPressAction,
             userScrollAction: userScrollAction,
             outroStateAction: outroStateAction,
+            frameAction: frameAction,
+            rowVisibilityAction: rowVisibilityAction,
             copyMenuTitle: copyMenuTitle,
+            translationMenuTitle: translationMenuTitle,
+            romanizationMenuTitle: romanizationMenuTitle,
             menuProvider: menuProvider
         )
+        .blendMode(surfaceBlendMode)
     }
 }
 
@@ -142,15 +192,28 @@ private final class LyricsPlayerCoordinator {
         longPressAction: ((LyricsLongPressEvent) -> Void)?,
         userScrollAction: ((LyricsScrollEvent) -> Void)?,
         outroStateAction: ((LyricsOutroState) -> Void)?,
+        frameAction: ((LyricsFrame) -> Void)?,
+        rowVisibilityAction: ((LyricsRowVisibility) -> Void)?,
         copyMenuTitle: String?,
+        translationMenuTitle: String?,
+        romanizationMenuTitle: String?,
         menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
     ) {
+        view.defersSurfaceBlendToHost = true
         view.onLineTap = lineTapAction
         view.onLongPress = longPressAction
         view.onUserScroll = userScrollAction
         view.onOutroStateChange = outroStateAction
+        view.onFrame = frameAction
+        view.onRowVisibilityChange = rowVisibilityAction
         if let copyMenuTitle {
             view.copyLyricsMenuTitle = copyMenuTitle
+        }
+        if let translationMenuTitle {
+            view.translationMenuTitle = translationMenuTitle
+        }
+        if let romanizationMenuTitle {
+            view.romanizationMenuTitle = romanizationMenuTitle
         }
         view.contextMenuProvider = menuProvider
         view.reduceMotionOverride = reduceMotion ? true : nil
@@ -231,7 +294,11 @@ private struct LyricsPlayerRepresentable: NSViewRepresentable {
     let longPressAction: ((LyricsLongPressEvent) -> Void)?
     let userScrollAction: ((LyricsScrollEvent) -> Void)?
     let outroStateAction: ((LyricsOutroState) -> Void)?
+    let frameAction: ((LyricsFrame) -> Void)?
+    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
     let copyMenuTitle: String?
+    let translationMenuTitle: String?
+    let romanizationMenuTitle: String?
     let menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
 
     func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
@@ -247,7 +314,11 @@ private struct LyricsPlayerRepresentable: NSViewRepresentable {
             longPressAction: longPressAction,
             userScrollAction: userScrollAction,
             outroStateAction: outroStateAction,
+            frameAction: frameAction,
+            rowVisibilityAction: rowVisibilityAction,
             copyMenuTitle: copyMenuTitle,
+            translationMenuTitle: translationMenuTitle,
+            romanizationMenuTitle: romanizationMenuTitle,
             menuProvider: menuProvider
         )
         return view
@@ -263,7 +334,11 @@ private struct LyricsPlayerRepresentable: NSViewRepresentable {
             longPressAction: longPressAction,
             userScrollAction: userScrollAction,
             outroStateAction: outroStateAction,
+            frameAction: frameAction,
+            rowVisibilityAction: rowVisibilityAction,
             copyMenuTitle: copyMenuTitle,
+            translationMenuTitle: translationMenuTitle,
+            romanizationMenuTitle: romanizationMenuTitle,
             menuProvider: menuProvider
         )
     }
@@ -281,7 +356,11 @@ private struct LyricsPlayerRepresentable: UIViewRepresentable {
     let longPressAction: ((LyricsLongPressEvent) -> Void)?
     let userScrollAction: ((LyricsScrollEvent) -> Void)?
     let outroStateAction: ((LyricsOutroState) -> Void)?
+    let frameAction: ((LyricsFrame) -> Void)?
+    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
     let copyMenuTitle: String?
+    let translationMenuTitle: String?
+    let romanizationMenuTitle: String?
     let menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
 
     func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
@@ -297,7 +376,11 @@ private struct LyricsPlayerRepresentable: UIViewRepresentable {
             longPressAction: longPressAction,
             userScrollAction: userScrollAction,
             outroStateAction: outroStateAction,
+            frameAction: frameAction,
+            rowVisibilityAction: rowVisibilityAction,
             copyMenuTitle: copyMenuTitle,
+            translationMenuTitle: translationMenuTitle,
+            romanizationMenuTitle: romanizationMenuTitle,
             menuProvider: menuProvider
         )
         return view
@@ -313,7 +396,11 @@ private struct LyricsPlayerRepresentable: UIViewRepresentable {
             longPressAction: longPressAction,
             userScrollAction: userScrollAction,
             outroStateAction: outroStateAction,
+            frameAction: frameAction,
+            rowVisibilityAction: rowVisibilityAction,
             copyMenuTitle: copyMenuTitle,
+            translationMenuTitle: translationMenuTitle,
+            romanizationMenuTitle: romanizationMenuTitle,
             menuProvider: menuProvider
         )
     }

@@ -86,13 +86,13 @@ public struct LyricsPalette: Equatable, Hashable, Codable, Sendable {
 
     public init(
         mainActive: LyricsColor = .white,
-        mainInactive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.42),
+        mainInactive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.36),
         lineTimingInactive: LyricsColor? = nil,
-        secondary: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.42),
+        secondary: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.37),
         lineTimingSecondary: LyricsColor? = nil,
-        backgroundActive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.72),
-        backgroundInactive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.36),
-        backgroundKaraoke: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.84),
+        backgroundActive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.74),
+        backgroundInactive: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.38),
+        backgroundKaraoke: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.86),
         emphasisGlow: LyricsColor = .white,
         footer: LyricsColor = LyricsColor(1, 1, 1, alpha: 0.34),
         backgroundBaseOpacity: Double = 0.36,
@@ -115,9 +115,9 @@ public struct LyricsPalette: Equatable, Hashable, Codable, Sendable {
     /// Out-of-the-box dark-surface palette (also suitable over dark artwork backdrops).
     public static let dark = Self(
         mainActive: .white,
-        mainInactive: LyricsColor(1, 1, 1, alpha: 0.42),
+        mainInactive: LyricsColor(1, 1, 1, alpha: 0.36),
         lineTimingInactive: nil,
-        secondary: LyricsColor(1, 1, 1, alpha: 0.42),
+        secondary: LyricsColor(1, 1, 1, alpha: 0.37),
         lineTimingSecondary: nil,
         backgroundActive: LyricsColor(1, 1, 1, alpha: 0.74),
         backgroundInactive: LyricsColor(1, 1, 1, alpha: 0.38),

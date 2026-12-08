@@ -21,11 +21,56 @@ struct OutroController {
     private var transitionDuration: Double = 0
     private var isTransitioning: Bool = false
 
+    /// Upward exit travel. Same motion scale as the lyric position spring, so the
+    /// last row leaves with the row movement the viewer already knows instead of
+    /// easing away like a fader.
+    private var exitTrack = SpringTrack(0, OutroController.exitSpring(duration: 0.5))
+    private var lastUpdateHost: Double = 0
+
+    /// Resolved exit travel duration from the last update, so browse-driven returns and
+    /// the seek placement use the same timing as the running spring.
+    private var exitDuration: Double = 0.5
+
     /// True if user manually scrolled/browsed during an outro fade-out or hidden state.
     private var revealedByUser: Bool = false
 
     /// Resolved qualifying outro range in pure source time (`reliableLyricEndTime ..< effectiveMediaDuration`).
     private(set) var qualifyingOutroRange: LyricRange?
+
+    /// Normalized exit travel (`0` in place ... `1` fully moved out of the viewport).
+    /// Always `0` under Reduce Motion, where the outro only fades.
+    private(set) var exitProgress: Double = 0
+
+    /// Critically damped spring whose settle time is the configured exit duration:
+    /// `4.74 / ω` is where a critically damped response has covered 95% of its travel.
+    /// Starting from rest means the rows accelerate out of the frame and then decelerate
+    /// into rest without overshooting.
+    static func exitSpring(duration: Double) -> SpringParameters {
+        let settle = min(1.5, max(0.2, duration.isFinite ? duration : 0.5))
+        let omega = settleTimeFactor / settle
+        let mass = 0.9
+        return SpringParameters(mass: mass, damping: 2 * mass * omega, stiffness: mass * omega * omega, isSoft: true)
+    }
+
+    /// Normalized travel of a critically damped spring at `elapsed` seconds.
+    static func exitTravelProgress(elapsed: Double, duration: Double) -> Double {
+        guard elapsed > 0, elapsed.isFinite else { return 0 }
+        let settle = min(1.5, max(0.2, duration.isFinite ? duration : 0.5))
+        let omega = settleTimeFactor / settle
+        let x = 1 - (1 + omega * elapsed) * exp(-omega * elapsed)
+        return min(1, max(0, x))
+    }
+
+    /// A calmer spring for bringing the content back when the user browses into a
+    /// hidden outro; the return is informative rather than dramatic.
+    static let exitReturnSpring = SpringParameters(mass: 0.9, damping: 19.8, stiffness: 108, isSoft: true)
+
+    /// `ωt` at which a critically damped response reaches 95% of its target.
+    private static let settleTimeFactor = 4.744
+
+    /// Travel progress at which the content has faded out and left the viewport. Shared
+    /// with the view's exit opacity curve, which reaches zero at the same point.
+    static let exitCompleteProgress = 0.95
 
     mutating func reset() {
         state = LyricsOutroState()
@@ -35,6 +80,9 @@ struct OutroController {
         transitionStart = 0
         transitionDuration = 0
         isTransitioning = false
+        exitTrack.snap(0, at: 0)
+        exitProgress = 0
+        lastUpdateHost = 0
         revealedByUser = false
         qualifyingOutroRange = nil
     }
@@ -84,6 +132,7 @@ struct OutroController {
         if state.visibility == .fadingOut || state.visibility == .hidden || opacityTarget < 1.0 {
             revealedByUser = true
             beginTransition(to: 1.0, now: now, duration: reduceMotion ? 0.15 : 0.25)
+            updateExit(target: 0, now: now, reduceMotion: reduceMotion, snap: false)
         }
     }
 
@@ -93,7 +142,30 @@ struct OutroController {
     }
 
     var isAnimating: Bool {
-        isTransitioning
+        isTransitioning || !exitTrack.settled(lastUpdateHost)
+    }
+
+    /// Advances the exit spring toward `target` (`0` in place, `1` fully out).
+    private mutating func updateExit(
+        target: Double,
+        now: Double,
+        reduceMotion: Bool,
+        snap: Bool
+    ) {
+        if reduceMotion {
+            exitTrack.snap(0, at: now)
+        } else if snap {
+            exitTrack.snap(target, at: now)
+        } else {
+            exitTrack.retarget(
+                target,
+                at: now,
+                parameters: target > 0 ? Self.exitSpring(duration: exitDuration) : Self.exitReturnSpring
+            )
+            exitTrack.resolve(now)
+        }
+        lastUpdateHost = now
+        exitProgress = min(1, max(0, exitTrack.value(now)))
     }
 
     /// Advances the outro state machine and opacity curve for the current frame.
@@ -110,6 +182,7 @@ struct OutroController {
         reduceMotion: Bool
     ) -> LyricsOutroState? {
         let previousState = state
+        exitDuration = config.resolvedOutroExitDuration
 
         // Advance any active opacity transition first.
         if isTransitioning {
@@ -138,6 +211,7 @@ struct OutroController {
                     beginTransition(to: 1.0, now: hostTime, duration: dur)
                 }
             }
+            updateExit(target: 0, now: hostTime, reduceMotion: reduceMotion, snap: isSeek)
             let nextState = LyricsOutroState(phase: timelinePhase, visibility: .visible, outroRange: nil)
             state = nextState
             return nextState != previousState ? nextState : nil
@@ -146,6 +220,8 @@ struct OutroController {
         let lyricEnd = range.start
         let hideDelay = config.resolvedOutroHideDelay
         let fadeDuration = reduceMotion ? min(0.25, config.resolvedOutroFadeDuration) : config.resolvedOutroFadeDuration
+        // The exit is the last row's own ending: it begins the moment that row's
+        // highlight lands (`lyricEnd`), with `hideDelay` as an explicit extra hold.
         let fadeStart = lyricEnd + hideDelay
         let fadeEnd = fadeStart + fadeDuration
 
@@ -224,9 +300,28 @@ struct OutroController {
             }
         }
 
+        let exitTarget: Double = (visibility == .visible || visibility == .revealedByUser) ? 0 : 1
+        if isSeek {
+            // Place the travel where the spring would be `mediaTime - fadeStart` into
+            // the exit, so seeking into the window neither flashes nor jumps.
+            let travel = exitTarget == 1
+                ? (visibility == .hidden ? 1.0 : Self.exitTravelProgress(elapsed: mediaTime - fadeStart, duration: exitDuration))
+                : 0
+            updateExit(target: travel, now: hostTime, reduceMotion: reduceMotion, snap: true)
+        } else {
+            updateExit(target: exitTarget, now: hostTime, reduceMotion: reduceMotion, snap: false)
+        }
+
+        // The exit is finished once the rows have travelled past the viewport edge, not
+        // when `fadeDuration` elapses; that value now shapes only the reduce-motion fade.
+        var reportedVisibility = visibility
+        if visibility == .fadingOut, !reduceMotion, exitProgress >= Self.exitCompleteProgress {
+            reportedVisibility = .hidden
+        }
+
         let nextState = LyricsOutroState(
             phase: effectivePhase,
-            visibility: visibility,
+            visibility: reportedVisibility,
             outroRange: range
         )
         state = nextState

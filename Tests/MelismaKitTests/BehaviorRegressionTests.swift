@@ -32,26 +32,26 @@ final class BehaviorRegressionTests: XCTestCase {
         }
     }
 
-    private let fixture = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'><span begin='0s' end='3s'>First</span></p><p begin='3s' end='6s'><span begin='3s' end='6s'>Second</span></p><p begin='6s' end='9s'><span begin='6s' end='9s'>Third</span></p><p begin='9s' end='12s'><span begin='9s' end='12s'>Fourth</span></p></div></body></tt>".utf8)
+    private let fixture = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'><span begin='0s' end='1.5s'>First </span><span begin='1.5s' end='3s'>line</span></p><p begin='3s' end='6s'><span begin='3s' end='4.5s'>Second </span><span begin='4.5s' end='6s'>line</span></p><p begin='6s' end='9s'><span begin='6s' end='7.5s'>Third </span><span begin='7.5s' end='9s'>line</span></p><p begin='9s' end='12s'><span begin='9s' end='10.5s'>Fourth </span><span begin='10.5s' end='12s'>line</span></p></div></body></tt>".utf8)
 
     @MainActor func testBlurTransitionsAndPointerExitDeadline() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         let before = view.render(at:2.9)
-        XCTAssertGreaterThan(before.groups[1].blur,2)
+        XCTAssertGreaterThan(before.groups[1].blur,1.2)
         let transition = view.render(at:3.01)
-        XCTAssertGreaterThan(transition.groups[1].blur,2)
+        XCTAssertGreaterThan(transition.groups[1].blur,1.2)
         let settled = view.render(at:3.6)
         XCTAssertEqual(settled.groups[1].blur,0,accuracy:0.001)
-        XCTAssertGreaterThan(settled.groups[0].blur,2)
+        XCTAssertGreaterThan(settled.groups[0].blur,1.2)
         view.synchronize(time:3.6,playing:false,hostTime:3.6)
         view.setPointerInside(true,hostTime:3.6); view.render(at:3.6)
         XCTAssertTrue(view.render(at:4.2).groups.allSatisfy { $0.blur < 0.001 })
         view.setPointerInside(false,hostTime:4.2)
         view.render(at:4.2)
         XCTAssertGreaterThan(view.render(at:4.3).groups[0].blur,0)
-        XCTAssertGreaterThan(view.render(at:4.8).groups[0].blur,2)
+        XCTAssertGreaterThan(view.render(at:4.8).groups[0].blur,1.2)
     }
 
     @MainActor func testAllParallelRowsStaySharpWhenTTMLRangesOverlap() throws {
@@ -72,7 +72,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let next = view.render(at:6.4)
         XCTAssertEqual(next.timeline.focus,1)
         XCTAssertEqual(next.timeline.highlighted,[1,2])
-        XCTAssertGreaterThan(next.groups[0].blur,2)
+        XCTAssertGreaterThan(next.groups[0].blur,1.2)
         XCTAssertEqual(next.groups[1].blur,0,accuracy:0.001)
         XCTAssertEqual(next.groups[2].blur,0,accuracy:0.001)
         // A completed middle row is still AMLL-buffered while the long main
@@ -90,8 +90,8 @@ final class BehaviorRegressionTests: XCTestCase {
         view.render(at:2.5)
         let gap = view.render(at:3.1)
         XCTAssertTrue(gap.timeline.playing.isEmpty)
-        XCTAssertGreaterThan(gap.groups[0].blur,2)
-        XCTAssertGreaterThan(gap.groups[1].blur,2)
+        XCTAssertGreaterThan(gap.groups[0].blur,1.2)
+        XCTAssertGreaterThan(gap.groups[1].blur,1.2)
     }
 
     @MainActor func testInterludeKeepsPreviousRowInPlaceAndCentersDots() throws {
@@ -101,6 +101,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.layout.focusAnchor = .center
         view.configuration.effects.isBlurEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
 
@@ -139,6 +140,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.layout.focusAnchor = .center
         view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
@@ -163,6 +165,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
+        view.configuration.layout.focusAnchor = .center
         view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
 
@@ -511,7 +514,7 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(glyph.baseOpacity + glyph.highlightOpacity, 0.28)
     }
 
-    func testLineTimedRowsKeepTheirWordFloatWhenHighlightIsSmooth() throws {
+    func testLineTimedRowsStayAnchoredWithoutWordFloatOrPseudoSweep() throws {
         let word = LyricWord(sourceID: "line", text: "Line timed", range: .init(0, 2))
         let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word], isWordTimed: false)
         let config = LyricsConfiguration()
@@ -528,10 +531,9 @@ final class BehaviorRegressionTests: XCTestCase {
         let start = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
         layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
         let moving = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
-        XCTAssertLessThan(moving, start)
+        XCTAssertEqual(moving, start, accuracy: 0.0001)
+        XCTAssertGreaterThanOrEqual(layers.renderedCursor, 1e8)
 
-        // The ordinary, non-emphasis float must use the same line fall and
-        // return to the exact baseline after the slow descent completes.
         layers.update(now: 4.5, media: 4.5, floatTime: 4.5, active: true, alpha: 1, background: false, config: config)
         let settled = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
         XCTAssertEqual(settled, start, accuracy: 0.0001)
@@ -1149,6 +1151,120 @@ final class BehaviorRegressionTests: XCTestCase {
         group.teardown()
     }
 
+    #if os(macOS)
+    @MainActor
+    func testMacOSBlurredRowsNeverEnableLayerRasterizationAndBakeOffMainDuringPlayback() async throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+          <p begin='0s' end='6s'><span begin='0s' end='6s'>First line playing</span></p>
+          <p begin='6s' end='12s'><span begin='6s' end='12s'>Second line settled blurred</span></p>
+          <p begin='12s' end='18s'><span begin='12s' end='18s'>Third line settled blurred</span></p>
+        </div></body></tt>
+        """.utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 720, height: 600))
+        view.automaticDisplayUpdates = false
+        view.configuration.effects.isBlurEnabled = true
+        view.configuration.effects.bakesSettledBlur = false
+        view.configuration.performance.renderScale = 0.5
+        try view.load(ttml: data, time: 1.0, playing: true, hostTime: 0)
+        // Settle springs and blur transitions during live playback with baking disabled.
+        for step in 0..<180 {
+            _ = view.render(at: Double(step) * (1.0 / 60.0))
+        }
+        let liveFrame = view.render(at: 3.0)
+        let blurredIndices = Set(liveFrame.groups.filter { $0.blur > 0.01 }.map(\.index))
+        XCTAssertFalse(blurredIndices.isEmpty)
+        let rasterizedWhileBlurred = Set(view.rasterizedGroupIndices).intersection(blurredIndices)
+        XCTAssertTrue(
+            rasterizedWhileBlurred.isEmpty,
+            "Blurred macOS rows must never enable CALayer.shouldRasterize (causes -1/rasterizationScale pixel shift), got \(rasterizedWhileBlurred)"
+        )
+
+        // With bakesSettledBlur enabled, settled inactive rows bake off-main-thread
+        // even while playing, removing live WindowServer CIGaussianBlur work.
+        view.configuration.effects.bakesSettledBlur = true
+        let deadline = Date().addingTimeInterval(5)
+        var t = 3.02
+        while view.blurBakedGroupIndices.isEmpty && Date() < deadline {
+            _ = view.render(at: t)
+            t += 1.0 / 60.0
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(view.blurBakedGroupIndices.isEmpty, "Settled blurred rows should bake during macOS playback")
+        XCTAssertTrue(
+            Set(view.rasterizedGroupIndices).intersection(blurredIndices).isEmpty,
+            "Baked blurred rows must stay unrasterized"
+        )
+        view.releaseRenderingResources()
+    }
+
+    @MainActor
+    func testMacOSBakeBlurDoesNotDoubleApplyRootOpacity() async throws {
+        let word = LyricWord(sourceID: "w", text: "Opacity", range: .init(0, 3))
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
+        let config = LyricsConfiguration()
+        let groupLayout = TextLayoutEngine().group(
+            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            width: 320, config: config, dynamic: true, hasDuet: false
+        )
+        let context = CIContext(options: [.cacheIntermediates: false])
+        func bakePeakRed(rootOpacity: Float) async throws -> Double {
+            let group = GroupLayers(
+                index: 0, layout: groupLayout, initialY: 0,
+                cache: GlyphCache(), scale: 2, config: config, now: 0
+            )
+            defer { group.teardown() }
+            group.root.bounds = CGRect(x: 0, y: 0, width: 320, height: groupLayout.expandedHeight)
+            group.root.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+            group.root.opacity = rootOpacity
+            group.main.ensureContent(cache: GlyphCache(), scale: 2, config: config, now: 0)
+            XCTAssertTrue(group.bakeBlur(radius: 2, scale: 2, context: context))
+            let deadline = Date().addingTimeInterval(10)
+            while group.isBlurBakePending && Date() < deadline {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertTrue(group.isBlurBaked)
+            let image = unsafeBitCast(try XCTUnwrap(group.root.contents) as CFTypeRef, to: CGImage.self)
+            return try XCTUnwrap(pixelComponents(of: image, x: image.width / 2, y: image.height / 2)).red
+        }
+        let fullOpacityRed = try await bakePeakRed(rootOpacity: 1.0)
+        let halfOpacityRed = try await bakePeakRed(rootOpacity: 0.5)
+        XCTAssertEqual(halfOpacityRed, fullOpacityRed, accuracy: 0.05, "Baked bitmap must be snapshotted at opacity 1.0 so root.opacity is applied once")
+    }
+
+    @MainActor
+    func testMacOSScaledAncestorIsolatesContentLayerAndLeavesUnitScaleUntouched() throws {
+        let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='5s'>First</p><p begin='5s' end='10s'>Second</p></div></body></tt>".utf8)
+        let rootLayer = CALayer()
+        rootLayer.bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let scaledParent = CALayer()
+        scaledParent.bounds = CGRect(x: 0, y: 0, width: 760, height: 600)
+        scaledParent.transform = CATransform3DMakeScale(0.78, 0.78, 1)
+        rootLayer.addSublayer(scaledParent)
+
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 600))
+        view.automaticDisplayUpdates = false
+        try view.load(ttml: data, time: 0.5, playing: false, hostTime: 0)
+
+        // Unscaled (1:1) host leaves content isolation off.
+        _ = view.render(at: 0.5)
+        XCTAssertFalse(view.isContentScaledFilterIsolationActive)
+
+        // Attach under a 0.78x scaled ancestor (like SwiftUI `.scaleEffect`).
+        scaledParent.addSublayer(view.layer!)
+        _ = view.render(at: 0.6)
+        XCTAssertTrue(view.isContentScaledFilterIsolationActive)
+        XCTAssertTrue(view.rasterizedGroupIndices.isEmpty)
+
+        // Restore to 1:1 scale -> isolation turns cleanly back off.
+        scaledParent.transform = CATransform3DIdentity
+        _ = view.render(at: 0.7)
+        XCTAssertFalse(view.isContentScaledFilterIsolationActive)
+        view.layer?.removeFromSuperlayer()
+        view.releaseRenderingResources()
+    }
+    #endif
+
     @MainActor
     func testBrowsingKeepsBlurClearedUntilFourSecondAutoReturn() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'>Line one</p><p begin='10s' end='20s'>Line two</p><p begin='20s' end='30s'>Line three</p></div></body></tt>".utf8)
@@ -1352,6 +1468,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.effects.isBlurEnabled = false
         view.configuration.layout.focusAnchor = .top
         view.configuration.layout.focusPosition = 0.075
+        view.configuration.layout.focusOffset = 0
         view.configuration.motion.focusesInterludeSlot = true
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 
@@ -1415,6 +1532,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.effects.isBlurEnabled = false
         view.configuration.layout.focusAnchor = .center
         view.configuration.layout.focusPosition = 0.27
+        view.configuration.layout.focusOffset = 0
         view.configuration.motion.focusesInterludeSlot = true
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 

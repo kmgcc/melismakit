@@ -253,6 +253,8 @@ public struct Motion: Equatable, Sendable {
     public var focusesInterludeSlot: Bool = true
     /// 行退场淡出时长（秒），钳制 `0...1.5`。
     public var exitFade: Double = 0.28
+    /// 尾奏整体上移退场的弹簧时长（秒），钳制 `0.2...1.5`；即末行结束后歌词移出视口的用时。
+    public var outroExitDuration: Double = 0.50
     /// 行尾高亮补齐最短/最长时长（秒）。
     public var catchUpMinimum: Double = 0.12
     public var catchUpMaximum: Double = 0.28
@@ -362,13 +364,13 @@ public struct InteractionBehavior: Equatable, Sendable {
 }
 
 public struct OutroBehavior: Equatable, Sendable {
-    /// 检测到长时间无歌词尾奏时自动淡出歌词呈现。
+    /// 检测到长时间无歌词尾奏时自动退场（整体上移并淡出）歌词呈现。
     public var autoHide: Bool = true
-    /// 触发尾奏自动隐藏所需的最小无歌词尾奏时长（秒），钳制 `>= 0`。
+    /// 触发尾奏自动退场所需的最小无歌词尾奏时长（秒），钳制 `>= 0`。
     public var minimumDuration: Double = 10.0
-    /// 最后一段有效歌词结束后保持显示的等待时间（秒），钳制 `>= 0`。
-    public var hideDelay: Double = 2.0
-    /// 歌词淡出动画时长（秒），钳制 `0.05...5.0`。
+    /// 末行唱完后的额外停留时间（秒），钳制 `>= 0`；默认 `0` 表示末行高亮落定即开始退场。
+    public var hideDelay: Double = 0.0
+    /// 退场不透明度曲线时长（秒），钳制 `0.05...5.0`；减弱动态时即为整个退场时长。
     public var fadeDuration: Double = 0.8
 }
 
@@ -411,7 +413,7 @@ public struct Performance: Equatable, Sendable {
 | 间奏表现 | `focusInterludeSlot = true`, `dotScale = 1.45–1.6` | `focusInterludeSlot = true`, `dotScale = 2.25` | `focusesInterludeSlot = true`，`interludeDotScale = 1.35`（Playground 验收确认） | 需人工验收 |
 | 景深模糊 | `radius = 2.25`, `max = 4.5`, `transition = 0.45`, `bake = true` | `transition = 0.40`, 4 级 vImage 阶梯 | `blurRadius = 2.25`, `maxBlurRadius = 4.5`, `blurTransition = 0.42`, `bakesSettledBlur = true` | 通用默认值 |
 | 短间隙桥接 | `0`（开 lead-in） | `1.8`（关 lead-in） | `isLeadInEnabled = true`、`bridgeShortGap = 0`（独立可调） | 通用默认值 |
-| 尾奏自动隐藏 | 新能力 | 新能力 | `autoHide = true`, `minimumDuration = 10`, `hideDelay = 2`, `fadeDuration = 0.8` | 需人工验收 |
+| 尾奏自动隐藏 | 新能力 | 新能力 | `autoHide = true`, `minimumDuration = 10`, `hideDelay = 0`（末行落定即退场）, `fadeDuration = 0.8`；上移为临界阻尼弹簧，时长取 `motion.outroExitDuration = 0.50` | 需人工验收 |
 | 浅/深色可读性 | 宿主喂 `ThemeStore` | 宿主喂前景色 alpha | `appearance.palette == nil` 时自动按当前视图 `effectiveAppearance` / `userInterfaceStyle` 选用 `.dark` 或 `.light` 色板 | 通用默认值 |
 
 ---
@@ -452,11 +454,11 @@ public struct LyricsTimelineSnapshot: Equatable, Hashable, Codable, Sendable {
 
 ```swift
 public enum LyricsOutroVisibility: String, Equatable, Hashable, Sendable {
-    /// 歌词正常可见（不在长尾奏，或仍在 `hideDelay` 保留期内）。
+    /// 歌词正常可见（不在长尾奏，或仍在 `hideDelay` 额外停留期内）。
     case visible
-    /// 正在执行 `fadeDuration` 尾奏淡出动画。
+    /// 歌词正在整体上移出视口，不透明度随行程收束。
     case fadingOut
-    /// 尾奏淡出已完成，歌词内容透明隐藏（文档与图层保留，背景/控件不受影响）。
+    /// 退场已完成，歌词内容透明隐藏（文档与图层保留，背景/控件不受影响）。
     case hidden
     /// 尾奏期间用户手动滚动或浏览歌词，临时平滑恢复可见。
     case revealedByUser
@@ -484,14 +486,16 @@ public struct LyricsOutroState: Equatable, Hashable, Sendable {
    - 上述计算**严禁使用** `visualAdvance`、`leadIn`、`bridgeShortGap`、布局高度或弹簧时长。
 2. **动态补充媒体总时长**：
    - `LyricsView.setMediaDuration(_ duration: Double?)` 与 `LyricsController.setMediaDuration(_ duration: Double?)` 允许宿主在音频加载完成后随时补充或修正总时长，立即重算尾奏资格与状态，**不重载文档、不触发排版、不打断当前动画**。
-3. **淡出与恢复时序**：
-   - 正常播放越过 `lyricEnd`：进入 `phase = .outro`、`visibility = .visible`，等待 `hideDelay`（默认 `2.0 s`）；
-   - 到达 `fadeStart = lyricEnd + hideDelay`：进入 `visibility = .fadingOut`，用平滑缓动在 `fadeDuration`（默认 `0.8 s`）内将歌词内容层不透明度从 `1` 降至 `0`；
-   - 淡出完成：进入 `visibility = .hidden`；待收敛后若暂停或无其他动画，照常停帧休眠；
-   - **手动滚动/浏览恢复**：处于 `.fadingOut` 或 `.hidden` 时用户滚动/拖拽歌词，立即平滑淡入恢复并切至 `visibility = .revealedByUser`；手动浏览按 `browseResumeDelay` 结束后，若播放时间仍处于 `>= fadeStart` 且 `autoHide == true`，重新平滑淡出回 `.hidden`；
+3. **退场与恢复时序**：
+   - 正常播放越过 `lyricEnd`：进入 `phase = .outro`、`visibility = .visible`；默认 `hideDelay = 0`，末行高亮落定的这一帧即开始退场，可配置额外停留；
+   - 到达 `exitStart = lyricEnd + hideDelay`：进入 `visibility = .fadingOut`，歌词内容层沿临界阻尼弹簧整体上移出视口；弹簧时长取 `motion.outroExitDuration`（默认 `0.5 s`，钳制 `0.2...1.5`），换算为自然频率 `ω = 4.74 / 时长`，即该时长内走完 95% 行程，先加速再减速、不过冲；不透明度在行程前半段保持 `1`，后半段随行程收束到 `0`。位移时长与 `outro.fadeDuration` 解耦，调大淡出时长不会把上移拖慢；
+   - `fadeDuration` 负责减弱动态（无位移）时的纯淡出曲线，以及 `.hidden` 状态的收尾时刻；
+   - 退场完成：进入 `visibility = .hidden`；待收敛后若暂停或无其他动画，照常停帧休眠；
+   - **减弱动态（Reduce Motion）**：只淡出、不位移，时长 `min(0.25, fadeDuration)`；
+   - **手动滚动/浏览恢复**：处于 `.fadingOut` 或 `.hidden` 时用户滚动/拖拽歌词，立即平滑淡入恢复并切至 `visibility = .revealedByUser`，位移弹簧回落到原位；手动浏览按 `browseResumeDelay` 结束后，若播放时间仍处于 `>= exitStart` 且 `autoHide == true`，重新退场回 `.hidden`；
    - **Seek 行为**：
-     - Seek 回 `< lyricEnd`（或 `< fadeStart`）→ 立即平滑淡入恢复 `.visible`；
-     - 直接 Seek 进 `>= fadeStart + fadeDuration` → `seek: true` 时直接进入 `.hidden`（无闪烁）；Seek 进 `[fadeStart, fadeStart + fadeDuration)` → 按对应进度或平滑进入 `.fadingOut`；
+     - Seek 回 `< lyricEnd`（或 `< exitStart`）→ 立即平滑淡入恢复 `.visible`；
+     - 直接 Seek 进 `>= exitStart + fadeDuration` → `seek: true` 时直接进入 `.hidden`（无闪烁）；Seek 进 `[exitStart, exitStart + fadeDuration)` → 位移按该时刻弹簧的解析进度定位，不透明度随之收束，无闪烁；
    - **暂停 / 恢复 / 连续 Seek / 实时改配置**：
      - 暂停在 `.fadingOut` 中时允许当前淡出自然完成或定格一致（不闪烁跳回 `1.0`）；
      - 实时把 `outro.autoHide` 改为 `false` → 立即平滑淡入恢复 `.visible`；

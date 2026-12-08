@@ -84,7 +84,16 @@ public enum LyricsRenderPass: String, CaseIterable, Hashable, Codable, Sendable 
 }
 
 public enum LyricsBlendMode: String, CaseIterable, Hashable, Codable, Sendable {
-    case normal, plusLighter, plusDarker
+    case normal
+    case plusLighter
+    case plusDarker
+    case screen
+    case overlay
+    case lighten
+    case darken
+    case multiply
+    case colorDodge
+    case saturation
 }
 
 /// Per-ink-channel premultiplied blend configuration (supported on both macOS and iOS).
@@ -113,9 +122,10 @@ public struct LyricsCompositing: Equatable, Hashable, Codable, Sendable {
     public var renderPass: LyricsRenderPass = .all
     /// Indicates the lyrics are composited over an opaque host surface (uses foreground alpha transitions).
     public var isOpaqueSurface: Bool = false
-    /// Row-level layer blend mode. Applied via `CALayer.compositingFilter` on macOS;
-    /// ignored on iOS (falls back to `.normal`). For cross-platform blending use `channelBlend`.
-    public var surfaceBlendMode: LyricsBlendMode = .normal
+    /// Surface-level blend mode. Applied via SwiftUI `.blendMode(...)` on `LyricsPlayer`
+    /// (macOS and iOS) so lyrics composite directly against sibling backdrop views; for direct
+    /// AppKit `LyricsView` hosting, applied via `CALayer.compositingFilter`.
+    public var surfaceBlendMode: LyricsBlendMode = .plusLighter
     /// Cross-platform glyph ink channel blending (macOS and iOS).
     public var channelBlend = LyricsChannelBlend()
     /// Hides the active main row in `.base` pass so a separate `.highlight` surface can draw it.
@@ -124,7 +134,7 @@ public struct LyricsCompositing: Equatable, Hashable, Codable, Sendable {
     public init(
         renderPass: LyricsRenderPass = .all,
         isOpaqueSurface: Bool = false,
-        surfaceBlendMode: LyricsBlendMode = .normal,
+        surfaceBlendMode: LyricsBlendMode = .plusLighter,
         channelBlend: LyricsChannelBlend = LyricsChannelBlend(),
         hidesActiveMainLine: Bool = false
     ) {
@@ -161,20 +171,26 @@ public enum LyricsSeekMotion: String, CaseIterable, Hashable, Codable, Sendable 
 /// adapting typography, spacing, and light/dark contrast automatically.
 public struct LyricsConfiguration: Equatable, Codable, Sendable {
     public struct Typography: Equatable, Hashable, Codable, Sendable {
-        /// Primary Latin/default font family; `nil` uses the system font (SF Pro).
+        /// Primary Latin/default font family for main lyrics (including duet lead lines); `nil` uses the system font (SF Pro).
         public var fontFamily: String? = nil
-        /// Optional CJK font family; `nil` delegates to system script fallback without hardcoding regional fonts.
+        /// Optional CJK font family for main lyrics; `nil` delegates to system script fallback without hardcoding regional fonts.
         public var cjkFontFamily: String? = nil
         /// Main lyric font size in points (`10...160`); `nil` adapts responsively to viewport width.
         public var fontSize: Double? = nil
         /// Main lyric font weight; `nil` adapts to platform conventions (`.bold` on iOS, `.semibold` on macOS).
         public var fontWeight: LyricsFontWeight? = nil
-        /// Translation / romanization font family; `nil` follows the system / primary font.
+        /// Translation / romanization font family; `nil` follows the primary lyric font.
         public var secondaryFontFamily: String? = nil
-        /// Secondary line font size in points (`8...120`); `nil` derives `0.55 × resolvedFontSize`.
+        /// Translation / romanization font size in points (`8...120`); `nil` derives `0.55 × resolvedFontSize`.
         public var secondaryFontSize: Double? = nil
-        /// Secondary line font weight; `nil` adapts to platform conventions (`.medium` on iOS, `.regular` on macOS).
+        /// Translation / romanization font weight; `nil` adapts to platform conventions (`.medium` on iOS, `.regular` on macOS).
         public var secondaryFontWeight: LyricsFontWeight? = nil
+        /// Background vocal font family; `nil` follows the primary lyric font.
+        public var backgroundFontFamily: String? = nil
+        /// Background vocal font size in points (`8...120`); `nil` derives `max(10, 0.7 × resolvedFontSize)`.
+        public var backgroundFontSize: Double? = nil
+        /// Background vocal font weight; `nil` follows `resolvedFontWeight`.
+        public var backgroundFontWeight: LyricsFontWeight? = nil
 
         public init(
             fontFamily: String? = nil,
@@ -183,7 +199,10 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             fontWeight: LyricsFontWeight? = nil,
             secondaryFontFamily: String? = nil,
             secondaryFontSize: Double? = nil,
-            secondaryFontWeight: LyricsFontWeight? = nil
+            secondaryFontWeight: LyricsFontWeight? = nil,
+            backgroundFontFamily: String? = nil,
+            backgroundFontSize: Double? = nil,
+            backgroundFontWeight: LyricsFontWeight? = nil
         ) {
             self.fontFamily = fontFamily
             self.cjkFontFamily = cjkFontFamily
@@ -192,6 +211,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.secondaryFontFamily = secondaryFontFamily
             self.secondaryFontSize = secondaryFontSize
             self.secondaryFontWeight = secondaryFontWeight
+            self.backgroundFontFamily = backgroundFontFamily
+            self.backgroundFontSize = backgroundFontSize
+            self.backgroundFontWeight = backgroundFontWeight
         }
     }
 
@@ -199,28 +221,28 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Relative vertical focus line position (`0...1`); `nil` adapts to viewport dimensions (`0.32`).
         public var focusPosition: Double? = nil
         /// Vertical anchor of the focused lyric row relative to `focusPosition`.
-        public var focusAnchor: LyricsFocusAnchor = .center
+        public var focusAnchor: LyricsFocusAnchor = .top
         /// Fixed point offset applied after focus/scroll geometry without triggering a second spring.
-        public var focusOffset: Double = 0
+        public var focusOffset: Double = 64.0
         /// Horizontal leading/trailing padding in points (`>= 0`); `nil` adapts responsively (`20pt` for `<= 500pt`, `max(10, resolvedFontSize)` otherwise).
         public var horizontalPadding: Double? = nil
         public var lineWrapping: LyricsLineWrapping = .automatic
         /// Hides lines that have already finished during playback.
         public var hidesPassedLines: Bool = false
         /// Always positions background vocal rows after their main line.
-        public var alwaysPostpositionsBackground: Bool = false
+        public var alwaysPostpositionsBackground: Bool = true
         /// Relative diameter scale of the three-dot interlude indicator (`0.2...3.0`).
-        public var interludeDotScale: Double = 1.25
+        public var interludeDotScale: Double = 1.5
 
         public init(
             focusPosition: Double? = nil,
-            focusAnchor: LyricsFocusAnchor = .center,
-            focusOffset: Double = 0,
+            focusAnchor: LyricsFocusAnchor = .top,
+            focusOffset: Double = 64.0,
             horizontalPadding: Double? = nil,
             lineWrapping: LyricsLineWrapping = .automatic,
             hidesPassedLines: Bool = false,
-            alwaysPostpositionsBackground: Bool = false,
-            interludeDotScale: Double = 1.25
+            alwaysPostpositionsBackground: Bool = true,
+            interludeDotScale: Double = 1.5
         ) {
             self.focusPosition = focusPosition
             self.focusAnchor = focusAnchor
@@ -239,17 +261,17 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Optional backdrop color composed behind lyric ink; `nil` is transparent.
         public var backdropColor: LyricsColor? = nil
         /// Overall lyric content opacity multiplier (`0...1`).
-        public var contentOpacity: Double = 1.0
+        public var contentOpacity: Double = 0.8
         /// Non-focused row opacity multiplier during playback (`0...1`).
-        public var inactiveRowOpacity: Double = 1.0
+        public var inactiveRowOpacity: Double = 0.8
         /// Advanced compositing primitives.
         public var compositing = LyricsCompositing()
 
         public init(
             palette: LyricsPalette? = nil,
             backdropColor: LyricsColor? = nil,
-            contentOpacity: Double = 1.0,
-            inactiveRowOpacity: Double = 1.0,
+            contentOpacity: Double = 0.8,
+            inactiveRowOpacity: Double = 0.8,
             compositing: LyricsCompositing = LyricsCompositing()
         ) {
             self.palette = palette
@@ -265,7 +287,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Perceived position spring duration in seconds (`0.2...1.5`).
         public var springDuration: Double = 0.50
         /// Position spring bounce factor (`-0.25...3.25`).
-        public var springBounce: Double = 0.55
+        public var springBounce: Double = 0.6
         /// Dynamically scales spring duration and damping based on inter-line pause duration.
         public var dynamicSpringDuration: Bool = true
         /// Low-level physical spring override; when set, bypasses `springDuration`/`springBounce` and dynamic scaling.
@@ -273,13 +295,16 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Reflow spring used during resize and sub-line toggles (critically damped by default).
         public var resizeSpring = SpringParameters(mass: 1, damping: 22, stiffness: 120, isSoft: true)
         /// Per-row stagger interval for bidirectional seek cascades (`0...0.25` s).
-        public var clickStagger: Double = 0.055
+        public var clickStagger: Double = 0.04
         /// Background vocal reveal/collapse transition duration (`0.05...1.5` s).
         public var backgroundTransition: Double = 0.35
         /// Promotes mid-song interludes into the active focus slot by scrolling the finished line upward.
         public var focusesInterludeSlot: Bool = true
         /// Row exit fade duration (`0...1.5` s).
         public var exitFade: Double = 0.28
+        /// Outro exit travel spring duration in seconds (`0.2...1.5`), i.e. how long the
+        /// lyrics take to travel out of the viewport once the last row has finished.
+        public var outroExitDuration: Double = 1.2
         /// Minimum/maximum catch-up duration for word highlight completion at line exit.
         public var catchUpMinimum: Double = 0.12
         public var catchUpMaximum: Double = 0.28
@@ -287,14 +312,15 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public init(
             isSpringEnabled: Bool = true,
             springDuration: Double = 0.50,
-            springBounce: Double = 0.55,
+            springBounce: Double = 0.6,
             dynamicSpringDuration: Bool = true,
             customPositionSpring: SpringParameters? = nil,
             resizeSpring: SpringParameters = SpringParameters(mass: 1, damping: 22, stiffness: 120, isSoft: true),
-            clickStagger: Double = 0.055,
+            clickStagger: Double = 0.04,
             backgroundTransition: Double = 0.35,
             focusesInterludeSlot: Bool = true,
             exitFade: Double = 0.28,
+            outroExitDuration: Double = 1.2,
             catchUpMinimum: Double = 0.12,
             catchUpMaximum: Double = 0.28
         ) {
@@ -308,6 +334,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.backgroundTransition = backgroundTransition
             self.focusesInterludeSlot = focusesInterludeSlot
             self.exitFade = exitFade
+            self.outroExitDuration = outroExitDuration
             self.catchUpMinimum = catchUpMinimum
             self.catchUpMaximum = catchUpMaximum
         }
@@ -322,9 +349,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Depth-of-field blur on non-focused rows.
         public var isBlurEnabled: Bool = true
         /// Base blur radius in points (`0...20`).
-        public var blurRadius: Double = 2.25
+        public var blurRadius: Double = 1.5
         /// Maximum blur radius cap for distant rows in points (`>= blurRadius`).
-        public var maxBlurRadius: Double = 4.5
+        public var maxBlurRadius: Double = 8.0
         /// Blur fade-in/out transition duration in seconds (`0...2.0`).
         public var blurTransition: Double = 0.42
         /// Bakes settled inactive row blur into a bitmap on macOS (iOS always uses off-main-thread vImage ladders).
@@ -343,8 +370,8 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             wordFadeWidth: Double = 0.5,
             forcesLineTiming: Bool = false,
             isBlurEnabled: Bool = true,
-            blurRadius: Double = 2.25,
-            maxBlurRadius: Double = 4.5,
+            blurRadius: Double = 1.5,
+            maxBlurRadius: Double = 8.0,
             blurTransition: Double = 0.42,
             bakesSettledBlur: Bool = true,
             isScaleEnabled: Bool = true,
@@ -416,11 +443,11 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Maximum gap considered a near switch in seconds (`0...1.0`).
         public var nearSwitchGap: Double = 0.16
         /// Maximum short inter-line gap to bridge (`0...3.5` s); active even when `isLeadInEnabled == false`.
-        public var bridgeShortGap: Double = 0
+        public var bridgeShortGap: Double = 1.0
         /// Preserves completed parallel foreground highlight until the group concludes.
         public var preservesCompletedParallelHighlight: Bool = true
         /// Bounded forward anticipation through inter-word gaps (`0...0.5` s).
-        public var highlightAnticipation: Double = 0.12
+        public var highlightAnticipation: Double = 0.15
 
         public init(
             isLeadInEnabled: Bool = true,
@@ -430,9 +457,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             seekOffset: Double = 0,
             leadIn: Double = 0.6,
             nearSwitchGap: Double = 0.16,
-            bridgeShortGap: Double = 0,
+            bridgeShortGap: Double = 1.0,
             preservesCompletedParallelHighlight: Bool = true,
-            highlightAnticipation: Double = 0.12
+            highlightAnticipation: Double = 0.15
         ) {
             self.isLeadInEnabled = isLeadInEnabled
             self.advanceStrategy = advanceStrategy
@@ -453,14 +480,14 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Delay before restoring non-focus blur after pointer exits on macOS (`0...5.0` s).
         public var pointerExitDelay: Double = 0
         /// Shows a subtle hover background behind hovered rows on macOS.
-        public var showsHoverBackground: Bool = false
+        public var showsHoverBackground: Bool = true
         /// Shows rounded tap highlight feedback on row tap/press; `nil` adapts to platform (`true` on iOS, `false` on macOS).
         public var showsTapHighlight: Bool? = nil
 
         public init(
             browseResumeDelay: Double? = 4.0,
             pointerExitDelay: Double = 0,
-            showsHoverBackground: Bool = false,
+            showsHoverBackground: Bool = true,
             showsTapHighlight: Bool? = nil
         ) {
             self.browseResumeDelay = browseResumeDelay
@@ -471,19 +498,19 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
     }
 
     public struct OutroBehavior: Equatable, Hashable, Codable, Sendable {
-        /// Automatically fades out lyrics during a qualifying long instrumental outro.
+        /// Automatically moves the lyrics out (upward travel and fade) during a qualifying long instrumental outro.
         public var autoHide: Bool = true
         /// Minimum instrumental outro length (`mediaDuration - reliableLyricEndTime`) required to trigger auto-hide (`>= 0` s).
-        public var minimumDuration: Double = 10.0
-        /// Hold duration after the last lyric ends before beginning fade-out (`>= 0` s).
-        public var hideDelay: Double = 2.0
-        /// Outro fade-out animation duration (`0.05...5.0` s).
+        public var minimumDuration: Double = 8.0
+        /// Extra hold after the last row has finished before the exit begins (`>= 0` s).
+        public var hideDelay: Double = 1.8
+        /// Length of the opacity curve during the exit (`0.05...5.0` s), including Reduce Motion.
         public var fadeDuration: Double = 0.8
 
         public init(
             autoHide: Bool = true,
-            minimumDuration: Double = 10.0,
-            hideDelay: Double = 2.0,
+            minimumDuration: Double = 8.0,
+            hideDelay: Double = 1.8,
             fadeDuration: Double = 0.8
         ) {
             self.autoHide = autoHide
@@ -513,7 +540,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Glyph bitmap cache byte budget (`512 KB ... 64 MB`).
         public var cacheBudgetBytes: Int = 6 * 1024 * 1024
         /// Pre-rendered offscreen overscan distance in points (`0...1200`).
-        public var overscan: Double = 300
+        public var overscan: Double = 100
         /// Raster quality multiplier relative to display backing scale (`0.35...1.0`).
         public var renderScale: Double = 1.0
         /// Frame rate cap in Hz; `0` follows native display refresh rate (including 120 Hz ProMotion).
@@ -521,7 +548,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
 
         public init(
             cacheBudgetBytes: Int = 6 * 1024 * 1024,
-            overscan: Double = 300,
+            overscan: Double = 100,
             renderScale: Double = 1.0,
             fpsCap: Int = 0
         ) {
@@ -637,6 +664,17 @@ extension LyricsConfiguration {
         #endif
     }
 
+    func resolvedBackgroundFontSize(for viewportWidth: Double) -> Double {
+        if let explicit = typography.backgroundFontSize, explicit.isFinite {
+            return min(120, max(8, explicit))
+        }
+        return max(10, resolvedFontSize(for: viewportWidth) * 0.7)
+    }
+
+    var resolvedBackgroundFontWeight: LyricsFontWeight {
+        typography.backgroundFontWeight ?? resolvedFontWeight
+    }
+
     // MARK: Layout Resolution
 
     var resolvedFocusPosition: Double {
@@ -647,7 +685,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedFocusOffset: Double {
-        layout.focusOffset.isFinite ? layout.focusOffset : 0
+        layout.focusOffset.isFinite ? layout.focusOffset : 64.0
     }
 
     func resolvedHorizontalPadding(for viewportWidth: Double) -> Double {
@@ -667,7 +705,7 @@ extension LyricsConfiguration {
 
     var resolvedInterludeDotScale: Double {
         let v = layout.interludeDotScale
-        return v.isFinite ? min(3.0, max(0.2, v)) : 1.25
+        return v.isFinite ? min(3.0, max(0.2, v)) : 1.5
     }
 
     // MARK: Appearance Resolution
@@ -677,11 +715,11 @@ extension LyricsConfiguration {
     }
 
     var resolvedContentOpacity: Double {
-        appearance.contentOpacity.isFinite ? min(1, max(0, appearance.contentOpacity)) : 1
+        appearance.contentOpacity.isFinite ? min(1, max(0, appearance.contentOpacity)) : 0.8
     }
 
     var resolvedInactiveRowOpacity: Double {
-        appearance.inactiveRowOpacity.isFinite ? min(1, max(0, appearance.inactiveRowOpacity)) : 1
+        appearance.inactiveRowOpacity.isFinite ? min(1, max(0, appearance.inactiveRowOpacity)) : 0.8
     }
 
     var usesOpaqueCompositing: Bool {
@@ -707,7 +745,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedSpringBounce: Double {
-        motion.springBounce.isFinite ? min(3.25, max(-0.25, motion.springBounce)) : 0.55
+        motion.springBounce.isFinite ? min(3.25, max(-0.25, motion.springBounce)) : 0.6
     }
 
     var effectivePositionSpring: SpringParameters {
@@ -739,7 +777,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedClickStagger: Double {
-        motion.clickStagger.isFinite ? min(0.25, max(0, motion.clickStagger)) : 0.055
+        motion.clickStagger.isFinite ? min(0.25, max(0, motion.clickStagger)) : 0.04
     }
 
     var resolvedBackgroundTransition: Double {
@@ -765,12 +803,12 @@ extension LyricsConfiguration {
     }
 
     var resolvedBlurRadius: Double {
-        effects.blurRadius.isFinite ? min(20, max(0, effects.blurRadius)) : 2.25
+        effects.blurRadius.isFinite ? min(20, max(0, effects.blurRadius)) : 1.5
     }
 
     var resolvedMaxBlurRadius: Double {
         let base = resolvedBlurRadius
-        let raw = effects.maxBlurRadius.isFinite ? effects.maxBlurRadius : 4.5
+        let raw = effects.maxBlurRadius.isFinite ? effects.maxBlurRadius : 8.0
         return max(base, min(30, raw))
     }
 
@@ -805,11 +843,11 @@ extension LyricsConfiguration {
     }
 
     var resolvedBridgeShortGap: Double {
-        behavior.timing.bridgeShortGap.isFinite ? min(3.5, max(0, behavior.timing.bridgeShortGap)) : 0
+        behavior.timing.bridgeShortGap.isFinite ? min(3.5, max(0, behavior.timing.bridgeShortGap)) : 1.0
     }
 
     var resolvedHighlightAnticipation: Double {
-        behavior.timing.highlightAnticipation.isFinite ? min(0.5, max(0, behavior.timing.highlightAnticipation)) : 0.12
+        behavior.timing.highlightAnticipation.isFinite ? min(0.5, max(0, behavior.timing.highlightAnticipation)) : 0.15
     }
 
     var resolvedBrowseResumeDelay: Double? {
@@ -832,15 +870,19 @@ extension LyricsConfiguration {
     }
 
     var resolvedOutroMinimumDuration: Double {
-        behavior.outro.minimumDuration.isFinite ? max(0, behavior.outro.minimumDuration) : 10.0
+        behavior.outro.minimumDuration.isFinite ? max(0, behavior.outro.minimumDuration) : 8.0
     }
 
     var resolvedOutroHideDelay: Double {
-        behavior.outro.hideDelay.isFinite ? max(0, behavior.outro.hideDelay) : 2.0
+        behavior.outro.hideDelay.isFinite ? max(0, behavior.outro.hideDelay) : 1.8
     }
 
     var resolvedOutroFadeDuration: Double {
         behavior.outro.fadeDuration.isFinite ? min(5.0, max(0.05, behavior.outro.fadeDuration)) : 0.8
+    }
+
+    var resolvedOutroExitDuration: Double {
+        motion.outroExitDuration.isFinite ? min(1.5, max(0.2, motion.outroExitDuration)) : 1.2
     }
 
     var resolvedCacheBudgetBytes: Int {
@@ -848,7 +890,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedOverscan: Double {
-        performance.overscan.isFinite ? min(1200, max(0, performance.overscan)) : 300
+        performance.overscan.isFinite ? min(1200, max(0, performance.overscan)) : 100
     }
 
     var resolvedRenderScale: Double {

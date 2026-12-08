@@ -258,9 +258,11 @@ final class Phase2CoreAPITests: XCTestCase {
         XCTAssertNotNil(controlled)
     }
 
-    func testDefaultPalettesUnifySecondaryAndMainInactiveOpacity() {
-        XCTAssertEqual(LyricsPalette().secondary.alpha, LyricsPalette().mainInactive.alpha, accuracy: 0.0001)
-        XCTAssertEqual(LyricsPalette.dark.secondary.alpha, LyricsPalette.dark.mainInactive.alpha, accuracy: 0.0001)
+    func testDefaultPalettesMatch10TunedDefaults() {
+        XCTAssertEqual(LyricsPalette().mainInactive.alpha, 0.36, accuracy: 0.0001)
+        XCTAssertEqual(LyricsPalette().secondary.alpha, 0.37, accuracy: 0.0001)
+        XCTAssertEqual(LyricsPalette.dark.mainInactive.alpha, 0.36, accuracy: 0.0001)
+        XCTAssertEqual(LyricsPalette.dark.secondary.alpha, 0.37, accuracy: 0.0001)
         XCTAssertEqual(LyricsPalette.light.secondary.alpha, LyricsPalette.light.mainInactive.alpha, accuracy: 0.0001)
     }
 

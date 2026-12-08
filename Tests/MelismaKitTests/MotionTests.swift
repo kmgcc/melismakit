@@ -74,11 +74,11 @@ final class MotionTests: XCTestCase {
     func testLyricsSpringDefaultsMatchCandidateSettings() {
         let configuration = LyricsConfiguration()
         XCTAssertEqual(configuration.motion.springDuration, 0.50, accuracy: 1e-12)
-        XCTAssertEqual(configuration.motion.springBounce, 0.55, accuracy: 1e-12)
+        XCTAssertEqual(configuration.motion.springBounce, 0.60, accuracy: 1e-12)
         XCTAssertTrue(configuration.motion.dynamicSpringDuration)
         XCTAssertEqual(
             configuration.effectivePositionSpring,
-            SpringParameters.position(duration: 0.50, bounce: 0.55)
+            SpringParameters.position(duration: 0.50, bounce: 0.60)
         )
     }
     func testLowLevelPositionSpringTakesPrecedence() {

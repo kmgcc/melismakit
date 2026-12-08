@@ -170,9 +170,26 @@ final class FluidBackdropTests: XCTestCase {
 
         XCTAssertEqual(state60.smoothedAudio.bass, state120.smoothedAudio.bass, accuracy: 0.015)
         XCTAssertEqual(state60.smoothedAudio.lowMid, state120.smoothedAudio.lowMid, accuracy: 0.015)
-        XCTAssertGreaterThan(state60.smoothedAudio.bass, 0.40)
-        XCTAssertLessThan(state60.smoothedAudio.bass, 0.75)
-        XCTAssertGreaterThan(state60.heldAudio.midHigh, state60.heldAudio.bass, "midHigh phrase envelope (8.0s) should decay much slower than bass (0.85s)")
+        XCTAssertGreaterThan(state60.smoothedAudio.bass, 0.30)
+        XCTAssertLessThan(state60.smoothedAudio.bass, 0.70)
+        XCTAssertGreaterThan(state60.heldAudio.midHigh, state60.heldAudio.bass, "midHigh phrase envelope (2.5s) should decay much slower than bass (0.5s)")
+    }
+
+    func testHitBecomesVisibleWithinThreeFrames() {
+        let config = BackdropConfiguration.standard
+        var state = FluidBackdropState(isPlaying: true)
+        state.setTargetAudio(BackdropAudioEnergy(bass: 0.9, lowMid: 0.8, midHigh: 0.6, presence: 0.5))
+
+        state.step(deltaTime: 1.0 / 60.0, configuration: config)
+        XCTAssertLessThan(state.shapedAudio.bass, 0.10, "The first frame still carries three empty samples of the spike-rejection window")
+
+        for _ in 0..<2 {
+            state.step(deltaTime: 1.0 / 60.0, configuration: config)
+        }
+        XCTAssertGreaterThan(state.shapedAudio.bass, 0.40, "A hit must be clearly visible within three 60 Hz frames")
+
+        state.step(deltaTime: 1.0 / 60.0, configuration: config)
+        XCTAssertGreaterThan(state.shapedAudio.bass, 0.80, "The fast attack must not smear a strong hit across half a second")
     }
 
     func testThreeStageAudioEnvelopeRejectsSpikesAndShapesWithQuinticSmootherstep() {

@@ -241,12 +241,26 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     internal var resolvedFillColor: CGColor {
-        let color = isEnabled ? configuration.style.tintColor : configuration.style.disabledColor
+        if isEnabled {
+            #if os(macOS)
+            return configuration.style.tintColor.resolvedCGColor(for: effectiveAppearance)
+            #elseif os(iOS)
+            return configuration.style.tintColor.resolvedCGColor(for: traitCollection)
+            #endif
+        }
+        if let explicitDisabled = configuration.style.disabledColor {
+            #if os(macOS)
+            return explicitDisabled.resolvedCGColor(for: effectiveAppearance)
+            #elseif os(iOS)
+            return explicitDisabled.resolvedCGColor(for: traitCollection)
+            #endif
+        }
         #if os(macOS)
-        return color.resolvedCGColor(for: effectiveAppearance)
+        let base = configuration.style.tintColor.resolvedCGColor(for: effectiveAppearance)
         #elseif os(iOS)
-        return color.resolvedCGColor(for: traitCollection)
+        let base = configuration.style.tintColor.resolvedCGColor(for: traitCollection)
         #endif
+        return base.copy(alpha: base.alpha * CGFloat(configuration.style.disabledOpacity)) ?? base
     }
 
     internal func updateFromSwiftUI(
@@ -450,7 +464,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
         }
 
         if configuration.style.tintColor != oldConfiguration.style.tintColor ||
-           configuration.style.disabledColor != oldConfiguration.style.disabledColor {
+           configuration.style.disabledColor != oldConfiguration.style.disabledColor ||
+           configuration.style.disabledOpacity != oldConfiguration.style.disabledOpacity {
             applyColor(animated: colorAnimated)
         }
 
