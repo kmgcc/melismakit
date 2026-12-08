@@ -4,14 +4,13 @@ import MelismaControls
 import MelismaKit
 import SwiftUI
 
-/// Isolated leaf view that observes `PlaygroundAudioEngine` ONLY to feed `audioEnergy`
-/// and `isPlaying` to `MelismaBackdropView`, preventing 20 Hz ticks from invalidating
-/// parent pages, toolbars, inspectors, or `LyricsPlayer`.
+/// Isolated leaf view that observes `PlaygroundAudioEngine` ONLY for `isPlaying`.
+/// Band energy reaches `MelismaBackdropView` through its per-frame provider, which reads
+/// the engine's box directly, so audio frames never invalidate any SwiftUI view.
 struct LiveFluidBackdropLeaf: View {
     let artwork: CGImage?
     let configuration: BackdropConfiguration
     @ObservedObject var audioEngine: PlaygroundAudioEngine
-    @ObservedObject var energyStore: PlaygroundAudioEnergyStore
     var overrideIsPlaying: Bool? = nil
     var useSimulatedBeat: Bool = true
     var manualEnergy: BackdropAudioEnergy = .zero
@@ -27,7 +26,6 @@ struct LiveFluidBackdropLeaf: View {
         self.artwork = artwork
         self.configuration = configuration
         self._audioEngine = ObservedObject(wrappedValue: audioEngine)
-        self._energyStore = ObservedObject(wrappedValue: audioEngine.energyStore)
         self.overrideIsPlaying = overrideIsPlaying
         self.useSimulatedBeat = useSimulatedBeat
         self.manualEnergy = manualEnergy
@@ -37,9 +35,16 @@ struct LiveFluidBackdropLeaf: View {
         MelismaBackdropView(
             artwork: artwork,
             configuration: configuration,
-            audioEnergy: useSimulatedBeat ? energyStore.energy : manualEnergy,
-            isPlaying: overrideIsPlaying ?? audioEngine.isPlaying
+            audioEnergy: useSimulatedBeat ? .zero : manualEnergy,
+            isPlaying: overrideIsPlaying ?? audioEngine.isPlaying,
+            audioEnergyProvider: energyProvider
         )
+    }
+
+    private var energyProvider: (@MainActor () -> BackdropAudioEnergy)? {
+        guard useSimulatedBeat else { return nil }
+        let engine = audioEngine
+        return { engine.energyBox.load() }
     }
 }
 

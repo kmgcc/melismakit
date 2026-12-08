@@ -62,15 +62,21 @@ struct CapsulePickerRow<Selection: Hashable>: View {
     let title: String
     let options: [Selection]
     @Binding var selection: Selection
+    var info: String? = nil
     let optionTitle: (Selection) -> String
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let info {
+                    ParameterInfoBadge(text: info)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             CapsuleSegmentedPicker(
                 options: options,

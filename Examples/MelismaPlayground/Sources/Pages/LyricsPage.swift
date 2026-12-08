@@ -8,51 +8,24 @@ struct LyricsPage: View {
     @ObservedObject var state: PlaygroundState
     @Binding var showCodeSheet: Bool
 
-    @State private var viewportPreset: PlaygroundViewportPreset = .actual
-    @State private var showOutroBar = false
-    @State private var customMediaDuration: Double = 70
-    @State private var mediaDurationEnabled = true
+    @State private var viewportPreset: PlaygroundViewportPreset = .custom
+    @State private var customViewportSize = CGSize(width: 760, height: 600)
 
     @State private var showFolderImporter = false
     @State private var showLyricImporter = false
     @State private var showAudioImporter = false
     @State private var showArtworkImporter = false
 
-    private var shouldShowOutroControls: Bool {
-        showOutroBar || (state.selectedSample?.isOutroSample == true) || state.activeOutroState.outroRange != nil
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             topToolbar
             Divider()
             stageArea
-            if shouldShowOutroControls {
-                Divider()
-                outroQuickJumpBar
-            }
             Divider()
             LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
         }
-        .onAppear {
-            syncMediaDurationControl()
-        }
-        .onChange(of: state.selectedSampleID) { _, _ in
-            syncMediaDurationControl()
-        }
-        .onChange(of: state.selectedSongFolderID) { _, _ in
-            syncMediaDurationControl()
-        }
         .sheet(isPresented: $showCodeSheet) {
             SwiftCodeExportSheet(configuration: state.lyricsConfiguration)
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { state.longPressedLyricText != nil },
-                set: { if !$0 { state.longPressedLyricText = nil } }
-            )
-        ) {
-            longPressPreviewSheet
         }
         .fileImporter(
             isPresented: $showFolderImporter,
@@ -61,7 +34,6 @@ struct LyricsPage: View {
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
                 state.importSongFolder(from: url)
-                syncMediaDurationControl()
             }
         }
         .fileImporter(
@@ -71,7 +43,6 @@ struct LyricsPage: View {
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
                 state.importLyricFile(from: url)
-                syncMediaDurationControl()
             }
         }
         .fileImporter(
@@ -81,7 +52,6 @@ struct LyricsPage: View {
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
                 state.importAudioFile(from: url)
-                syncMediaDurationControl()
             }
         }
         .fileImporter(
@@ -210,10 +180,6 @@ struct LyricsPage: View {
                 Label("导入", systemImage: "square.and.arrow.down")
             }
             .controlSize(.small)
-
-            Toggle("尾奏调试条", isOn: $showOutroBar)
-                .toggleStyle(.button)
-                .controlSize(.small)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -231,27 +197,90 @@ struct LyricsPage: View {
     }
 
     private var stageArea: some View {
-        ViewportSimulatorContainer(preset: viewportPreset) {
+        ViewportSimulatorContainer(preset: viewportPreset, customSize: $customViewportSize) {
             ZStack {
                 stageBackdropView
 
-                LyricsPlayer(
-                    controller: state.lyricsController,
-                    configuration: effectiveStageLyricsConfiguration
-                )
-                .onLineTap { event in
-                    state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
-                }
-                .onLongPress { event in
-                    state.longPressedLyricText = event.group.main.text
-                }
-                .onOutroStateChange { outroState in
-                    state.activeOutroState = outroState
-                }
+                state.lyricsPlayer(configuration: effectiveStageLyricsConfiguration)
+                    .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
+                    .onRowVisibilityChange { visibility in
+                        state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
+                        state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
+                    }
+                    .onLineTap { event in
+                        state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
+                    }
+                    .onOutroStateChange { outroState in
+                        state.activeOutroState = outroState
+                    }
+
+                focusGuideOverlay
             }
             .environment(\.colorScheme, stageColorScheme)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomTrailing) {
+            if state.showsPerformanceHUD {
+                PerformanceHUDView(state: state)
+                    .padding(14)
+            }
+        }
+    }
+
+    private var focusGuideOverlay: some View {
+        GeometryReader { proxy in
+            let layout = state.lyricsConfiguration.layout
+            let pos = (layout.focusPosition?.isFinite == true)
+                ? min(1, max(0, layout.focusPosition!))
+                : 0.32
+            let offset = layout.focusOffset.isFinite ? layout.focusOffset : 0
+            // Matches `LyricsView.swift` focus origin: `bounds.height * focusPosition - focusOffset`
+            let rawY = Double(proxy.size.height) * pos - offset
+            let clampedY = min(Double(proxy.size.height) - 1, max(1, rawY))
+            let anchorText: String = {
+                switch layout.focusAnchor {
+                case .top: return "顶部对齐"
+                case .center: return "居中对齐"
+                case .bottom: return "底部对齐"
+                }
+            }()
+            let offsetLabel = abs(offset) >= 0.5
+                ? " (\(offset > 0 ? "+" : "")\(Int(offset.rounded())) pt)"
+                : ""
+            let isLight = stageColorScheme == .light
+            let lineColor = isLight ? Color.black.opacity(0.62) : Color.white.opacity(0.78)
+            let pillFill = isLight ? Color.black.opacity(0.76) : Color.black.opacity(0.56)
+
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: clampedY))
+                    path.addLine(to: CGPoint(x: proxy.size.width, y: clampedY))
+                }
+                .stroke(
+                    lineColor,
+                    style: StrokeStyle(lineWidth: 1.25, dash: [6, 5])
+                )
+
+                Text("焦点线 \(anchorText)\(offsetLabel)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(pillFill, in: Capsule())
+                    .position(
+                        x: proxy.size.width - 96,
+                        y: clampedY > 36 ? clampedY - 16 : clampedY + 16
+                    )
+            }
+        }
+        .opacity(state.isFocusGuideVisible ? 1 : 0)
+        .animation(
+            state.isFocusGuideVisible
+                ? .easeOut(duration: 0.18)
+                : .easeInOut(duration: 0.35),
+            value: state.isFocusGuideVisible
+        )
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -276,138 +305,4 @@ struct LyricsPage: View {
         case .light: return .light
         }
     }
-
-    // MARK: - Outro Quick Jump & Dynamic Media Duration Bar
-
-    private var outroQuickJumpBar: some View {
-        let reliableEnd = state.currentDocument?.reliableLyricEndTime
-        let lastKnown = state.currentDocument?.lastKnownLyricTime
-        let outro = state.activeOutroState
-        let hideDelay = state.lyricsConfiguration.behavior.outro.hideDelay
-
-        return FlowLayout(spacing: 8, lineSpacing: 6) {
-            Text("尾奏验证")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            if let anchor = reliableEnd ?? lastKnown {
-                Button("末句前 5s") {
-                    state.seek(to: max(0, anchor - 5), motion: .immediate)
-                }
-                Button("末句结束") {
-                    state.seek(to: anchor, motion: .immediate)
-                }
-                Button("淡出起点") {
-                    state.seek(to: anchor + hideDelay, motion: .immediate)
-                }
-                Button("尾奏中段") {
-                    let dur = state.audioEngine.duration
-                    let target = min(max(anchor + hideDelay + 4, (anchor + dur) * 0.5), dur - 0.5)
-                    state.seek(to: max(0, target), motion: .immediate)
-                }
-            }
-
-            Toggle("提供 mediaDuration", isOn: $mediaDurationEnabled)
-                .toggleStyle(.checkboxOrSwitch)
-                .controlSize(.mini)
-                .onChange(of: mediaDurationEnabled) { _, enabled in
-                    state.updateMediaDurationLive(enabled ? customMediaDuration : nil)
-                }
-
-            if mediaDurationEnabled {
-                HStack(spacing: 6) {
-                    Text("\(Int(customMediaDuration))s")
-                        .font(.caption.monospacedDigit())
-                        .frame(width: 34, alignment: .trailing)
-                    Slider(value: $customMediaDuration, in: 10...600, step: 1) { _ in }
-                        .frame(width: 110)
-                        .onChange(of: customMediaDuration) { _, newValue in
-                            state.updateMediaDurationLive(newValue)
-                        }
-                }
-            }
-
-            statusPill(
-                title: "reliableEnd",
-                value: reliableEnd.map { String(format: "%.1fs", $0) } ?? "nil",
-                tint: reliableEnd == nil ? .orange : .green
-            )
-            statusPill(
-                title: "phase",
-                value: outro.phase.rawValue,
-                tint: outro.phase == .outro ? .purple : .blue
-            )
-            statusPill(
-                title: "visibility",
-                value: outro.visibility.rawValue,
-                tint: outro.visibility == .hidden ? .pink : .secondary
-            )
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.mini)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.03))
-    }
-
-    // MARK: - Helpers
-
-    private var longPressPreviewSheet: some View {
-        VStack(spacing: 16) {
-            Text("长按歌词事件回调 (onLongPress)")
-                .font(.headline)
-            Text(state.longPressedLyricText ?? "")
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Button("关闭") {
-                state.longPressedLyricText = nil
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding(24)
-        .frame(minWidth: 340)
-    }
-
-    private func statusPill(title: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .fontWeight(.semibold)
-                .foregroundStyle(tint)
-        }
-        .font(.caption2.monospaced())
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(tint.opacity(0.12))
-        .clipShape(Capsule())
-    }
-
-    private var inspectorBackground: Color {
-        #if os(macOS)
-        return Color(nsColor: .windowBackgroundColor)
-        #else
-        return Color(uiColor: .secondarySystemBackground)
-        #endif
-    }
-
-    private func syncMediaDurationControl() {
-        let dur = state.lyricsController.mediaDuration
-        if let dur {
-            mediaDurationEnabled = true
-            customMediaDuration = min(max(dur, 10), 180)
-        } else {
-            mediaDurationEnabled = false
-            customMediaDuration = min(max(state.audioEngine.duration, 10), 600)
-        }
-    }
-}
-
-private extension ToggleStyle where Self == SwitchToggleStyle {
-    static var checkboxOrSwitch: SwitchToggleStyle { .switch }
 }

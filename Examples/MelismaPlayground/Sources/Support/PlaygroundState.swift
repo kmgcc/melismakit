@@ -16,7 +16,6 @@ enum PlaygroundPage: String, CaseIterable, Identifiable {
     case controls = "Controls"
     case background = "Background"
     case nowPlaying = "Now Playing"
-    case performance = "Performance"
 
     var id: String { rawValue }
 
@@ -27,7 +26,6 @@ enum PlaygroundPage: String, CaseIterable, Identifiable {
         case .controls: return "playpause.circle"
         case .background: return "sparkles"
         case .nowPlaying: return "music.quarternote.3"
-        case .performance: return "gauge.with.dots.needle.67percent"
         }
     }
 }
@@ -65,13 +63,7 @@ final class PlaygroundState: ObservableObject {
         }
     }
     @Published var lyricsConfiguration = LyricsConfiguration()
-    @Published var backdropConfiguration: BackdropConfiguration = {
-        var cfg = BackdropConfiguration.standard
-        #if os(macOS)
-        cfg.preferredFramesPerSecond = NSScreen.main?.maximumFramesPerSecond ?? 60
-        #endif
-        return cfg
-    }()
+    @Published var backdropConfiguration: BackdropConfiguration = .standard
     @Published var controlConfiguration = ControlConfiguration()
 
     @Published var selectedSampleID: String = PlaygroundLyricSample.all[0].id
@@ -89,20 +81,54 @@ final class PlaygroundState: ObservableObject {
     @Published var savedPresets: [SavedLyricsPreset] = []
     @Published var statusBanner: String?
     @Published var longPressedLyricText: String?
+    /// Bumped whenever a document or its media duration is installed, so dependent controls can resync.
+    @Published var documentRevision: Int = 0
+    @Published var showsPerformanceHUD: Bool = false {
+        didSet {
+            UserDefaults.standard.set(showsPerformanceHUD, forKey: performanceHUDDefaultsKey)
+        }
+    }
+    /// Controls the live dashed focus guide line overlay on `LyricsPage`.
+    @Published var isFocusGuideVisible: Bool = false
+
+    private var focusGuideDragging = false
+    private var focusGuideHideTask: Task<Void, Never>?
+
+    func flashFocusGuide(duration: TimeInterval = 2.0) {
+        focusGuideHideTask?.cancel()
+        isFocusGuideVisible = true
+        guard !focusGuideDragging else { return }
+        focusGuideHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            if !Task.isCancelled && !focusGuideDragging {
+                isFocusGuideVisible = false
+            }
+        }
+    }
+
+    func setFocusGuideDragging(_ dragging: Bool) {
+        focusGuideDragging = dragging
+        focusGuideHideTask?.cancel()
+        isFocusGuideVisible = dragging
+    }
 
     /// Authoritative zero-redraw controller shared by Lyrics & Now Playing pages.
     let lyricsController = LyricsController()
     let audioEngine = PlaygroundAudioEngine()
+    /// Rolling `LyricsFrame` telemetry behind the Performance HUD.
+    let performanceStore = LyricsPerformanceStore()
 
     private let presetsDefaultsKey = "MelismaPlayground.SavedLyricsPresets.v1"
     private let lastSongFolderDefaultsKey = "MelismaPlayground.LastSongFolderPath.v1"
     private let windowAppearanceDefaultsKey = "MelismaPlayground.WindowAppearance.v1"
+    private let performanceHUDDefaultsKey = "MelismaPlayground.PerformanceHUD.v1"
 
     init() {
         if let rawAppearance = UserDefaults.standard.string(forKey: windowAppearanceDefaultsKey),
            let savedAppearance = PlaygroundWindowAppearance(rawValue: rawAppearance) {
             windowAppearance = savedAppearance
         }
+        showsPerformanceHUD = UserDefaults.standard.bool(forKey: performanceHUDDefaultsKey)
         artworkImage = PlaygroundArtworkPreset.sunsetNeon.makeImage()
         loadSavedPresets()
         audioEngine.onTick = { [weak self] time, playing, isSeek in
@@ -283,6 +309,15 @@ final class PlaygroundState: ObservableObject {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
+    /// Stage lyrics surface with frame telemetry attached for the Performance HUD.
+    func lyricsPlayer(configuration: LyricsConfiguration) -> LyricsPlayer {
+        LyricsPlayer(controller: lyricsController, configuration: configuration)
+            .onFrame { [weak self] frame in
+                guard let self, self.showsPerformanceHUD else { return }
+                self.performanceStore.record(frame)
+            }
+    }
+
     func installDocument(
         _ document: LyricsDocument,
         title: String,
@@ -304,6 +339,7 @@ final class PlaygroundState: ObservableObject {
             playing: false
         )
         activeOutroState = lyricsController.outroState
+        documentRevision &+= 1
         if switchToLyricsPage {
             selectedPage = .lyrics
         }
@@ -356,6 +392,7 @@ final class PlaygroundState: ObservableObject {
         do {
             try audioEngine.loadAudio(from: url)
             lyricsController.setMediaDuration(audioEngine.duration)
+            documentRevision &+= 1
             statusBanner = "已载入音频 \(url.lastPathComponent)"
         } catch {
             statusBanner = "导入音频失败：\(error.localizedDescription)"

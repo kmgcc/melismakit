@@ -23,7 +23,7 @@ struct PlaygroundRootView: View {
         switch page {
         case .lyrics, .background, .controls:
             return true
-        case .formats, .nowPlaying, .performance:
+        case .formats, .nowPlaying:
             return false
         }
     }
@@ -74,6 +74,7 @@ struct PlaygroundRootView: View {
             }
         }
         .preferredColorScheme(state.windowAppearance.colorScheme)
+        .tint(Color("AccentColor"))
         .animation(.easeInOut(duration: 0.2), value: state.statusBanner)
         .task(id: state.statusBanner) {
             guard state.statusBanner != nil else { return }
@@ -103,20 +104,33 @@ struct PlaygroundRootView: View {
     private var sidebarContent: some View {
         VStack(spacing: 0) {
             List(
-                PlaygroundPage.allCases,
                 selection: Binding<PlaygroundPage?>(
                     get: { state.selectedPage },
                     set: { if let page = $0 { state.selectedPage = page } }
                 )
-            ) { page in
-                Label(page.rawValue, systemImage: page.systemImage)
-                    .tag(page)
+            ) {
+                ForEach([PlaygroundPage.lyrics, .formats, .controls, .background]) { page in
+                    Label(page.rawValue, systemImage: page.systemImage)
+                        .tag(page)
+                }
+
+                Divider()
+                    .padding(.vertical, 6)
+                    .listRowSeparator(.hidden)
+
+                Label(PlaygroundPage.nowPlaying.rawValue, systemImage: PlaygroundPage.nowPlaying.systemImage)
+                    .tag(PlaygroundPage.nowPlaying)
             }
             .listStyle(.sidebar)
 
             Divider()
 
             VStack(alignment: .leading, spacing: 6) {
+                Toggle("Performance HUD", isOn: $state.showsPerformanceHUD)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help("在歌词界面右下角显示性能指标")
+
                 Text("窗口外观")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -204,8 +218,6 @@ struct PlaygroundRootView: View {
             BackgroundPage(state: state, options: $backgroundOptions)
         case .nowPlaying:
             NowPlayingPage(state: state)
-        case .performance:
-            PerformancePage(state: state)
         }
     }
 
@@ -218,7 +230,7 @@ struct PlaygroundRootView: View {
             BackgroundInspectorView(state: state, options: $backgroundOptions)
         case .controls:
             ControlsInspectorView(options: $controlsOptions)
-        case .formats, .nowPlaying, .performance:
+        case .formats, .nowPlaying:
             EmptyView()
         }
     }

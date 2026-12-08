@@ -10,25 +10,24 @@ struct SavedLyricsPreset: Identifiable, Codable, Equatable {
     var configuration: LyricsConfiguration
 }
 
-/// Built-in candidate comparison presets for Human Gate #1 default evaluation.
+/// Built-in comparison presets for default evaluation.
 enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
-    case v1Candidate = "1.0 候选默认"
+    case standard = "默认"
     case muciRef = "Muci 参考"
-    case meloXRef = "MeloX 参考"
-    case amllRef = "AMLL 风格参考"
 
     var id: String { rawValue }
 
     var configuration: LyricsConfiguration {
         var config = LyricsConfiguration()
         switch self {
-        case .v1Candidate:
+        case .standard:
             return config
         case .muciRef:
             config.typography.fontSize = 36
             config.typography.fontWeight = .semibold
             config.layout.focusPosition = 0.27
             config.layout.focusAnchor = .center
+            config.layout.focusOffset = 0
             config.layout.interludeDotScale = 1.45
             config.motion.springDuration = 0.50
             config.motion.springBounce = 0.75
@@ -37,34 +36,6 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
             config.effects.blurRadius = 2.25
             config.effects.maxBlurRadius = 4.5
             config.effects.blurTransition = 0.45
-            return config
-        case .meloXRef:
-            config.typography.fontSize = 32
-            config.typography.fontWeight = .bold
-            config.typography.secondaryFontWeight = .medium
-            config.layout.focusPosition = 0.075
-            config.layout.focusAnchor = .top
-            config.layout.horizontalPadding = 22
-            config.layout.interludeDotScale = 2.0
-            config.motion.springDuration = 0.50
-            config.motion.springBounce = 0.34
-            config.motion.dynamicSpringDuration = true
-            config.motion.focusesInterludeSlot = true
-            config.effects.blurTransition = 0.40
-            config.behavior.timing.isLeadInEnabled = false
-            config.behavior.timing.bridgeShortGap = 1.8
-            config.behavior.timing.preservesCompletedParallelHighlight = false
-            return config
-        case .amllRef:
-            config.layout.focusPosition = 0.35
-            config.layout.focusAnchor = .center
-            config.layout.interludeDotScale = 1.15
-            config.motion.springDuration = 0.50
-            config.motion.springBounce = 0.30
-            config.motion.dynamicSpringDuration = false
-            config.motion.focusesInterludeSlot = false
-            config.behavior.timing.advanceStrategy = .conservative
-            config.behavior.interaction.browseResumeDelay = nil
             return config
         }
     }
@@ -98,6 +69,9 @@ enum LyricsConfigurationCodeGenerator {
         if t.secondaryFontFamily != bt.secondaryFontFamily { lines.append("configuration.typography.secondaryFontFamily = \(fmtOptString(t.secondaryFontFamily))") }
         if t.secondaryFontSize != bt.secondaryFontSize { lines.append("configuration.typography.secondaryFontSize = \(fmtOptDouble(t.secondaryFontSize))") }
         if t.secondaryFontWeight != bt.secondaryFontWeight { lines.append("configuration.typography.secondaryFontWeight = \(fmtOptWeight(t.secondaryFontWeight))") }
+        if t.backgroundFontFamily != bt.backgroundFontFamily { lines.append("configuration.typography.backgroundFontFamily = \(fmtOptString(t.backgroundFontFamily))") }
+        if t.backgroundFontSize != bt.backgroundFontSize { lines.append("configuration.typography.backgroundFontSize = \(fmtOptDouble(t.backgroundFontSize))") }
+        if t.backgroundFontWeight != bt.backgroundFontWeight { lines.append("configuration.typography.backgroundFontWeight = \(fmtOptWeight(t.backgroundFontWeight))") }
 
         // 2. Layout
         let l = config.layout, bl = base.layout
@@ -155,6 +129,7 @@ enum LyricsConfigurationCodeGenerator {
         if m.backgroundTransition != bm.backgroundTransition { lines.append("configuration.motion.backgroundTransition = \(fmtDouble(m.backgroundTransition))") }
         if m.focusesInterludeSlot != bm.focusesInterludeSlot { lines.append("configuration.motion.focusesInterludeSlot = \(m.focusesInterludeSlot)") }
         if m.exitFade != bm.exitFade { lines.append("configuration.motion.exitFade = \(fmtDouble(m.exitFade))") }
+        if m.outroExitDuration != bm.outroExitDuration { lines.append("configuration.motion.outroExitDuration = \(fmtDouble(m.outroExitDuration))") }
         if m.catchUpMinimum != bm.catchUpMinimum { lines.append("configuration.motion.catchUpMinimum = \(fmtDouble(m.catchUpMinimum))") }
         if m.catchUpMaximum != bm.catchUpMaximum { lines.append("configuration.motion.catchUpMaximum = \(fmtDouble(m.catchUpMaximum))") }
 

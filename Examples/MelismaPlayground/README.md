@@ -4,12 +4,15 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 
 ## Pages
 
-1. **Lyrics** — Real-time `LyricsConfiguration` 8-group inspector (covering every public property), candidate preset comparison, save/import/export JSON, diff-only Swift code generation, viewport size simulator, local lyric/audio/artwork import, and long-outro quick-jump & dynamic `mediaDuration` debugger.
+1. **Lyrics** — Real-time `LyricsConfiguration` 8-group inspector (covering every public property), candidate preset comparison, save/import/export JSON, diff-only Swift code generation, viewport size simulator, whole-surface compositing mode picker (`Normal` / `Plus Lighter` / `Plus Darker` / transparent), row context menu with built-in translation / romanization toggles, local lyric/audio/artwork import, and an outro verification group (quick jumps, dynamic `mediaDuration`, live outro state).
 2. **Formats** — Multi-format auto-detection (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`), interactive Repair/Clean pipeline toggles, `isOpen` / `isEndEstimated` audit inspector, lossless/lossy export diagnostics, and one-click live handoff into the Lyrics page.
 3. **Controls** — `TransportControls`, `PlayPauseButton`, and `SkipButton` interactive stage with `ControlMetrics`, `ControlBlendMode`, tint colors, Reduce Motion override, 100 ms rapid-reversal test, and 80 ms main-thread hitch simulator.
-4. **Background** — Live `MelismaBackdropView` parameter grading, 4 curated contrast/readability cover presets (including pure white), local cover import, and 4-band `BackdropAudioEnergy` testing.
+4. **Background** — Live `MelismaBackdropView` parameter grading, 4 curated contrast/readability cover presets (including pure white), local cover import, and 4-band `BackdropAudioEnergy` testing. Live band energy reaches the backdrop through `audioEnergyProvider`, which the view samples on every rendered frame.
 5. **Now Playing** — Full integrated player mockup combining fluid backdrop, zero-redraw `LyricsPlayer(controller:)`, transport controls, long-press lyric preview, and `onOutroStateChange` outro presentation.
-6. **Performance** — Public `LyricsView.onFrame` rolling frame timing (`Mean / P95 / P99 / Max ms`), glyph cache telemetry, and isolated `LyricsController` zero-parent-redraw counter.
+
+## Performance HUD
+
+The **Performance HUD** toggle in the left sidebar (below the page list) shows a glass panel in the bottom-right corner of the Lyrics stage. It reads the public `LyricsFrame` stream of the live lyrics surface: frame rate, frame cost (last / mean / P95 / max), glyph cache size and misses, layout count, visible and active rows, timeline phase, follow state, and content opacity. Rows that only make sense for an enabled parameter appear while that parameter is on (blur, settled-blur baking, emphasis glow, focus scaling, compositing, render scale, frame-rate cap, overscan, outro auto-hide).
 
 ## Test Song Folder Format
 

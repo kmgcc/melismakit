@@ -94,6 +94,55 @@ struct DefaultSnapSlider: View {
     }
 }
 
+/// Subtle info icon that presents a concise popover on hover (macOS) or tap.
+struct ParameterInfoBadge: View {
+    let text: String
+    @State private var isHovering = false
+    @State private var showPopover = false
+    @State private var hoverTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            showPopover.toggle()
+        } label: {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 11, weight: .regular))
+                .foregroundStyle(isHovering || showPopover ? Color.accentColor : Color.secondary.opacity(0.75))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovering = hovering
+            hoverTask?.cancel()
+            if hovering {
+                hoverTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 140_000_000)
+                    if !Task.isCancelled && isHovering {
+                        showPopover = true
+                    }
+                }
+            } else {
+                hoverTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    if !Task.isCancelled && !isHovering {
+                        showPopover = false
+                    }
+                }
+            }
+        }
+        .popover(isPresented: $showPopover, arrowEdge: .leading) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 230, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+        }
+        .accessibilityLabel(text)
+    }
+}
+
 /// Adobe-style scrubbable & click-to-type numeric parameter badge.
 ///
 /// - Drag horizontally to scrub continuously (hold Shift on macOS for 0.2× fine stepping).
@@ -107,6 +156,7 @@ struct PlaygroundScrubbableNumberField: View {
     var fractionDigits: Int = 2
     var isModified: Bool = false
     var freeRange: ClosedRange<Double>? = nil
+    var onEditingChanged: (Bool) -> Void = { _ in }
 
     private var inputRange: ClosedRange<Double> { freeRange ?? range }
 
@@ -197,6 +247,7 @@ struct PlaygroundScrubbableNumberField: View {
                 if dragStartValue == nil {
                     guard abs(deltaX) >= clickTolerance else { return }
                     dragStartValue = value
+                    onEditingChanged(true)
                 }
                 guard let start = dragStartValue else { return }
                 #if os(macOS)
@@ -213,6 +264,7 @@ struct PlaygroundScrubbableNumberField: View {
             .onEnded { gesture in
                 if dragStartValue != nil {
                     dragStartValue = nil
+                    onEditingChanged(false)
                 } else if abs(gesture.translation.width) < clickTolerance,
                           abs(gesture.translation.height) < clickTolerance {
                     beginTextEditing()
@@ -310,6 +362,8 @@ struct SnapSliderRow: View {
     var fractionDigits: Int = 2
     var unit: String = ""
     var freeRange: ClosedRange<Double>? = nil
+    var info: String? = nil
+    var onEditingChanged: (Bool) -> Void = { _ in }
 
     static let sliderWidth: CGFloat = 114
     static let valueWidth: CGFloat = 62
@@ -343,13 +397,18 @@ struct SnapSliderRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(title)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(title)
+                if let info {
+                    ParameterInfoBadge(text: info)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             DefaultSnapSlider(
                 value: quantizedSliderBinding,
@@ -357,7 +416,8 @@ struct SnapSliderRow: View {
                 defaultValue: defaultValue,
                 markerColor: Color.accentColor.opacity(0.82),
                 maxSnapDistance: max(effectiveStep * 1.5, (range.upperBound - range.lowerBound) * 0.035),
-                snapsOnlyWhileEditing: true
+                snapsOnlyWhileEditing: true,
+                editingChanged: onEditingChanged
             )
             .frame(width: Self.sliderWidth)
             .accessibilityLabel(title)
@@ -369,7 +429,8 @@ struct SnapSliderRow: View {
                 unit: unit,
                 fractionDigits: fractionDigits,
                 isModified: isModified,
-                freeRange: freeRange
+                freeRange: freeRange,
+                onEditingChanged: onEditingChanged
             )
             .frame(width: Self.valueWidth, alignment: .trailing)
             .accessibilityLabel(title)

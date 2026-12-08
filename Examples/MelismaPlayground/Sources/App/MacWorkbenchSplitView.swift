@@ -91,8 +91,23 @@ final class MacWorkbenchSplitController<Sidebar: View, Detail: View, Inspector: 
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
         return label
+    }()
+
+    private lazy var titleContainer: NSView = {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(titleLabel)
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
+            titleLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: 2),
+            titleLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -2)
+        ])
+        return container
     }()
 
     private weak var configuredWindow: NSWindow?
@@ -233,7 +248,8 @@ final class MacWorkbenchSplitController<Sidebar: View, Detail: View, Inspector: 
 
         if titleLabel.stringValue != pageTitle {
             titleLabel.stringValue = pageTitle
-            titleLabel.sizeToFit()
+            titleLabel.invalidateIntrinsicContentSize()
+            titleContainer.needsLayout = true
         }
 
         let inspectorAvailabilityChanged = self.hasInspector != hasInspector
@@ -381,8 +397,7 @@ final class MacWorkbenchSplitController<Sidebar: View, Detail: View, Inspector: 
             )
         case .pageTitle:
             let item = NSToolbarItem(itemIdentifier: .pageTitle)
-            titleLabel.sizeToFit()
-            item.view = titleLabel
+            item.view = titleContainer
             item.isBordered = false
             return item
         case .toggleInspector:

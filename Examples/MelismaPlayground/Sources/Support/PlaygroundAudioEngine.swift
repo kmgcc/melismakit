@@ -3,8 +3,31 @@ import AVFoundation
 import Foundation
 import MelismaBackground
 import QuartzCore
+import os
+
+/// Latest analyzed energy. Written on the audio render thread and read on the main thread
+/// at draw time, so no main-actor hop sits between analysis and the backdrop.
+final class PlaygroundAudioEnergyBox: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var value: BackdropAudioEnergy = .zero
+
+    func store(_ energy: BackdropAudioEnergy) {
+        os_unfair_lock_lock(&lock)
+        value = energy
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func load() -> BackdropAudioEnergy {
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return value
+    }
+}
 
 /// Real-time 4-band FFT spectrum analyzer turning PCM buffers into dynamic `BackdropAudioEnergy`.
+///
+/// Analysis runs on a sliding 1024-sample Hann window that advances by one tap buffer
+/// (512 samples, ~94 Hz at 48 kHz), so the estimate stays within ~11 ms of the newest sample.
 private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
     private let fftSize = 1024
     private let log2n: vDSP_Length = 10
@@ -13,6 +36,10 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
     private var real: [Float]
     private var imag: [Float]
     private var magnitudes: [Float]
+    /// Ring buffer holding the newest `fftSize` mono samples.
+    private var samples: [Float]
+    private var writeIndex = 0
+    private var windowed: [Float]
 
     // Adaptive slow-tracking noise floor / peak envelope per band so mastered loud tracks
     // and quiet acoustic tracks both show lively, rhythmic contrast.
@@ -26,6 +53,8 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
         real = [Float](repeating: 0, count: fftSize / 2)
         imag = [Float](repeating: 0, count: fftSize / 2)
         magnitudes = [Float](repeating: 0, count: fftSize / 2)
+        samples = [Float](repeating: 0, count: fftSize)
+        windowed = [Float](repeating: 0, count: fftSize)
     }
 
     deinit {
@@ -45,26 +74,31 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
         let sampleRate = Float(buffer.format.sampleRate)
         guard sampleRate > 0 else { return .zero }
 
-        // Mix down to mono and apply Hann window.
-        var mono = [Float](repeating: 0, count: fftSize)
+        // Mix down to mono into the ring buffer, keeping the newest `fftSize` samples.
         if channels >= 2 {
             let left = channelData[0]
             let right = channelData[1]
             for i in 0..<frameCount {
-                mono[i] = (left[i] + right[i]) * 0.5 * window[i]
+                samples[writeIndex] = (left[i] + right[i]) * 0.5
+                writeIndex = (writeIndex + 1) % fftSize
             }
         } else {
             let src = channelData[0]
             for i in 0..<frameCount {
-                mono[i] = src[i] * window[i]
+                samples[writeIndex] = src[i]
+                writeIndex = (writeIndex + 1) % fftSize
             }
+        }
+        // Oldest sample first, with the Hann window applied.
+        for i in 0..<fftSize {
+            windowed[i] = samples[(writeIndex + i) % fftSize] * window[i]
         }
 
         let half = fftSize / 2
         real.withUnsafeMutableBufferPointer { realBuf in
             imag.withUnsafeMutableBufferPointer { imagBuf in
                 var split = DSPSplitComplex(realp: realBuf.baseAddress!, imagp: imagBuf.baseAddress!)
-                mono.withUnsafeBufferPointer { monoBuf in
+                windowed.withUnsafeBufferPointer { monoBuf in
                     monoBuf.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) { complexPtr in
                         vDSP_ctoz(complexPtr, 2, &split, 1, vDSP_Length(half))
                     }
@@ -115,13 +149,9 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
     func reset() {
         runningFloor = [0.05, 0.05, 0.04, 0.03]
         runningPeak = [0.25, 0.25, 0.20, 0.15]
+        for i in 0..<fftSize { samples[i] = 0 }
+        writeIndex = 0
     }
-}
-
-/// Isolated observable store for 43 Hz FFT audio energy so transport sliders never redraw on audio frames.
-@MainActor
-final class PlaygroundAudioEnergyStore: ObservableObject {
-    @Published var energy: BackdropAudioEnergy = .zero
 }
 
 /// Sample-accurate `AVAudioEngine` playback engine with real 4-band FFT audio reactivity
@@ -135,11 +165,8 @@ final class PlaygroundAudioEngine: ObservableObject {
     @Published var loadedAudioName: String?
     @Published var simulateBeat: Bool = true
 
-    let energyStore = PlaygroundAudioEnergyStore()
-    var audioEnergy: BackdropAudioEnergy {
-        get { energyStore.energy }
-        set { energyStore.energy = newValue }
-    }
+    /// Latest band energy, read by the backdrop view on every rendered frame.
+    let energyBox = PlaygroundAudioEnergyBox()
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
@@ -185,7 +212,7 @@ final class PlaygroundAudioEngine: ObservableObject {
         stopAudioNode()
         audioFile = nil
         loadedAudioName = nil
-        audioEnergy = .zero
+        energyBox.store(.zero)
         analyzer.reset()
     }
 
@@ -212,10 +239,10 @@ final class PlaygroundAudioEngine: ObservableObject {
                 }
             } else {
                 playerNode.stop()
-                audioEnergy = .zero
+                energyBox.store(.zero)
             }
         } else if !playing {
-            audioEnergy = .zero
+            energyBox.store(.zero)
         }
 
         currentTime = current
@@ -294,12 +321,11 @@ final class PlaygroundAudioEngine: ObservableObject {
             let mixer = engine.mainMixerNode
             let tapFormat = mixer.outputFormat(forBus: 0)
             let analyzerRef = analyzer
-            mixer.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
-                let energy = analyzerRef.analyze(buffer: buffer)
-                Task { @MainActor [weak self] in
-                    guard let self, self.isPlaying, self.simulateBeat, self.audioFile != nil else { return }
-                    self.audioEnergy = energy
-                }
+            let box = energyBox
+            // 512-frame taps (~94 Hz at 48 kHz) feed the 1024-sample sliding analysis window.
+            // The result goes straight into the box the backdrop view reads at draw time.
+            mixer.installTap(onBus: 0, bufferSize: 512, format: tapFormat) { buffer, _ in
+                box.store(analyzerRef.analyze(buffer: buffer))
             }
             tapInstalled = true
         }
@@ -343,7 +369,9 @@ final class PlaygroundAudioEngine: ObservableObject {
 
     private func startTimer() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
+        // 6 Hz keeps the transport slider smooth and drift resync timely while
+        // avoiding unnecessary 15 Hz AppKit window/toolbar layout passes.
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 6.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.tick()
             }
@@ -369,15 +397,15 @@ final class PlaygroundAudioEngine: ObservableObject {
                 let phase = now * 2.15 * .pi
                 let kick = pow(max(0, sin(phase)), 4)
                 let mid = 0.28 + 0.32 * (0.5 + 0.5 * sin(phase * 0.5 + 0.9))
-                audioEnergy = BackdropAudioEnergy(
+                energyBox.store(BackdropAudioEnergy(
                     bass: Float(min(1, 0.25 + 0.70 * kick)),
                     lowMid: Float(mid),
                     midHigh: Float(0.22 + 0.30 * (0.5 + 0.5 * cos(phase * 0.75))),
                     presence: Float(0.18 + 0.25 * (0.5 + 0.5 * sin(phase * 1.3)))
-                )
+                ))
             }
-        } else if audioEnergy != .zero {
-            audioEnergy = .zero
+        } else if energyBox.load() != .zero {
+            energyBox.store(.zero)
         }
     }
 }

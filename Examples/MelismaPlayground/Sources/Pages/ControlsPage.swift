@@ -3,9 +3,9 @@ import MelismaControls
 import SwiftUI
 
 enum ControlMetricsChoice: String, CaseIterable, Identifiable {
-    case compact = "Compact"
-    case regular = "Regular"
-    case large = "Large"
+    case compact = "紧凑"
+    case regular = "标准"
+    case large = "大号"
 
     var id: String { rawValue }
 
@@ -43,6 +43,7 @@ struct ControlsPreviewOptions: Equatable {
     var canSkipNext = true
     var metricsChoice: ControlMetricsChoice = .large
     var metricsScale: Double = 1.0
+    var disabledOpacity: Double = 0.35
     var blendMode: ControlBlendMode = .normal
     var tintChoice: ControlTintChoice = .pureWhite
     var reduceMotion: ControlReduceMotionBehavior = .system
@@ -54,7 +55,8 @@ struct ControlsPreviewOptions: Equatable {
             metrics: metricsChoice.metrics.scaled(by: CGFloat(metricsScale)),
             style: ControlStyle(
                 tintColor: tintChoice.color,
-                disabledColor: .tertiary,
+                disabledColor: nil,
+                disabledOpacity: disabledOpacity,
                 colorTransitionDuration: 0.35,
                 blendMode: blendMode
             ),
@@ -70,6 +72,7 @@ struct ControlsPreviewOptions: Equatable {
         canSkipNext = true
         metricsChoice = .large
         metricsScale = 1.0
+        disabledOpacity = 0.35
         blendMode = .normal
         tintChoice = .pureWhite
         reduceMotion = .system
@@ -90,14 +93,8 @@ struct ControlsPage: View {
     @ObservedObject var state: PlaygroundState
     @Binding var options: ControlsPreviewOptions
 
-    @State private var rapidTestRunning = false
-
     var body: some View {
-        VStack(spacing: 0) {
-            stage
-            Divider()
-            stressTestBar
-        }
+        stage
     }
 
     private var stage: some View {
@@ -120,7 +117,7 @@ struct ControlsPage: View {
 
             VStack(spacing: 34) {
                 VStack(spacing: 12) {
-                    Text("TransportControls 三件套")
+                    Text("播放控制栏")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     TransportControls(
@@ -129,12 +126,12 @@ struct ControlsPage: View {
                         canSkipPrevious: options.canSkipPrevious,
                         canSkipNext: options.canSkipNext,
                         configuration: options.effectiveConfiguration,
-                        onPrevious: { options.log("Previous 触发") },
+                        onPrevious: { options.log("上一曲 触发") },
                         onPlayPause: {
                             options.isPlaying.toggle()
-                            options.log(options.isPlaying ? "切换至 Playing" : "切换至 Paused")
+                            options.log(options.isPlaying ? "切换至播放" : "切换至暂停")
                         },
-                        onNext: { options.log("Next 触发") }
+                        onNext: { options.log("下一曲 触发") }
                     )
                     .padding(.horizontal, 28)
                     .padding(.vertical, 18)
@@ -143,7 +140,7 @@ struct ControlsPage: View {
 
                 HStack(spacing: 28) {
                     VStack(spacing: 8) {
-                        Text("独立 PlayPauseButton")
+                        Text("播放/暂停按钮")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         PlayPauseButton(
@@ -152,12 +149,12 @@ struct ControlsPage: View {
                             configuration: options.effectiveConfiguration
                         ) {
                             options.isPlaying.toggle()
-                            options.log("独立 PlayPause -> \(options.isPlaying ? "Play" : "Pause")")
+                            options.log("播放/暂停 -> \(options.isPlaying ? "播放" : "暂停")")
                         }
                     }
 
                     VStack(spacing: 8) {
-                        Text("独立 SkipButton")
+                        Text("切歌按钮")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         SkipButton(
@@ -165,7 +162,7 @@ struct ControlsPage: View {
                             isEnabled: options.isEnabled && options.canSkipNext,
                             configuration: options.effectiveConfiguration
                         ) {
-                            options.log("独立 Skip(.next) 触发")
+                            options.log("切歌按钮 触发")
                         }
                     }
                 }
@@ -183,46 +180,6 @@ struct ControlsPage: View {
         .environment(\.colorScheme, options.backdropMode == .light ? .light : .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
-    private var stressTestBar: some View {
-        FlowLayout(spacing: 10, lineSpacing: 6) {
-            Button(rapidTestRunning ? "快速反转测试中…" : "100ms 快速连点反转 (×6)") {
-                runRapidReversalTest()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(rapidTestRunning)
-
-            Button("触发状态切换 + 80ms 主线程卡顿模拟") {
-                options.isPlaying.toggle()
-                options.log("切换播放状态并同步阻塞主线程 80ms（验证 Render Server 零掉帧）")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-                    Thread.sleep(forTimeInterval: 0.08)
-                }
-            }
-            .buttonStyle(.bordered)
-
-            Text("Core Animation 原生驱动 · 零 SwiftUI @State 动画")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .controlSize(.small)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func runRapidReversalTest() {
-        rapidTestRunning = true
-        options.log("开始 100ms 间隔快速反转 ×6")
-        Task { @MainActor in
-            for step in 1...6 {
-                options.isPlaying.toggle()
-                options.log("快速反转 #\(step) -> \(options.isPlaying ? "Playing" : "Paused")")
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            rapidTestRunning = false
-        }
-    }
 }
 
 struct ControlsInspectorView: View {
@@ -231,9 +188,17 @@ struct ControlsInspectorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Controls 参数调试")
-                        .font(.headline)
+                HStack(spacing: 8) {
+                    Image(systemName: "playpause.circle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.accentColor.opacity(0.14))
+                        )
+                    Text("播控参数")
+                        .font(.system(size: 14, weight: .bold))
                     Spacer()
                     Button("恢复默认") {
                         options.resetDefaults()
@@ -244,7 +209,7 @@ struct ControlsInspectorView: View {
                 }
 
                 CapsulePickerRow(
-                    title: "舞台背景",
+                    title: "预览背景",
                     options: Array(StageBackdropMode.allCases),
                     selection: $options.backdropMode
                 ) { $0.rawValue }
@@ -258,44 +223,95 @@ struct ControlsInspectorView: View {
                 SnapSliderRow(
                     title: "等比缩放",
                     value: $options.metricsScale,
-                    range: 0.75...1.6,
+                    range: 0.5...2.0,
                     defaultValue: 1.0,
                     step: 0.05,
                     fractionDigits: 2,
                     unit: "×"
                 )
 
+                SnapSliderRow(
+                    title: "禁用不透明度",
+                    value: $options.disabledOpacity,
+                    range: 0.1...0.85,
+                    defaultValue: 0.35,
+                    step: 0.01,
+                    fractionDigits: 2
+                )
+
                 Divider()
 
-                controlSwitchRow("总体启用 (isEnabled)", isOn: $options.isEnabled)
-                controlSwitchRow("允许上一曲 (canSkipPrevious)", isOn: $options.canSkipPrevious)
-                controlSwitchRow("允许下一曲 (canSkipNext)", isOn: $options.canSkipNext)
+                controlSwitchRow("启用控件", isOn: $options.isEnabled)
+                controlSwitchRow("启用上一曲", isOn: $options.canSkipPrevious)
+                controlSwitchRow("启用下一曲", isOn: $options.canSkipNext)
 
                 Divider()
 
-                Picker("着色 (tintColor)", selection: $options.tintChoice) {
-                    ForEach(ControlTintChoice.allCases) { tint in
-                        Text(tint.rawValue).tag(tint)
+                HStack {
+                    Text("图标着色")
+                        .font(.caption)
+                    Spacer()
+                    Picker("", selection: $options.tintChoice) {
+                        ForEach(ControlTintChoice.allCases) { tint in
+                            Text(tint.rawValue).tag(tint)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 140)
                 }
 
-                Picker("混合模式 (blendMode)", selection: $options.blendMode) {
-                    ForEach([ControlBlendMode.normal, .plusLighter, .screen, .overlay, .softLight], id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+                HStack {
+                    HStack(spacing: 4) {
+                        Text("混合模式")
+                            .font(.caption)
+                        ParameterInfoBadge(text: "决定播控图标与背景融合的方式，提亮叠色或滤色可融入流体光影。")
                     }
+                    Spacer()
+                    Picker("", selection: $options.blendMode) {
+                        ForEach([ControlBlendMode.normal, .plusLighter, .plusDarker, .screen, .overlay, .softLight], id: \.self) { mode in
+                            Text(controlBlendModeLabel(mode)).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 140)
                 }
 
-                Picker("减少动态效果", selection: $options.reduceMotion) {
-                    Text("跟随系统").tag(ControlReduceMotionBehavior.system)
-                    Text("强制减弱").tag(ControlReduceMotionBehavior.forceReduced)
-                    Text("忽略减弱").tag(ControlReduceMotionBehavior.ignore)
+                HStack {
+                    HStack(spacing: 4) {
+                        Text("减少动态效果")
+                            .font(.caption)
+                        ParameterInfoBadge(text: "控制减弱动态效果时的行为，可选跟随系统、强制减弱或保持完整动效。")
+                    }
+                    Spacer()
+                    Picker("", selection: $options.reduceMotion) {
+                        Text("跟随系统").tag(ControlReduceMotionBehavior.system)
+                        Text("强制减弱").tag(ControlReduceMotionBehavior.forceReduced)
+                        Text("保持完整动效").tag(ControlReduceMotionBehavior.ignore)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 140)
                 }
 
                 Divider()
 
-                Text("事件日志")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.accentColor.opacity(0.14))
+                        )
+                    Text("事件日志")
+                        .font(.system(size: 14, weight: .bold))
+                }
                 ForEach(Array(options.actionLog.prefix(8).enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .font(.caption2.monospaced())
@@ -303,6 +319,18 @@ struct ControlsInspectorView: View {
                 }
             }
             .padding(14)
+        }
+    }
+
+    private func controlBlendModeLabel(_ mode: ControlBlendMode) -> String {
+        switch mode {
+        case .normal: return "正常"
+        case .plusLighter: return "提亮叠色"
+        case .plusDarker: return "压暗叠色"
+        case .screen: return "滤色"
+        case .overlay: return "叠加"
+        case .softLight: return "柔光"
+        default: return mode.rawValue
         }
     }
 
