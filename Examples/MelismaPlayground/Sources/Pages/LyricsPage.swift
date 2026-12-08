@@ -1,6 +1,7 @@
 import MelismaBackground
 import MelismaControls
 import MelismaKit
+import MelismaStage
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -151,6 +152,16 @@ struct LyricsPage: View {
                 selection: $state.stageBackdrop
             ) { $0.rawValue }
 
+            if state.stageBackdrop == .fluid {
+                Picker("背景帧率", selection: $state.stageBackdropStride) {
+                    Text("同步").tag(1)
+                    Text("半速").tag(2)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+            }
+
             Menu {
                 Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
                     showFolderImporter = true
@@ -199,21 +210,12 @@ struct LyricsPage: View {
     private var stageArea: some View {
         ViewportSimulatorContainer(preset: viewportPreset, customSize: $customViewportSize) {
             ZStack {
-                stageBackdropView
-
-                state.lyricsPlayer(configuration: effectiveStageLyricsConfiguration)
-                    .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
-                    .onRowVisibilityChange { visibility in
-                        state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
-                        state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
-                    }
-                    .onLineTap { event in
-                        state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
-                    }
-                    .onOutroStateChange { outroState in
-                        state.activeOutroState = outroState
-                    }
-
+                if state.stageBackdrop == .fluid {
+                    stageCanvas
+                } else {
+                    stageBackdropView
+                    lyricsCanvas
+                }
                 focusGuideOverlay
             }
             .environment(\.colorScheme, stageColorScheme)
@@ -281,6 +283,53 @@ struct LyricsPage: View {
             value: state.isFocusGuideVisible
         )
         .allowsHitTesting(false)
+    }
+
+    /// Backdrop and lyrics on one Metal canvas.
+    private var stageCanvas: some View {
+        let engine = state.audioEngine
+        return MelismaStage(
+            controller: state.lyricsController,
+            configuration: effectiveStageLyricsConfiguration,
+            stageConfiguration: MelismaStageConfiguration(
+                backdrop: state.backdropConfiguration,
+                backdropFrameStride: state.stageBackdropStride,
+                isPlaying: engine.isPlaying
+            ),
+            artwork: state.artworkImage,
+            audioEnergyProvider: { engine.energyBox.load() }
+        )
+        .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
+        .onRowVisibilityChange { visibility in
+            state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
+            state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
+        }
+        .onLineTap { event in
+            state.seek(to: event.seekTime, motion: .cascade, playAfter: engine.isPlaying)
+        }
+        .onOutroStateChange { outroState in
+            state.activeOutroState = outroState
+        }
+        .onFrame { frame in
+            guard state.showsPerformanceHUD else { return }
+            state.performanceStore.record(frame)
+        }
+    }
+
+    /// Lyrics over a plain colour, exercising the standalone `LyricsView` path.
+    private var lyricsCanvas: some View {
+        state.lyricsPlayer(configuration: effectiveStageLyricsConfiguration)
+            .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
+            .onRowVisibilityChange { visibility in
+                state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
+                state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
+            }
+            .onLineTap { event in
+                state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
+            }
+            .onOutroStateChange { outroState in
+                state.activeOutroState = outroState
+            }
     }
 
     @ViewBuilder

@@ -9,6 +9,23 @@
 - 尾奏退场改为跟随末行自身的结束：默认 `hideDelay` 由 `2.0` 调整为 `0`，末行高亮落定的这一帧即开始上移退场，`hideDelay` 保留为额外停留配置。
 - 退场位移改为独立的临界阻尼弹簧，时长由新增的 `LyricsMotionConfiguration.outroExitDuration` 控制（默认 `0.5 s`，钳制 `0.2...1.5`，按 `ω = 4.74 / 时长` 换算，先加速再减速、不过冲）；与 `outro.fadeDuration` 解耦，调大淡出时长不再把上移拖慢。不透明度在行程前半段保持 `1`，后半段随行程收束到 `0`。
 
+### 新增
+
+- `MelismaStage` 产物：流动背景与歌词共享一个 `CAMetalLayer` 与一条命令流。背景默认 1:2 重绘（60 fps 歌词对应 30 fps 背景，120 fps 对应 60 fps），`backdropFrameStride` 可调。
+- `MelismaBackground.BackdropRenderPass`：把流动背景编码进外部命令缓冲与目标纹理，并复用缓存结果。
+- `LyricsFrame` 增加 `gpuMilliseconds`、`drawCalls`、`glyphAtlasBytes`、`glyphAtlasPages`，可直接观察 GPU 耗时与图集占用。
+- Playground 歌词页改用 `MelismaStage`，纯色背景仍走独立 `LyricsView`；顶部可切换背景帧率，HUD 增加 GPU 耗时、绘制调用与字形图集。
+
+### 变更
+
+- 渲染层换成单条 Metal 管线：字形掩膜进 `.r8Unorm` 图集实例化绘制，逐字扫光与重音辉光在着色器里解析合成，非焦点行的景深模糊由共享的 Dual Kawase 金字塔一次生成，半径连续插值。
+- 主线程每帧只推进时钟与弹簧并产出不可变快照；`nextDrawable()`、图集上传与命令编码都在独立渲染队列完成，GPU 落后时丢弃过时快照。
+- `LyricsView` 底层改为透明底 `CAMetalLayer`，公开属性、回调与手势保持不变；`snapshotImage(scale:)` 由渲染器离屏导出，包含真实模糊与辉光。
+
+### 移除
+
+- 旧的图层树渲染器、实时 `CIGaussianBlur`、静止行模糊烘焙、`shouldRasterize` 防抖与 iOS `vImage` 模糊阶梯。`effects.bakesSettledBlur` 保留为源码兼容，不再产生效果。
+
 ## [0.5.2] - 2026-12-06
 
 ### 修复

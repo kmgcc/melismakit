@@ -193,23 +193,23 @@ final class LayoutTests: XCTestCase {
             hasDuet: false
         ).main
         XCTAssertFalse(layout.isDynamic)
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: lightConfig, previous: nil, now: 0)
-        layers.update(now: 0, media: 0, floatTime: 0, active: false, alpha: 0, background: false, config: lightConfig, seek: true)
-        let start = layers.renderedCursor
-        layers.update(now: 1, media: 2, floatTime: 2, active: true, alpha: 1, background: false, config: lightConfig)
-        layers.update(now: 1.5, media: 2.5, floatTime: 2.5, active: true, alpha: 1, background: false, config: lightConfig)
-        let middle = layers.renderedCursor
-        layers.update(now: 2, media: 4, floatTime: 4, active: true, alpha: 1, background: false, config: lightConfig)
-        let end = layers.renderedCursor
+        let node = LineNode(layout, config: lightConfig, previous: nil, now: 0)
+        node.update(now: 0, media: 0, floatTime: 0, active: false, alpha: 0, background: false, config: lightConfig, seek: true)
+        let start = node.renderedCursor
+        node.update(now: 1, media: 2, floatTime: 2, active: true, alpha: 1, background: false, config: lightConfig)
+        node.update(now: 1.5, media: 2.5, floatTime: 2.5, active: true, alpha: 1, background: false, config: lightConfig)
+        let middle = node.renderedCursor
+        node.update(now: 2, media: 4, floatTime: 4, active: true, alpha: 1, background: false, config: lightConfig)
+        let end = node.renderedCursor
         XCTAssertGreaterThanOrEqual(start, 1e8)
         XCTAssertEqual(middle, start)
         XCTAssertEqual(end, middle)
-        // Every word in the active line is uniformly lit (no left-to-right gradient edge across the line).
-        for word in layers.words where !word.glyphs.isEmpty {
+        // Every word in the active line is uniformly lit (no left-to-right sweep edge across the line).
+        for word in node.words where !word.glyphs.isEmpty {
             let glyph = try XCTUnwrap(word.glyphs.first)
-            XCTAssertEqual(glyph.highlightOpacity, 1, accuracy: 0.001)
-            XCTAssertGreaterThan(glyph.gradient.startPoint.x, 0.99)
-            XCTAssertGreaterThan(glyph.gradient.endPoint.x, 0.99)
+            let visual = try XCTUnwrap(glyph.visual)
+            XCTAssertEqual(visual.activeAlpha, 1, accuracy: 0.001)
+            XCTAssertGreaterThanOrEqual(visual.sweepBoundary, Double(visual.frame.width))
         }
     }
     func testTimedRubyControlsBaseSweep() {
@@ -318,34 +318,33 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(view.seekTime(forGroup:0),5.5)
     }
 
-    func testRenderPassesSelectChannels() {
+    func testRenderPassesSelectChannels() throws {
         let word = LyricWord(sourceID: "word", text: "Highlight", range: .init(0, 2))
         let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word], isWordTimed: true)
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
         let configBase = LyricsConfiguration()
         let layout = TextLayoutEngine().group(group, width: 760, config: configBase, dynamic: true, hasDuet: false).main
-        let cache = GlyphCache(); cache.budget = 8 * 1024 * 1024
         let now = 1.5
 
-        func opacities(_ pass: LyricsRenderPass, hideActive: Bool = false) -> (Float, Float) {
+        func opacities(_ pass: LyricsRenderPass, hideActive: Bool = false) throws -> (Double, Double) {
             var config = configBase
             config.appearance.compositing.isOpaqueSurface = true
             config.appearance.compositing.renderPass = pass
             config.appearance.compositing.hidesActiveMainLine = hideActive
-            let lines = LineLayers(layout, cache: cache, scale: 2, config: config, previous: nil, now: 0)
-            lines.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config, palette: .dark)
-            lines.update(now: now, media: 1.5, floatTime: 1.5, active: true, alpha: 1, background: false, config: config, palette: .dark)
-            let glyph = lines.words.first!.glyphs.first!
-            return (Float(glyph.baseOpacity), Float(glyph.highlightOpacity))
+            let node = LineNode(layout, config: config, previous: nil, now: 0)
+            node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config, palette: .dark)
+            node.update(now: now, media: 1.5, floatTime: 1.5, active: true, alpha: 1, background: false, config: config, palette: .dark)
+            let visual = try XCTUnwrap(node.words.first?.glyphs.first?.visual)
+            return (visual.baseAlpha, visual.activeAlpha)
         }
 
-        let all = opacities(.all)
+        let all = try opacities(.all)
         XCTAssertGreaterThan(all.0, 0); XCTAssertGreaterThan(all.1, 0)
-        let base = opacities(.base)
+        let base = try opacities(.base)
         XCTAssertGreaterThan(base.0, 0); XCTAssertEqual(base.1, 0)
-        let highlight = opacities(.highlight)
+        let highlight = try opacities(.highlight)
         XCTAssertEqual(highlight.0, 0); XCTAssertGreaterThan(highlight.1, 0)
-        let hidden = opacities(.all, hideActive: true)
+        let hidden = try opacities(.all, hideActive: true)
         XCTAssertEqual(hidden.0, 0); XCTAssertEqual(hidden.1, 0)
     }
 

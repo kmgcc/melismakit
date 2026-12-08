@@ -208,4 +208,12 @@ public struct LyricsFrame: Codable, Sendable, Equatable {
     public var glyphCacheMisses: Int
     public var layoutCount: Int
     public var renderMilliseconds: Double
+    /// GPU time of the most recently completed frame, in milliseconds.
+    public var gpuMilliseconds: Double = 0
+    /// Draw calls encoded for the most recently completed frame.
+    public var drawCalls: Int = 0
+    /// Resident glyph-atlas texture bytes.
+    public var glyphAtlasBytes: Int = 0
+    /// Resident glyph-atlas page count.
+    public var glyphAtlasPages: Int = 0
 }

@@ -1,6 +1,5 @@
 #if os(macOS)
 import AppKit
-import CoreImage
 #endif
 import NaturalLanguage
 import XCTest
@@ -52,6 +51,29 @@ final class BehaviorRegressionTests: XCTestCase {
         view.render(at:4.2)
         XCTAssertGreaterThan(view.render(at:4.3).groups[0].blur,0)
         XCTAssertGreaterThan(view.render(at:4.8).groups[0].blur,1.2)
+    }
+
+    @MainActor func testBlurredGroupIndicesTrackFrameBlur() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        try view.load(ttml:fixture,playing:true,hostTime:0)
+        _ = view.render(at:2.9)
+        let frame = view.render(at:3.6)
+        let blurred = frame.groups.filter { $0.blur > 0.01 }.map(\.index)
+        XCTAssertFalse(blurred.isEmpty, "The exiting and upcoming rows should carry blur")
+        XCTAssertEqual(view.blurredGroupIndices, blurred)
+    }
+
+    @MainActor func testRepeatedRenderAtOneHostTimeKeepsBlurStable() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        try view.load(ttml:fixture,playing:true,hostTime:0)
+        _ = view.render(at:2)
+        _ = view.render(at:2.9)
+        let first = view.render(at:3.6)
+        let second = view.render(at:3.6)
+        XCTAssertTrue(first.groups.contains { $0.blur > 0.01 })
+        XCTAssertEqual(first.groups.map(\.blur), second.groups.map(\.blur))
     }
 
     @MainActor func testAllParallelRowsStaySharpWhenTTMLRangesOverlap() throws {
@@ -346,12 +368,13 @@ final class BehaviorRegressionTests: XCTestCase {
         config.appearance.compositing.isOpaqueSurface = false
         let prepared = PreparedGroup(source:.init(main:line),main:line,background:nil)
         let layout = TextLayoutEngine().group(prepared,width:760,config:config,dynamic:false,hasDuet:false).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
+        let node = LineNode(layout,config:config,previous:nil,now:0)
 
-        layers.update(now:0,media:1,floatTime:1,active:false,alpha:0,background:false,config:config,seek:true)
-        let glyph = try XCTUnwrap(layers.words.first?.glyphs.first)
-        XCTAssertEqual(glyph.baseOpacity,1,accuracy:0.0001)
-        XCTAssertEqual(glyph.highlightOpacity,0,accuracy:0.0001)
+        node.update(now:0,media:1,floatTime:1,active:false,alpha:0,background:false,config:config,seek:true)
+        let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
+        let visual = try XCTUnwrap(glyph.visual)
+        XCTAssertEqual(visual.baseAlpha,1,accuracy:0.0001)
+        XCTAssertEqual(visual.activeAlpha,0,accuracy:0.0001)
     }
 
     func testDiscreteHighlightPinsEachWordToAUniformMask() throws {
@@ -368,15 +391,16 @@ final class BehaviorRegressionTests: XCTestCase {
         config.appearance.compositing.isOpaqueSurface = true
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
         let layout = TextLayoutEngine().group(prepared, width: 760, config: config, dynamic: true, hasDuet: false).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
 
-        layers.update(now: 0.35, media: 0.35, floatTime: 0.35, active: true, alpha: 1, background: false, config: config)
+        node.update(now: 0.35, media: 0.35, floatTime: 0.35, active: true, alpha: 1, background: false, config: config)
 
-        // A discrete word is composed with one opacity value. Its gradient
-        // boundary is pushed beyond the glyph instead of sweeping through it.
-        for word in layers.words {
+        // A discrete word is composed with one opacity value. Its sweep edge is
+        // parked past the glyph instead of sweeping through it.
+        for word in node.words {
             let glyph = try XCTUnwrap(word.glyphs.first)
-            XCTAssertGreaterThan(glyph.gradient.endPoint.x, 0.99)
+            let visual = try XCTUnwrap(glyph.visual)
+            XCTAssertGreaterThanOrEqual(visual.sweepBoundary, Double(visual.frame.width))
         }
     }
 
@@ -399,20 +423,20 @@ final class BehaviorRegressionTests: XCTestCase {
                 dynamic: true,
                 hasDuet: false
             ).main
-            let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+            let node = LineNode(layout, config: config, previous: nil, now: 0)
 
             // Establish the line highlight, then sample after its short line
             // transition has settled so the assertion isolates word timing.
-            layers.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
-            layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
+            node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
+            node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
 
-            let glyphs = try layers.words.map { try XCTUnwrap($0.glyphs.first) }
-            let opacities = glyphs.map { $0.baseOpacity + $0.highlightOpacity }
+            let visuals = try node.words.map { try XCTUnwrap($0.glyphs.first?.visual) }
+            let opacities = visuals.map { $0.baseAlpha + $0.activeAlpha }
             XCTAssertGreaterThan(opacities[0], opacities[1] + 0.05)
             if fullscreen {
                 // Opaque surfaces keep the unsung word solid in the inactive colour.
-                XCTAssertEqual(glyphs[1].baseOpacity, 1, accuracy: 0.0001)
-                XCTAssertEqual(glyphs[1].highlightOpacity, 0, accuracy: 0.0001)
+                XCTAssertEqual(visuals[1].baseAlpha, 1, accuracy: 0.0001)
+                XCTAssertEqual(visuals[1].activeAlpha, 0, accuracy: 0.0001)
             } else {
                 XCTAssertEqual(opacities[1], 0.28, accuracy: 0.0001)
             }
@@ -438,18 +462,19 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic: true,
             hasDuet: false
         ).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
 
-        layers.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
-        layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
-        let sweeping = try XCTUnwrap(layers.words.first?.glyphs.first).highlightOpacity
+        node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
+        node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
+        let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
+        let sweeping = try XCTUnwrap(glyph.visual).activeAlpha
         XCTAssertLessThan(sweeping, 0.9)
 
         // The first word is still mid-sweep when the row leaves. It keeps that
         // amount and fades from there rather than jumping to fully lit.
-        layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: false, alpha: 1, background: false, config: config)
-        layers.update(now: 0.51, media: 0.51, floatTime: 0.51, active: false, alpha: 1, background: false, config: config)
-        let exiting = try XCTUnwrap(layers.words.first?.glyphs.first).highlightOpacity
+        node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: false, alpha: 1, background: false, config: config)
+        node.update(now: 0.51, media: 0.51, floatTime: 0.51, active: false, alpha: 1, background: false, config: config)
+        let exiting = try XCTUnwrap(glyph.visual).activeAlpha
         XCTAssertEqual(exiting, sweeping, accuracy: 0.05)
     }
 
@@ -474,17 +499,18 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic: true,
             hasDuet: false
         ).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
 
-        layers.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
-        layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
+        node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
+        node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
 
         // Words on a second row must not inherit a row-local cursor compared
         // against the line-wide logical x, which left them on the inactive side.
-        XCTAssertGreaterThan(Set(layers.words.map { $0.placement.rect.minY }).count, 1)
-        for word in layers.words {
+        XCTAssertGreaterThan(Set(node.words.map { $0.placement.rect.minY }).count, 1)
+        for word in node.words {
             for glyph in word.glyphs {
-                XCTAssertGreaterThan(glyph.gradient.startPoint.x, 0.99)
+                let visual = try XCTUnwrap(glyph.visual)
+                XCTAssertGreaterThanOrEqual(visual.sweepBoundary, Double(visual.frame.width))
             }
         }
     }
@@ -505,13 +531,13 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic: false,
             hasDuet: false
         ).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
 
-        layers.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
-        layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
-        let glyph = try XCTUnwrap(layers.words.first?.glyphs.first)
-        XCTAssertGreaterThan(glyph.gradient.endPoint.x, 0.99)
-        XCTAssertGreaterThan(glyph.baseOpacity + glyph.highlightOpacity, 0.28)
+        node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config)
+        node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
+        let visual = try XCTUnwrap(node.words.first?.glyphs.first?.visual)
+        XCTAssertGreaterThanOrEqual(visual.sweepBoundary, Double(visual.frame.width))
+        XCTAssertGreaterThan(visual.baseAlpha + visual.activeAlpha, 0.28)
     }
 
     func testLineTimedRowsStayAnchoredWithoutWordFloatOrPseudoSweep() throws {
@@ -525,17 +551,17 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic: false,
             hasDuet: false
         ).main
-        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: config, previous: nil, now: 0)
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
 
-        layers.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config, seek: true)
-        let start = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
-        layers.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
-        let moving = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
+        node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config, seek: true)
+        let start = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
+        node.update(now: 0.5, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: config)
+        let moving = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
         XCTAssertEqual(moving, start, accuracy: 0.0001)
-        XCTAssertGreaterThanOrEqual(layers.renderedCursor, 1e8)
+        XCTAssertGreaterThanOrEqual(node.renderedCursor, 1e8)
 
-        layers.update(now: 4.5, media: 4.5, floatTime: 4.5, active: true, alpha: 1, background: false, config: config)
-        let settled = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
+        node.update(now: 4.5, media: 4.5, floatTime: 4.5, active: true, alpha: 1, background: false, config: config)
+        let settled = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
         XCTAssertEqual(settled, start, accuracy: 0.0001)
     }
 
@@ -544,7 +570,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let line = LyricLine(sourceID: "line", range: .init(0, 4), words: [word], isWordTimed: true)
         let prepared = PreparedGroup(source: .init(main: line), main: line, background: nil)
 
-        func sample(_ mode: LyricsHighlightMode) throws -> (CGPoint, Float) {
+        func sample(_ mode: LyricsHighlightMode) throws -> (CGPoint, Double) {
             var config = LyricsConfiguration()
             config.effects.highlightMode = mode
             let layout = TextLayoutEngine().group(
@@ -554,15 +580,13 @@ final class BehaviorRegressionTests: XCTestCase {
                 dynamic: true,
                 hasDuet: false
             ).main
-            let layers = LineLayers(
+            let node = LineNode(
                 layout,
-                cache: GlyphCache(),
-                scale: 2,
                 config: config,
                 previous: nil,
                 now: 0
             )
-            layers.update(
+            node.update(
                 now: 0,
                 media: 1,
                 floatTime: 1,
@@ -571,7 +595,7 @@ final class BehaviorRegressionTests: XCTestCase {
                 background: false,
                 config: config
             )
-            layers.update(
+            node.update(
                 now: 1,
                 media: 2,
                 floatTime: 2,
@@ -580,8 +604,8 @@ final class BehaviorRegressionTests: XCTestCase {
                 background: false,
                 config: config
             )
-            let glyph = try XCTUnwrap(layers.words.first?.glyphs.first)
-            return (glyph.root.position, glyph.glow.opacity)
+            let visual = try XCTUnwrap(node.words.first?.glyphs.first?.visual)
+            return (visual.frame.origin, visual.glowOpacity)
         }
 
         let smooth = try sample(.smooth)
@@ -641,22 +665,23 @@ final class BehaviorRegressionTests: XCTestCase {
         for i in 100...500 { let t = Double(i)/100; XCTAssertGreaterThanOrEqual(path.anticipatedPosition(at:t,amount:0.12),path.position(at:t)) }
     }
 
-    func testExitResetsEmphasisAndIndependentBlendChannels() {
+    func testExitResetsEmphasisAndIndependentBlendChannels() throws {
         let word = LyricWord(sourceID:"a",text:"Glow",range:.init(0,4))
         let line = LyricLine(sourceID:"line",range:.init(0,4),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
         config.appearance.compositing.channelBlend = .init(inactive:.normal,current:.normal,highlight:.plusLighter)
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
-        layers.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config)
-        layers.update(now:1,media:2,floatTime:2,active:true,alpha:1,background:false,config:config)
-        let glyph = layers.words[0].glyphs[0]
-        XCTAssertGreaterThan(glyph.glow.opacity,0)
-        XCTAssertEqual(glyph.gradient.colors?.count,9)
-        layers.update(now:1.1,media:2,floatTime:2,active:false,alpha:0,background:false,config:config)
-        layers.update(now:2,media:2,floatTime:2,active:false,alpha:0,background:false,config:config)
-        XCTAssertEqual(glyph.glow.opacity,0)
-        XCTAssertEqual(glyph.root.transform.m11,1,accuracy:0.001)
+        let node = LineNode(layout,config:config,previous:nil,now:0)
+        node.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config)
+        node.update(now:1,media:2,floatTime:2,active:true,alpha:1,background:false,config:config)
+        let glyph = node.words[0].glyphs[0]
+        let lit = try XCTUnwrap(glyph.visual)
+        XCTAssertGreaterThan(lit.glowOpacity,0)
+        XCTAssertEqual(lit.mode,.sweep)
+        node.update(now:1.1,media:2,floatTime:2,active:false,alpha:0,background:false,config:config)
+        node.update(now:2,media:2,floatTime:2,active:false,alpha:0,background:false,config:config)
+        let exited = try XCTUnwrap(glyph.visual)
+        XCTAssertEqual(exited.glowOpacity,0)
     }
 
     @MainActor func testExitCatchUpUsesWordEndBeyondTruncatedLine() throws {
@@ -681,24 +706,27 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic:true,
             hasDuet:false
         ).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
-        layers.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
-        let glyph = try XCTUnwrap(layers.words.first?.glyphs.first)
+        let node = LineNode(layout,config:config,previous:nil,now:0)
+        node.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
+        let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
         let fadeDuration = 0.42
 
-        layers.update(now:1,media:1,floatTime:1,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0,highlightFadeDuration:fadeDuration)
-        let initial = glyph.highlightOpacity
-        layers.update(now:1.14,media:2,floatTime:1.14,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.33,highlightFadeDuration:fadeDuration)
-        let duringCatchUp = glyph.highlightOpacity
+        node.update(now:1,media:1,floatTime:1,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0,highlightFadeDuration:fadeDuration)
+        let initial = try XCTUnwrap(glyph.visual).activeAlpha
+        node.update(now:1.14,media:2,floatTime:1.14,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.33,highlightFadeDuration:fadeDuration)
+        let duringCatchUp = try XCTUnwrap(glyph.visual).activeAlpha
         XCTAssertLessThan(duringCatchUp,initial)
         XCTAssertGreaterThanOrEqual(duringCatchUp,0.55)
-        layers.update(now:1.27,media:2.1,floatTime:1.27,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.64,highlightFadeDuration:fadeDuration)
-        XCTAssertGreaterThanOrEqual(glyph.highlightOpacity,0.55)
+        node.update(now:1.27,media:2.1,floatTime:1.27,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.64,highlightFadeDuration:fadeDuration)
+        let lateCatchUp = try XCTUnwrap(glyph.visual).activeAlpha
+        XCTAssertGreaterThanOrEqual(lateCatchUp,0.55)
 
-        layers.update(now:1.28,media:2.1,floatTime:1.28,active:false,alpha:1,background:false,config:config)
-        XCTAssertLessThan(glyph.highlightOpacity,duringCatchUp)
-        layers.update(now:1.6,media:4,floatTime:1.6,active:false,alpha:1,background:false,config:config)
-        XCTAssertEqual(glyph.highlightOpacity,0,accuracy:0.001)
+        node.update(now:1.28,media:2.1,floatTime:1.28,active:false,alpha:1,background:false,config:config)
+        let released = try XCTUnwrap(glyph.visual).activeAlpha
+        XCTAssertLessThan(released,duringCatchUp)
+        node.update(now:1.6,media:4,floatTime:1.6,active:false,alpha:1,background:false,config:config)
+        let tail = try XCTUnwrap(glyph.visual).activeAlpha
+        XCTAssertEqual(tail,0,accuracy:0.001)
     }
 
     @MainActor func testExitCatchUpStaysSharpBeforeBlurReturns() throws {
@@ -874,19 +902,22 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertEqual(view.render(at:1).layoutCount,layouts)
     }
 
-    func testExitHighlightFadesImmediatelyAndHasNoTailAfterDeadline() {
+    func testExitHighlightFadesImmediatelyAndHasNoTailAfterDeadline() throws {
         let word = LyricWord(sourceID:"w",text:"Glow",range:.init(0,4))
         let line = LyricLine(sourceID:"l",range:.init(0,4),words:[word],isWordTimed:true)
         let config = LyricsConfiguration()
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
-        layers.update(now:0,media:2,floatTime:2,active:true,alpha:1,background:false,config:config,seek:true)
-        layers.update(now:1,media:2,floatTime:2,active:false,alpha:1,background:false,config:config)
-        let glyph = layers.words[0].glyphs[0], start = layers.words[0].glyphs[0].highlightOpacity
-        layers.update(now:1.01,media:2.01,floatTime:2.01,active:false,alpha:1,background:false,config:config)
-        XCTAssertLessThan(glyph.highlightOpacity,start)
-        layers.update(now:1.29,media:4,floatTime:4,active:false,alpha:0.5,background:false,config:config)
-        XCTAssertEqual(glyph.highlightOpacity,0,accuracy:0.00001)
+        let node = LineNode(layout,config:config,previous:nil,now:0)
+        node.update(now:0,media:2,floatTime:2,active:true,alpha:1,background:false,config:config,seek:true)
+        node.update(now:1,media:2,floatTime:2,active:false,alpha:1,background:false,config:config)
+        let glyph = node.words[0].glyphs[0]
+        let start = try XCTUnwrap(glyph.visual).activeAlpha
+        node.update(now:1.01,media:2.01,floatTime:2.01,active:false,alpha:1,background:false,config:config)
+        let fading = try XCTUnwrap(glyph.visual).activeAlpha
+        XCTAssertLessThan(fading,start)
+        node.update(now:1.29,media:4,floatTime:4,active:false,alpha:0.5,background:false,config:config)
+        let tail = try XCTUnwrap(glyph.visual).activeAlpha
+        XCTAssertEqual(tail,0,accuracy:0.00001)
     }
 
     func testLineExitLetsEmphasisFloatDescendIndependentlyFromHighlightFade() throws {
@@ -900,144 +931,72 @@ final class BehaviorRegressionTests: XCTestCase {
             dynamic:true,
             hasDuet:false
         ).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
+        let node = LineNode(layout,config:config,previous:nil,now:0)
 
         // Establish the word's upward float before the line leaves.
-        layers.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
+        node.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
 
         // The exit sample keeps the emphasized word at its apex while the
         // line fade begins. Later host-time samples must move it down slowly;
         // they must not use the accelerated mask media time as the float
         // clock.
-        layers.update(now:1,media:1.5,floatTime:1.5,active:false,alpha:1,background:false,config:config)
-        let exitY = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
-        layers.update(now:1.25,media:1.75,floatTime:1.25,active:false,alpha:1,background:false,config:config)
-        let duringFadeY = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
-        layers.update(now:3.5,media:3.5,floatTime:-0.5,active:false,alpha:1,background:false,config:config)
-        let lateY = try XCTUnwrap(layers.words.first?.glyphs.first).root.position.y
+        node.update(now:1,media:1.5,floatTime:1.5,active:false,alpha:1,background:false,config:config)
+        let exitY = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
+        node.update(now:1.25,media:1.75,floatTime:1.25,active:false,alpha:1,background:false,config:config)
+        let duringFadeY = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
+        node.update(now:3.5,media:3.5,floatTime:-0.5,active:false,alpha:1,background:false,config:config)
+        let lateY = try XCTUnwrap(node.words.first?.glyphs.first?.visual).frame.origin.y
 
         XCTAssertGreaterThan(duringFadeY,exitY)
         XCTAssertGreaterThan(lateY,duringFadeY)
     }
 
-    #if os(macOS)
-    func testEmphasisGlowUsesTintedGlyphSourceAndBlurFilter() {
+    func testEmphasisGlowIsZeroBeforeEmphasisAndTintedDuringIt() throws {
         let word = LyricWord(sourceID:"w",text:"Soooo",range:.init(0,5))
         let line = LyricLine(sourceID:"l",range:.init(0,5),words:[word],isWordTimed:true)
         var config = LyricsConfiguration()
         var pal = LyricsPalette.dark; pal.emphasisGlow = LyricsColor(0.2,0.8,0.6); config.appearance.palette = pal
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
-        let layers = LineLayers(layout,cache:GlyphCache(),scale:2,config:config,previous:nil,now:0)
-        layers.update(now:1,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
-        let glyph = try! XCTUnwrap(layers.words.first?.glyphs.first)
-        let names = glyph.glow.filters?.compactMap { ($0 as? CIFilter)?.name } ?? []
-        XCTAssertTrue(names.contains("CIColorMonochrome"))
-        XCTAssertTrue(names.contains("CIGaussianBlur"))
-        XCTAssertNil(glyph.glow.mask)
-        XCTAssertEqual((glyph.glow.compositingFilter as? CIFilter)?.name, "CIAdditionCompositing")
-    }
-    #endif
+        let node = LineNode(layout,config:config,previous:nil,now:0)
+        node.update(now:0,media:0,floatTime:0,active:true,alpha:1,background:false,config:config,seek:true)
+        let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
 
-    func testGroupLayersTeardownAndUnbakeBlurReleasesResources() throws {
+        // Nothing glows before the emphasis envelope opens.
+        let before = try XCTUnwrap(glyph.visual)
+        XCTAssertEqual(before.glowOpacity,0,accuracy:0.0001)
+        XCTAssertEqual(before.glowRadius,0,accuracy:0.0001)
+
+        node.update(now:1.5,media:1.5,floatTime:1.5,active:true,alpha:1,background:false,config:config)
+        let during = try XCTUnwrap(glyph.visual)
+        XCTAssertGreaterThan(during.glowOpacity,0)
+        XCTAssertGreaterThan(during.glowRadius,0)
+        XCTAssertEqual(during.glowColor,pal.emphasisGlow)
+    }
+
+    func testLineNodeDiscardContentReleasesGlyphs() throws {
         let word = LyricWord(sourceID: "w", text: "Testing", range: .init(0, 3))
         let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
         let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
+        let layout = TextLayoutEngine().group(
             PreparedGroup(source: .init(main: line), main: line, background: nil),
             width: 760,
             config: config,
             dynamic: true,
             hasDuet: false
-        )
-        let group = GroupLayers(
-            index: 0,
-            layout: groupLayout,
-            initialY: 0,
-            cache: GlyphCache(),
-            scale: 2,
-            config: config,
-            now: 0
-        )
-        XCTAssertFalse(group.root.sublayers?.isEmpty ?? true)
-        group.teardown()
-        XCTAssertNil(group.root.contents)
-        #if os(macOS)
-        XCTAssertNil(group.root.filters)
-        XCTAssertNil(group.root.compositingFilter)
-        XCTAssertNil(group.blurFilter)
-        #endif
-        XCTAssertTrue(group.root.sublayers?.isEmpty ?? true)
-        XCTAssertFalse(group.isBlurBaked)
-    }
+        ).main
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
+        XCTAssertTrue(node.hasContent)
+        XCTAssertFalse(node.words.isEmpty)
 
-    @MainActor
-    func testGroupLayersBakesBlurAsynchronouslyAndCanUnbakeIt() async throws {
-        let word = LyricWord(sourceID: "w", text: "Testing", range: .init(0, 3))
-        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
-        let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
-            width: 320,
-            config: config,
-            dynamic: true,
-            hasDuet: false
-        )
-        let group = GroupLayers(
-            index: 0,
-            layout: groupLayout,
-            initialY: 0,
-            cache: GlyphCache(),
-            scale: 2,
-            config: config,
-            now: 0
-        )
-        group.root.bounds = CGRect(x: 0, y: 0, width: 320, height: groupLayout.expandedHeight)
-        group.main.ensureContent(cache: GlyphCache(), scale: 2, config: config, now: 0)
+        node.discardContent()
+        XCTAssertFalse(node.hasContent)
+        XCTAssertTrue(node.words.isEmpty)
+        XCTAssertTrue(node.sublines.isEmpty)
 
-        #if os(macOS)
-        let context = CIContext(options: [.cacheIntermediates: false])
-        XCTAssertTrue(group.bakeBlur(radius: 3, scale: 2, context: context))
-        #elseif os(iOS)
-        XCTAssertTrue(group.bakeBlur(radius: 3, scale: 2))
-        #endif
-        XCTAssertTrue(group.isBlurBakePending)
-        XCTAssertFalse(group.isBlurBaked)
-        XCTAssertNil(group.root.contents)
-
-        // Cancellation invalidates the in-flight result; a replacement request
-        // must remain pending even if the old worker finishes first.
-        group.unbakeBlur()
-        XCTAssertFalse(group.isBlurBakePending)
-        XCTAssertFalse(group.isBlurBaked)
-        XCTAssertNil(group.root.contents)
-        group.root.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-        #if os(macOS)
-        XCTAssertTrue(group.bakeBlur(radius: 3, scale: 2, context: context))
-        #elseif os(iOS)
-        XCTAssertTrue(group.bakeBlur(radius: 3, scale: 2))
-        #endif
-        XCTAssertTrue(group.isBlurBakePending)
-
-        // The first blur in a process compiles GPU kernels, which can take
-        // seconds on a simulator.
-        let deadline = Date().addingTimeInterval(15)
-        while group.isBlurBakePending && Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTAssertFalse(group.isBlurBakePending, "The background bake did not finish in time")
-        XCTAssertTrue(group.isBlurBaked)
-        let contents = try XCTUnwrap(group.root.contents)
-        let cfContents = contents as CFTypeRef
-        XCTAssertEqual(CFGetTypeID(cfContents), CGImage.typeID)
-        let image = unsafeBitCast(cfContents, to: CGImage.self)
-        let center = try XCTUnwrap(pixelComponents(of: image, x: image.width / 2, y: image.height / 2))
-        XCTAssertGreaterThan(center.red, 0.8)
-        XCTAssertLessThan(center.green, 0.2)
-
-        group.unbakeBlur()
-        XCTAssertFalse(group.isBlurBaked)
-        XCTAssertNil(group.root.contents)
-        group.teardown()
+        // A discarded node still owns its layout, so it can rebuild on demand.
+        node.ensureContent(config: config, now: 1)
+        XCTAssertTrue(node.hasContent)
+        XCTAssertFalse(node.words.isEmpty)
     }
 
     @MainActor
@@ -1072,45 +1031,6 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertEqual(resized.layoutCount, initialLayouts, "Height-only resize must not trigger text reflow")
     }
 
-    #if os(iOS)
-    @MainActor
-    func testProgressiveBlurLadderAnimatesIntermediateStages() async throws {
-        let word = LyricWord(sourceID: "w", text: "Blur ramp", range: .init(0, 3))
-        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
-        let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
-            width: 320,
-            config: config,
-            dynamic: true,
-            hasDuet: false
-        )
-        let group = GroupLayers(
-            index: 0, layout: groupLayout, initialY: 0,
-            cache: GlyphCache(), scale: 2, config: config, now: 0
-        )
-        group.root.bounds = CGRect(x: 0, y: 0, width: 320, height: groupLayout.expandedHeight)
-        group.main.ensureContent(cache: GlyphCache(), scale: 2, config: config, now: 0)
-        group.updateBlurPresentation(radius: 3.0, now: 0)
-        XCTAssertTrue(group.bakeBlur(radius: 3.0, scale: 2, animateRevealDuration: 0.4, now: 0))
-        let deadline = Date().addingTimeInterval(15)
-        while group.isBlurBakePending && Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertFalse(group.isBlurBakePending, "The background bake did not finish in time")
-        XCTAssertTrue(group.hasBlurLadder)
-        // Midway through reveal: progressive overlay layer must be active.
-        group.updateBlurPresentation(radius: 3.0, now: 0.15)
-        XCTAssertFalse(group.blurOverlay.isHidden)
-        XCTAssertTrue(group.isBlurBaked)
-        // After reveal completes: settled directly on root.contents.
-        group.updateBlurPresentation(radius: 3.0, now: 0.5)
-        XCTAssertTrue(group.blurOverlay.isHidden)
-        XCTAssertNotNil(group.root.contents)
-        group.teardown()
-    }
-    #endif
-
     @MainActor
     func testTapHighlightDefaultAndLongPressSuppressesBuiltInMenu() {
         let config = LyricsConfiguration()
@@ -1131,139 +1051,6 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertNotNil(view.onUserScroll)
         XCTAssertNil(receivedScroll)
     }
-
-    @MainActor
-    func testSetRasterizedAppliesDisplayScaleFromInitialNaN() {
-        let word = LyricWord(sourceID: "w", text: "Crisp", range: .init(0, 3))
-        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
-        let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
-            width: 320, config: config, dynamic: true, hasDuet: false
-        )
-        let group = GroupLayers(
-            index: 0, layout: groupLayout, initialY: 0,
-            cache: GlyphCache(), scale: 3, config: config, now: 0
-        )
-        group.setRasterized(true, scale: 3)
-        XCTAssertTrue(group.root.shouldRasterize)
-        XCTAssertEqual(group.root.rasterizationScale, 3, accuracy: 0.001)
-        group.teardown()
-    }
-
-    #if os(macOS)
-    @MainActor
-    func testMacOSBlurredRowsNeverEnableLayerRasterizationAndBakeOffMainDuringPlayback() async throws {
-        let data = Data("""
-        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
-          <p begin='0s' end='6s'><span begin='0s' end='6s'>First line playing</span></p>
-          <p begin='6s' end='12s'><span begin='6s' end='12s'>Second line settled blurred</span></p>
-          <p begin='12s' end='18s'><span begin='12s' end='18s'>Third line settled blurred</span></p>
-        </div></body></tt>
-        """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 720, height: 600))
-        view.automaticDisplayUpdates = false
-        view.configuration.effects.isBlurEnabled = true
-        view.configuration.effects.bakesSettledBlur = false
-        view.configuration.performance.renderScale = 0.5
-        try view.load(ttml: data, time: 1.0, playing: true, hostTime: 0)
-        // Settle springs and blur transitions during live playback with baking disabled.
-        for step in 0..<180 {
-            _ = view.render(at: Double(step) * (1.0 / 60.0))
-        }
-        let liveFrame = view.render(at: 3.0)
-        let blurredIndices = Set(liveFrame.groups.filter { $0.blur > 0.01 }.map(\.index))
-        XCTAssertFalse(blurredIndices.isEmpty)
-        let rasterizedWhileBlurred = Set(view.rasterizedGroupIndices).intersection(blurredIndices)
-        XCTAssertTrue(
-            rasterizedWhileBlurred.isEmpty,
-            "Blurred macOS rows must never enable CALayer.shouldRasterize (causes -1/rasterizationScale pixel shift), got \(rasterizedWhileBlurred)"
-        )
-
-        // With bakesSettledBlur enabled, settled inactive rows bake off-main-thread
-        // even while playing, removing live WindowServer CIGaussianBlur work.
-        view.configuration.effects.bakesSettledBlur = true
-        let deadline = Date().addingTimeInterval(5)
-        var t = 3.02
-        while view.blurBakedGroupIndices.isEmpty && Date() < deadline {
-            _ = view.render(at: t)
-            t += 1.0 / 60.0
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTAssertFalse(view.blurBakedGroupIndices.isEmpty, "Settled blurred rows should bake during macOS playback")
-        XCTAssertTrue(
-            Set(view.rasterizedGroupIndices).intersection(blurredIndices).isEmpty,
-            "Baked blurred rows must stay unrasterized"
-        )
-        view.releaseRenderingResources()
-    }
-
-    @MainActor
-    func testMacOSBakeBlurDoesNotDoubleApplyRootOpacity() async throws {
-        let word = LyricWord(sourceID: "w", text: "Opacity", range: .init(0, 3))
-        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
-        let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
-            width: 320, config: config, dynamic: true, hasDuet: false
-        )
-        let context = CIContext(options: [.cacheIntermediates: false])
-        func bakePeakRed(rootOpacity: Float) async throws -> Double {
-            let group = GroupLayers(
-                index: 0, layout: groupLayout, initialY: 0,
-                cache: GlyphCache(), scale: 2, config: config, now: 0
-            )
-            defer { group.teardown() }
-            group.root.bounds = CGRect(x: 0, y: 0, width: 320, height: groupLayout.expandedHeight)
-            group.root.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-            group.root.opacity = rootOpacity
-            group.main.ensureContent(cache: GlyphCache(), scale: 2, config: config, now: 0)
-            XCTAssertTrue(group.bakeBlur(radius: 2, scale: 2, context: context))
-            let deadline = Date().addingTimeInterval(10)
-            while group.isBlurBakePending && Date() < deadline {
-                try await Task.sleep(nanoseconds: 10_000_000)
-            }
-            XCTAssertTrue(group.isBlurBaked)
-            let image = unsafeBitCast(try XCTUnwrap(group.root.contents) as CFTypeRef, to: CGImage.self)
-            return try XCTUnwrap(pixelComponents(of: image, x: image.width / 2, y: image.height / 2)).red
-        }
-        let fullOpacityRed = try await bakePeakRed(rootOpacity: 1.0)
-        let halfOpacityRed = try await bakePeakRed(rootOpacity: 0.5)
-        XCTAssertEqual(halfOpacityRed, fullOpacityRed, accuracy: 0.05, "Baked bitmap must be snapshotted at opacity 1.0 so root.opacity is applied once")
-    }
-
-    @MainActor
-    func testMacOSScaledAncestorIsolatesContentLayerAndLeavesUnitScaleUntouched() throws {
-        let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='5s'>First</p><p begin='5s' end='10s'>Second</p></div></body></tt>".utf8)
-        let rootLayer = CALayer()
-        rootLayer.bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
-        let scaledParent = CALayer()
-        scaledParent.bounds = CGRect(x: 0, y: 0, width: 760, height: 600)
-        scaledParent.transform = CATransform3DMakeScale(0.78, 0.78, 1)
-        rootLayer.addSublayer(scaledParent)
-
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 600))
-        view.automaticDisplayUpdates = false
-        try view.load(ttml: data, time: 0.5, playing: false, hostTime: 0)
-
-        // Unscaled (1:1) host leaves content isolation off.
-        _ = view.render(at: 0.5)
-        XCTAssertFalse(view.isContentScaledFilterIsolationActive)
-
-        // Attach under a 0.78x scaled ancestor (like SwiftUI `.scaleEffect`).
-        scaledParent.addSublayer(view.layer!)
-        _ = view.render(at: 0.6)
-        XCTAssertTrue(view.isContentScaledFilterIsolationActive)
-        XCTAssertTrue(view.rasterizedGroupIndices.isEmpty)
-
-        // Restore to 1:1 scale -> isolation turns cleanly back off.
-        scaledParent.transform = CATransform3DIdentity
-        _ = view.render(at: 0.7)
-        XCTAssertFalse(view.isContentScaledFilterIsolationActive)
-        view.layer?.removeFromSuperlayer()
-        view.releaseRenderingResources()
-    }
-    #endif
 
     @MainActor
     func testBrowsingKeepsBlurClearedUntilFourSecondAutoReturn() throws {
@@ -1288,9 +1075,8 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(afterReturn.groups[2].blur, 0.5)
     }
 
-    #if os(iOS)
     @MainActor
-    func testTieredBlurDepthMatchesSignedDistanceFromFocus() throws {
+    func testBlurDepthRampsWithSignedDistanceFromFocus() throws {
         let data = Data("""
         <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
         <p begin='0s' end='5s'>Row 0</p>
@@ -1318,53 +1104,10 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(next1, 0)
         XCTAssertLessThan(next1, next2)
         XCTAssertLessThan(next2, next3)
-        XCTAssertEqual(prev, next2, accuracy: 0.001)
-        XCTAssertEqual(next3, 4.0, accuracy: 0.001)
-    }
-
-    @MainActor
-    func testBlurLayersFollowMainScaleWithoutMismatch() async throws {
-        let word = LyricWord(sourceID: "w", text: "Aligned blur", range: .init(0, 3))
-        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: [word], isWordTimed: true)
-        let config = LyricsConfiguration()
-        let groupLayout = TextLayoutEngine().group(
-            PreparedGroup(source: .init(main: line), main: line, background: nil),
-            width: 320,
-            config: config,
-            dynamic: true,
-            hasDuet: false
-        )
-        let group = GroupLayers(
-            index: 0, layout: groupLayout, initialY: 0,
-            cache: GlyphCache(), scale: 2, config: config, now: 0
-        )
-        let bounds = CGRect(x: 0, y: 0, width: 320, height: groupLayout.expandedHeight)
-        group.setPresentation(position: .zero, opacity: 1, bounds: bounds, hidden: false, hoverFrame: .zero, hoverHidden: true)
-        group.main.ensureContent(cache: GlyphCache(), scale: 2, config: config, now: 0)
-        let anchorInRoot = CGPoint(x: 32, y: bounds.height / 2)
-        group.main.setPresentation(anchor: CGPoint(x: 0, y: 0.5), position: anchorInRoot, scale: 0.97)
-        group.setBlurScalePresentation(anchorInRoot: anchorInRoot, scale: 0.97)
-        group.updateBlurPresentation(radius: 3.0, now: 0)
-        XCTAssertTrue(group.bakeBlur(radius: 3.0, scale: 1.0))
-        let deadline = Date().addingTimeInterval(15)
-        while group.isBlurBakePending && Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertFalse(group.isBlurBakePending, "The background bake did not finish in time")
-        XCTAssertTrue(group.isBlurBaked)
-        // At 0.97 scale, settled blur renders on `blurBack` with the exact same
-        // anchor and scale transform as `main.root` instead of unscaled `root.contents`.
-        XCTAssertNil(group.root.contents)
-        XCTAssertFalse(group.blurBack.isHidden)
-        XCTAssertEqual(group.blurBack.transform.m11, 0.97, accuracy: 0.0005)
-        XCTAssertEqual(group.blurBack.position.x, anchorInRoot.x, accuracy: 0.5)
-        XCTAssertEqual(group.blurBack.position.y, anchorInRoot.y, accuracy: 0.5)
-        // Scaling back to 1.0 updates the existing blur layers with zero re-bake.
-        group.setBlurScalePresentation(anchorInRoot: anchorInRoot, scale: 1.0)
-        group.updateBlurPresentation(radius: 3.0, now: 0.1)
-        XCTAssertEqual(group.blurBack.transform.m11, 1.0, accuracy: 0.0005)
-        XCTAssertNotNil(group.root.contents)
-        group.teardown()
+        // Distance 1 above and below the focus row get the same radius.
+        XCTAssertEqual(prev, next1, accuracy: 0.001)
+        XCTAssertLessThan(next3, 4.0)
+        XCTAssertGreaterThan(next3, next2)
     }
 
     @MainActor
@@ -1382,18 +1125,13 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.effects.maxBlurRadius = 4.0
         view.configuration.effects.blurTransition = 0.40
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
-        // Advance until row 1 (+1 from row 0) is baked at medium blur.
+        // Advance until row 1 (+1 from row 0) is holding its medium blur.
         var host = 0.0
         for _ in 0..<180 {
             host += 1.0 / 60.0
             _ = view.render(at: host)
-            let waitUntil = Date().addingTimeInterval(2.0)
-            while view.hasPendingBlurBake && Date() < waitUntil {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
-            if view.blurBakedGroupIndices.contains(1) && host >= 2.8 { break }
+            if host >= 2.8 { break }
         }
-        XCTAssertTrue(view.blurBakedGroupIndices.contains(1), "Row 1 should be baked before becoming active")
         // Advance into row 1's activation at media=4.0 (host=3.5).
         while host < 3.52 {
             host += 1.0 / 60.0
@@ -1411,7 +1149,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor
-    func testExitingRowReusesWarmBlurLadderImmediatelyUponLeavingFocus() throws {
+    func testExitingRowRegainsBlurImmediatelyUponLeavingFocus() throws {
         let data = Data("""
         <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
         <p begin='0s' end='4s'><span begin='0s' end='4s'>First line</span></p>
@@ -1426,31 +1164,19 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.effects.blurTransition = 0.40
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
         var host = 0.0
-        // Let row 1 bake while it is upcoming (+1).
-        for _ in 0..<180 {
-            host += 1.0 / 60.0
-            _ = view.render(at: host)
-            let waitUntil = Date().addingTimeInterval(2.0)
-            while view.hasPendingBlurBake && Date() < waitUntil {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
-            if view.blurBakedGroupIndices.contains(1) && host >= 2.8 { break }
-        }
-        XCTAssertTrue(view.blurBakedGroupIndices.contains(1))
         // Play through row 1 (media 4s -> 8s -> host 3.5s -> 7.5s).
         while host < 7.55 {
             host += 1.0 / 60.0
             _ = view.render(at: host)
         }
-        // Within 80ms after row 1 exits focus, it must already be showing
-        // progressive blur from its retained ladder instead of waiting ~0.7s.
+        // Within 80ms after row 1 exits focus it must already carry blur again
+        // instead of waiting for a bake to land.
         let exiting = view.render(at: host + 0.08)
         XCTAssertFalse(exiting.groups[1].active)
         XCTAssertGreaterThan(exiting.groups[1].blur, 0.2)
-        XCTAssertTrue(view.blurBakedGroupIndices.contains(1), "Exiting row should reuse its warm blur ladder immediately")
+        XCTAssertTrue(view.blurredGroupIndices.contains(1))
         view.releaseRenderingResources()
     }
-    #endif
 
     @MainActor
     func testFocusInterludeSlotPromotesMidSongInterludeToActiveAnchor() throws {
@@ -1584,14 +1310,14 @@ final class BehaviorRegressionTests: XCTestCase {
         windowConfig.appearance.compositing.isOpaqueSurface = false
         XCTAssertLessThan(LyricsPalette.dark.backgroundKaraokeOpacity, 0.65)
         let windowLayout = TextLayoutEngine().group(prepared, width: 420, config: windowConfig, dynamic: true, hasDuet: false).main
-        let mainWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
-        let bgWindow = LineLayers(windowLayout, cache: GlyphCache(), scale: 2, config: windowConfig, previous: nil, now: 0)
+        let mainWindow = LineNode(windowLayout, config: windowConfig, previous: nil, now: 0)
+        let bgWindow = LineNode(windowLayout, config: windowConfig, previous: nil, now: 0)
         mainWindow.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: false, config: windowConfig, seek: true)
         bgWindow.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: true, config: windowConfig, seek: true)
-        let mainGlyph = try XCTUnwrap(mainWindow.words.first?.glyphs.first)
-        let bgGlyph = try XCTUnwrap(bgWindow.words.first?.glyphs.first)
-        let mainLitAlpha = mainGlyph.highlightOpacity + mainGlyph.baseOpacity * (1 - mainGlyph.highlightOpacity)
-        let bgLitAlpha = bgGlyph.highlightOpacity + bgGlyph.baseOpacity * (1 - bgGlyph.highlightOpacity)
+        let mainVisual = try XCTUnwrap(mainWindow.words.first?.glyphs.first?.visual)
+        let bgVisual = try XCTUnwrap(bgWindow.words.first?.glyphs.first?.visual)
+        let mainLitAlpha = mainVisual.activeAlpha + mainVisual.baseAlpha * (1 - mainVisual.activeAlpha)
+        let bgLitAlpha = bgVisual.activeAlpha + bgVisual.baseAlpha * (1 - bgVisual.activeAlpha)
         XCTAssertEqual(mainLitAlpha, 1.0, accuracy: 0.001)
         XCTAssertEqual(bgLitAlpha, LyricsPalette.dark.backgroundKaraokeOpacity, accuracy: 0.001)
 
@@ -1599,9 +1325,37 @@ final class BehaviorRegressionTests: XCTestCase {
         var opaqueConfig = LyricsConfiguration()
         opaqueConfig.appearance.compositing.isOpaqueSurface = true
         let opaqueLayout = TextLayoutEngine().group(prepared, width: 420, config: opaqueConfig, dynamic: true, hasDuet: false).main
-        let bgOpaque = LineLayers(opaqueLayout, cache: GlyphCache(), scale: 2, config: opaqueConfig, previous: nil, now: 0)
+        let bgOpaque = LineNode(opaqueLayout, config: opaqueConfig, previous: nil, now: 0)
         bgOpaque.update(now: 0, media: 0.5, floatTime: 0.5, active: true, alpha: 1, background: true, config: opaqueConfig, seek: true)
-        let bgOpaqueGlyph = try XCTUnwrap(bgOpaque.words.first?.glyphs.first)
-        XCTAssertEqual(bgOpaqueGlyph.highlightOpacity, LyricsPalette.dark.backgroundKaraokeOpacity, accuracy: 0.001)
+        let bgOpaqueVisual = try XCTUnwrap(bgOpaque.words.first?.glyphs.first?.visual)
+        XCTAssertEqual(bgOpaqueVisual.activeAlpha, LyricsPalette.dark.backgroundKaraokeOpacity, accuracy: 0.001)
+    }
+
+    func testSublineGlyphsStayBelowMainGlyphsInLineSpace() throws {
+        var line = LyricLine(
+            sourceID: "l",
+            range: .init(0, 2),
+            words: [LyricWord(sourceID: "w", text: "太陽", range: .init(0, 2))]
+        )
+        line.translations = [LyricTextLayer(language: "zh-Hans", text: "Sun")]
+        let config = LyricsConfiguration()
+        let layout = TextLayoutEngine().group(
+            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            width: 760,
+            config: config,
+            dynamic: false,
+            hasDuet: false
+        ).main
+        let node = LineNode(layout, config: config, previous: nil, now: 0)
+        node.update(now: 0, media: 1, floatTime: 1, active: true, alpha: 1, background: false, config: config)
+
+        let mainVisuals = node.words.flatMap(\.glyphs).compactMap(\.visual)
+        let sublineVisuals = node.sublines.compactMap(\.visual)
+        XCTAssertFalse(mainVisuals.isEmpty)
+        XCTAssertFalse(sublineVisuals.isEmpty)
+        let mainBottom = try XCTUnwrap(mainVisuals.map(\.frame.maxY).max())
+        let sublineTop = try XCTUnwrap(sublineVisuals.map(\.frame.minY).min())
+        XCTAssertGreaterThan(sublineTop, mainBottom)
+        XCTAssertEqual(glyphVisuals(of: node).count, mainVisuals.count + sublineVisuals.count)
     }
 }

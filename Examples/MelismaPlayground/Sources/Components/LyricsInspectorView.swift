@@ -528,11 +528,6 @@ struct LyricsInspectorView: View {
                     fractionDigits: 2,
                     unit: "s"
                 )
-                switchRow(
-                    "静态模糊缓存",
-                    isOn: configBinding.effects.bakesSettledBlur,
-                    info: "将静止非焦点行的模糊结果预渲染为位图缓存，降低滚动开销。"
-                )
             }
             switchRow("焦点行缩放", isOn: configBinding.effects.isScaleEnabled)
             switchRow(

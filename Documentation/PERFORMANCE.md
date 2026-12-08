@@ -41,7 +41,8 @@
 
 `MelismaKitBench` 为 macOS 命令行基准，不直接输出 iOS 真机帧耗时；iOS / iPadOS 端的核心渲染优化体现在以下路径（由 `IOSRenderingTests` 与 `BlurApproximationTests` 在模拟器中验证行为正确性，真机帧率建议通过 Xcode Instruments 的 Core Animation / Time Profiler 实测）：
 
-- **离主线程 4 级 vImage 渐进模糊阶梯**：UIKit 忽略 `CALayer.filters`，iOS 端在后台线程按 `1.0` 标准缩放渲染单行位图并用 `vImageBoxConvolve_ARGB8888` 生成 4 级模糊阶梯（`[0.25, 0.56, 0.82, 1.0]`），主线程仅调整透明度与缩放，避免滚动切行时卡顿。
+- **共享模糊金字塔**：所有模糊行画进同一张半分辨率纹理，再由 Dual Kawase 下采样出四级金字塔。无论屏幕上有 5 行还是 15 行、半径是 `1.5 pt` 还是 `8 pt`，模糊开销恒定，且半径连续插值不出现阶梯跳变。
+- **图集优先**：字形掩膜只上传一次并驻留图集，播放期间不再重绘；`LyricsFrame` 的 `glyphAtlasBytes` 与 `glyphAtlasPages` 可直接观察显存占用。
 - **热阶梯复用**：行进入焦点清晰态时隐藏烘焙层但保留标准缩放模糊阶梯，移出焦点时直接复用，减少重复卷积。
 - **纯白墨水快速路径与渐变缓存**：常见纯白逐字高亮绕过不必要的颜色转换，逐行共享渐变 `[CGColor]` 数组，降低每帧 Core Animation 属性提交成本。
 - **硬件加速 `shadowPath` 辉光**：重音辉光通过 `CGPath` `shadowPath` 交由 GPU 合成，避免离屏模糊回读。

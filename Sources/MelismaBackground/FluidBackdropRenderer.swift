@@ -315,7 +315,7 @@ internal final class FluidBackdropRenderer {
 
     // MARK: - 3-Pass GPU Pipeline Encoding
 
-    private func encodeAllPasses(
+    func encodeAllPasses(
         into commandBuffer: MTLCommandBuffer,
         targetTexture: MTLTexture,
         time: Double,

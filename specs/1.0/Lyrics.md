@@ -197,7 +197,7 @@ public struct LyricsCompositing: Equatable, Hashable, Sendable {
     public var renderPass: LyricsRenderPass = .all
     /// 指示歌词合成在宿主不透明表面上（逐字高亮采用前景 alpha 过渡而非整词底色淡出）。
     public var isOpaqueSurface: Bool = false
-    /// 行级图层混合模式。macOS 由 `CALayer.compositingFilter` 实现；iOS 平台无图层混合支持时文档明确声明忽略并回退 `.normal`（若需双端生效请使用 `channelBlend`）。
+    /// 行级表面混合模式。`LyricsView` 单独使用时由 Metal 加法管线原生实现；SwiftUI 宿主（`LyricsPlayer`）把混合交给图层栈，`MelismaStage` 则在共享画布上直接叠加（若需双端一致的逐通道效果请使用 `channelBlend`）。
     public var surfaceBlendMode: LyricsBlendMode = .normal
     /// 字形内部墨水通道预乘混合（macOS 与 iOS 双端均生效）。
     public var channelBlend = LyricsChannelBlend()
@@ -283,7 +283,7 @@ public struct Effects: Equatable, Sendable {
     public var maxBlurRadius: Double = 4.5
     /// 模糊渐入/渐出过渡时长（秒），钳制 `0...2.0`。
     public var blurTransition: Double = 0.45
-    /// macOS 上将静止非焦点行模糊烘焙进位图以降低合成开销（iOS 始终由离主线程 vImage 阶梯烘焙）。
+    /// 为源码兼容保留。Metal 渲染器每帧从共享模糊金字塔解析每行半径，没有位图烘焙步骤。
     public var bakesSettledBlur: Bool = true
     /// 焦点行与非焦点行缩放差异。
     public var isScaleEnabled: Bool = true
@@ -411,7 +411,7 @@ public struct Performance: Equatable, Sendable {
 | 焦点位置与锚点 | 窗口 `0.27` / 全屏 `.top` | iOS `.top` + `0.075`（配合顶部遮罩）或默认 `.center` | 默认 `focusAnchor = .center`、`focusPosition = 0.32`（安全适配无顶部遮罩的任意容器） | 通用默认值 |
 | 位置弹簧 | `duration = 0.50`, `bounce = 0.75`, `dynamic = true` | `duration = 0.50`, `bounce = 0.34`, `dynamic = true` | 候选区间 `duration = 0.50`、`bounce = 0.50–0.65`、`dynamic = true`（在 Playground 并排对比 `0.35 / 0.55 / 0.75` 后由维护者拍板） | 需人工验收 |
 | 间奏表现 | `focusInterludeSlot = true`, `dotScale = 1.45–1.6` | `focusInterludeSlot = true`, `dotScale = 2.25` | `focusesInterludeSlot = true`，`interludeDotScale = 1.35`（Playground 验收确认） | 需人工验收 |
-| 景深模糊 | `radius = 2.25`, `max = 4.5`, `transition = 0.45`, `bake = true` | `transition = 0.40`, 4 级 vImage 阶梯 | `blurRadius = 2.25`, `maxBlurRadius = 4.5`, `blurTransition = 0.42`, `bakesSettledBlur = true` | 通用默认值 |
+| 景深模糊 | `radius = 2.25`, `max = 4.5`, `transition = 0.45` | 4 级模糊阶梯 | `blurRadius = 2.25`, `maxBlurRadius = 4.5`, `blurTransition = 0.42`；半径由共享 Dual Kawase 金字塔连续插值 | 通用默认值 |
 | 短间隙桥接 | `0`（开 lead-in） | `1.8`（关 lead-in） | `isLeadInEnabled = true`、`bridgeShortGap = 0`（独立可调） | 通用默认值 |
 | 尾奏自动隐藏 | 新能力 | 新能力 | `autoHide = true`, `minimumDuration = 10`, `hideDelay = 0`（末行落定即退场）, `fadeDuration = 0.8`；上移为临界阻尼弹簧，时长取 `motion.outroExitDuration = 0.50` | 需人工验收 |
 | 浅/深色可读性 | 宿主喂 `ThemeStore` | 宿主喂前景色 alpha | `appearance.palette == nil` 时自动按当前视图 `effectiveAppearance` / `userInterfaceStyle` 选用 `.dark` 或 `.light` 色板 | 通用默认值 |
@@ -673,14 +673,14 @@ public struct LyricsPlayer: View {
 | `onUserScroll` | 监听 `NSEvent.phase` 与 `momentumPhase` 完整发送 `.began / .changed / .ended`（传统滚轮补齐瞬时起止相位） | `UIPanGestureRecognizer` 发送 `.began / .changed / .ended` | 修复 0.5 macOS 永远只发 `.changed` 的缺陷 |
 | `onLongPress` | 挂载 `NSPressGestureRecognizer`（不阻断普通单击与右键菜单），长按歌词行正常回调 `LyricsLongPressEvent` | `UILongPressGestureRecognizer` 回调 `LyricsLongPressEvent`（设置时抑制默认长按菜单避免冲突） | 修复 0.5 macOS 静默不触发的缺陷 |
 | `contextMenuProvider` | 右键菜单，带精确 `LyricsMenuContext` | `UIContextMenuInteraction`，带精确 `LyricsMenuContext` | 修复 0.5 无法添加单行菜单项的缺陷 |
-| `appearance.compositing.surfaceBlendMode` | 通过 `CALayer.compositingFilter` 生效 | UIKit 不支持 `CALayer.compositingFilter`，文档与 DocC 明确标注 macOS 生效；双端混合请用 `channelBlend` | 消除隐蔽暗坑 |
+| `appearance.compositing.surfaceBlendMode` | Metal 加法管线原生生效（SwiftUI 宿主与 `MelismaStage` 在合成层实现） | 由共享管线在双端生效；逐通道混合请用 `channelBlend` | 双端一致 |
 | `setPointerInside` / `setPointerInteractionSuppressed` | `#if os(macOS)` 显式限定 | 不暴露无意义空方法 | 消除跨平台假 API |
 
 ---
 
 ## 8. 内部代码职责拆分方案
 
-将原 `LyricsView.swift`（2296 行）、`LayerRenderer.swift`（2061 行）与 `TextLayout.swift`（1012 行）按清晰职责重构拆分为子目录，保持逻辑零退化、双端易同步：
+将原 `LyricsView.swift`、`LayerRenderer.swift` 与 `TextLayout.swift` 按清晰职责拆分为子目录，保持逻辑零退化、双端易同步。渲染层在 1.0 中改为 Metal：
 
 ```text
 Sources/MelismaKit/
@@ -706,11 +706,14 @@ Sources/MelismaKit/
 │   ├── LineBreaking.swift            // natural / balanced + preventOrphanBreak
 │   └── TextLayoutEngine.swift        // Core Text 排版、Ruby、罗马音逐字对齐
 ├── Rendering/
-│   ├── GlyphCache.swift              // 字节预算有界位图缓存
-│   ├── InkCompositing.swift          // 通道混合与预乘合成
-│   ├── LayerTree.swift               // GroupLayers / LineLayers / WordLayers / GlyphLayers
-│   ├── BlurPipeline+macOS.swift      // Core Image 模糊 + 静止行烘焙
-│   └── BlurPipeline+iOS.swift        // 离主线程 vImage 4 级渐进模糊阶梯 + shadowPath 辉光
+│   ├── GlyphCache.swift              // 字节预算有界的单通道掩膜缓存
+│   ├── GlyphAtlas.swift              // .r8Unorm 图集装箱、后台光栅化与 Blit 上传
+│   ├── LyricsScene.swift             // GroupNode / LineNode / WordNode / GlyphNode + GlyphVisual
+│   ├── LyricsRenderSnapshot.swift    // 每帧不可变实例快照、场景合成与线性色转换
+│   ├── LyricsMetalRenderer.swift     // 清晰行、模糊金字塔、辉光、SDF 与离屏截图
+│   ├── LyricsMetalShaders.swift      // 运行期着色器库与管线状态
+│   ├── MetalRenderQueue.swift        // 独立渲染队列、Latest-Frame Drop、三缓冲
+│   └── Shaders/LyricsMetal.metal     // 字形、Kawase、辉光、SDF 着色器
 ├── View/
 │   ├── LyricsView.swift              // 公共属性、安装/清空/同步与生命周期状态
 │   ├── LyricsView+Render.swift       // 帧管线、增量重排、入场与尾奏合成

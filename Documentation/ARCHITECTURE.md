@@ -1,25 +1,30 @@
 # 架构
 
-MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件，将 TTML 歌词转化为一组随媒体时间驱动的 Core Animation 图层，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、跨平台渲染管线及关键状态契约。
+MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件，把 TTML 歌词折叠成每帧一份不可变的绘制快照，交给一条共享的 Metal 管线绘制，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、渲染管线及关键状态契约。
 
 ## 1. 模块与产物
 
 | Target / Product | 职责 |
 |---|---|
-| `MelismaKit` | TTML 解码、纯值模型、计时预处理、时间线、Core Text 排版、图层与平台抽象、动效、交互与公共 API |
-| `MelismaKitSwiftUI` | 跨平台 `MelismaKitViewRepresentable`（macOS `NSViewRepresentable` / iOS `UIViewRepresentable`） |
+| `MelismaModel` | TTML 对应的纯值模型（行、词、Ruby、翻译、罗马音、范围） |
+| `MelismaTTML` | TTML 解码 |
+| `MelismaKit` | 计时预处理、时间线、Core Text 排版、字形图集、Metal 渲染、动效、交互与公共 API |
+| `MelismaBackground` | 独立的流动背景视图与可复用的 `BackdropRenderPass` |
+| `MelismaStage` | 背景与歌词共享一个 `CAMetalLayer` 与一条命令流的合体舞台 |
+| `MelismaFormats` | LRC / YRC / QRC / Lyrica 等格式的解析、清洗与导出 |
+| `MelismaControls` | 播放控制按钮 |
 | `MelismaKitDemo` | macOS AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱样本 |
 | `MelismaKitProbe` | 确定性渲染探针，输出帧耗时、缓存统计与离线截图 |
 | `MelismaKitBench` | 装载与稳态帧耗时基准 CLI，支持 JSON 输出与语料库校验 |
 | `MelismaKitBenchCore` | Bench / Probe 共用的基准测量与合成 TTML 生成器 |
-| `MelismaKitParity` | macOS 烘焙模糊与实时 Core Image 模糊的像素一致性诊断工具 |
+| `MelismaKitParity` | 多轮渲染结果的像素一致性诊断工具 |
 | `MelismaKitTests` | 覆盖 macOS 与 iOS 的 XCTest 单元与回归测试 |
 
 `MelismaKit` 仅依赖系统框架（Core Text、Core Graphics、QuartzCore、Accelerate，以及各平台的 AppKit / Core Image 或 UIKit）；`MelismaKitSwiftUI` 仅依赖 `MelismaKit` 与 SwiftUI。
 
 ## 2. 源码组织与数据流
 
-`Sources/MelismaKit/` 包含 9 个核心文件：`Platform.swift`、`Document.swift`、`TTMLDecoder.swift`、`TimingPolicy.swift`、`Timeline.swift`、`TextLayout.swift`、`Motion.swift`、`LayerRenderer.swift` 与 `LyricsView.swift`。
+`Sources/MelismaKit/` 按职责分为 `Configuration/`、`Timeline/`、`Motion/`、`Layout/`、`Rendering/`、`View/`、`SwiftUI/` 与 `Shaders/`。渲染侧的核心文件是 `GlyphCache.swift`、`GlyphAtlas.swift`、`LyricsScene.swift`、`LyricsRenderSnapshot.swift`、`LyricsMetalRenderer.swift` 与 `MetalRenderQueue.swift`。
 
 ```text
 TTML Data
@@ -39,9 +44,10 @@ TTML Data
   ├─ TextLayoutEngine（Core Text）
   │    └─ 行、词、字形、Ruby、翻译、罗马音的几何与换行
   │
-  └─ LayerRenderer（Core Animation + macOS Core Image / iOS vImage）
-       └─ Group → Line → Word → Glyph 图层树
-            └─ CADisplayLink 驱动
+  └─ LyricsScene（GroupNode → LineNode → WordNode → GlyphNode）
+       └─ LyricsRenderSnapshot（不可变绘制实例）
+            ├─ GlyphAtlas 的 `.r8Unorm` 掩膜页
+            └─ LyricsMetalRenderer → MetalRenderQueue（独立渲染队列）
 ```
 
 ### 解码与值模型
@@ -71,24 +77,26 @@ TTML Data
 
 ## 3. 跨平台渲染管线
 
-`Platform.swift` 定义了 `MelismaPlatformView`（macOS `NSView` / iOS `UIView`）与 `MelismaPlatformMenuItem`（macOS `NSMenuItem` / iOS `UIMenuElement`），让上层状态机与排版逻辑完全共享。图层树统一为四层：
+`Platform.swift` 定义了 `MelismaPlatformView`（macOS `NSView` / iOS `UIView`）与 `MelismaPlatformMenuItem`（macOS `NSMenuItem` / iOS `UIMenuElement`），让上层状态机与排版逻辑完全共享。场景模型与平台无关，按歌词结构组织：
 
 ```text
-GroupLayers
-  ├─ main LineLayers
-  │    └─ WordLayers
-  │         └─ GlyphLayers
-  └─ background LineLayers（可选）
+GroupNode
+  ├─ main LineNode
+  │    └─ WordNode
+  │         └─ GlyphNode（每帧产出一份 GlyphVisual）
+  └─ background LineNode（可选）
 ```
 
-在底层特效与合成上，两个平台采用各自最契合的原生路径：
+两个平台共用同一套着色器与渲染器：
 
-| 渲染环节 | macOS（AppKit） | iOS / iPadOS（UIKit） |
-|---|---|---|
-| 非焦点行景深模糊 | Core Image `CIGaussianBlur`；静止行默认烘焙入位图（`bakeSettledBlur`） | 离主线程以 `1.0` 标准缩放渲染并通过 `vImage` 盒式卷积生成 4 级渐进模糊阶梯（`[0.25, 0.56, 0.82, 1.0]`），在主线程按实时半径交叉淡入并保留热阶梯复用 |
-| 长音重音辉光 | Core Image 滤镜辉光 | `CALayer` `CGPath` `shadowPath` 硬件加速辉光 |
-| 逐字扫亮与墨水 | `CALayer` 遮罩 + 预乘渐变；纯白墨水走快速 `CALayer` 路径并共享逐行 `[CGColor]` 缓存 | 同左 |
-| 平台交互 | 鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制 | 拖拽与惯性甩动浏览、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
+| 渲染环节 | 实现 |
+|---|---|
+| 字形绘制 | Core Text 光栅化成 8 位单通道掩膜，Skyline 式装箱进 `.r8Unorm` 图集；实例化四边形一次画完可视区全部字形 |
+| 逐字扫亮与墨水 | 片元着色器按 `smoothstep`（平滑）或 `step`（离散）解析合成两层墨色，颜色在构建实例时从 sRGB / Display P3 转到线性扩展 sRGB |
+| 非焦点行景深模糊 | 全部模糊行画入半分辨率 `L0`，Dual Kawase 下采样出四级金字塔，按每行浮点半径在相邻两级间线性插值后叠回画布 |
+| 长音重音辉光 | 发光字形画入四分之一分辨率纹理，两级下采样后按半径混合，以加法混合叠到画布 |
+| 悬停底板与间奏三点 | 解析 SDF（圆角矩形、圆形），与歌词同一条命令流结束 |
+| 平台交互 | macOS：鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制；iOS：拖拽与惯性甩动、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
 
 ## 4. 动效状态机
 
@@ -106,9 +114,10 @@ GroupLayers
 | 配置快照 | 宿主构造，`LyricsView` 持有当前值 |
 | 解码文档缓存 | 宿主按需缓存（`LyricsDocument` 为 `Sendable` 值类型） |
 
-- `LyricsView` 的全部访问在 `@MainActor`。
+- `LyricsView` 的全部访问在 `@MainActor`；文档、排版、弹簧与交互状态都在主线程，每帧只产出一份不可变快照。
 - `TTMLDecoder.decodeAsync` 在独立后台任务中解码，返回 `Sendable` 文档后回到主线程安装。
-- iOS 上的 `vImage` 模糊阶梯生成在后台队列完成，完成后回到主线程提交位图并平滑交叉过渡。
+- 字形光栅化在 `GlyphAtlas` 的串行队列上完成；主线程每帧最多用 1.5 ms 预算把排队任务拉回，保证新行首次出现时字形可用的同时不阻塞帧。
+- `MetalRenderQueue` 在独立串行队列上获取 `nextDrawable()`、上传图集、编码命令缓冲并提交，主线程不等待 GPU；GPU 落后时直接丢弃过时快照。
 
 ## 6. 核心渲染契约
 

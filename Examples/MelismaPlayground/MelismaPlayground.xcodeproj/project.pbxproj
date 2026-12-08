@@ -34,6 +34,7 @@
 		A11000030000000000000001 /* MelismaFormats in Frameworks */ = {isa = PBXBuildFile; productRef = A60000030000000000000001 /* MelismaFormats */; };
 		A11000040000000000000001 /* MelismaBackground in Frameworks */ = {isa = PBXBuildFile; productRef = A60000040000000000000001 /* MelismaBackground */; };
 		A11000050000000000000001 /* MelismaControls in Frameworks */ = {isa = PBXBuildFile; productRef = A60000050000000000000001 /* MelismaControls */; };
+		A11000060000000000000001 /* MelismaStage in Frameworks */ = {isa = PBXBuildFile; productRef = A60000060000000000000001 /* MelismaStage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -72,6 +73,7 @@
 				A11000030000000000000001 /* MelismaFormats in Frameworks */,
 				A11000040000000000000001 /* MelismaBackground in Frameworks */,
 				A11000050000000000000001 /* MelismaControls in Frameworks */,
+				A11000060000000000000001 /* MelismaStage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -177,6 +179,7 @@
 				A60000030000000000000001 /* MelismaFormats */,
 				A60000040000000000000001 /* MelismaBackground */,
 				A60000050000000000000001 /* MelismaControls */,
+				A60000060000000000000001 /* MelismaStage */,
 			);
 			productName = MelismaPlayground;
 			productReference = A29000010000000000000001 /* MelismaPlayground.app */;
@@ -423,6 +426,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A61000010000000000000001 /* XCLocalSwiftPackageReference "../.." */;
 			productName = MelismaControls;
+		};
+		A60000060000000000000001 /* MelismaStage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A61000010000000000000001 /* XCLocalSwiftPackageReference "../.." */;
+			productName = MelismaStage;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

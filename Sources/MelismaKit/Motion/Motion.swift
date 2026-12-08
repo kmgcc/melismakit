@@ -136,6 +136,13 @@ struct SpringTrack {
     func settled(_ time: Double) -> Bool { pending == nil && abs(value(time)-target)<0.01 && abs(velocity(time))<0.01 }
 }
 
+/// Linear interpolation in the same color space supplied by the host. The
+/// interlude marker uses this instead of opacity to express its per-dot walk,
+/// keeping inactive and active dots on the exact main-lyric palette.
+func interpolateLyricsColor(_ from: LyricsColor, _ to: LyricsColor, _ amount: Double) -> LyricsColor {
+    from.blended(toward: to, amount: Curves.clamp(amount))
+}
+
 enum Curves {
     static let ease = UnitCurve.bezier(startControlPoint:UnitPoint(x:0.25,y:0.1),endControlPoint:UnitPoint(x:0.25,y:1))
     static let easeOut = UnitCurve.bezier(startControlPoint:UnitPoint(x:0,y:0),endControlPoint:UnitPoint(x:0.58,y:1))

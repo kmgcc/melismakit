@@ -96,6 +96,24 @@ public enum LyricsBlendMode: String, CaseIterable, Hashable, Codable, Sendable {
     case saturation
 }
 
+extension LyricsBlendMode {
+    /// Index matching `lyrics_blend_rgb` in `LyricsMetal.metal`.
+    var gpuIndex: Int32 {
+        switch self {
+        case .normal: return 0
+        case .plusLighter: return 1
+        case .plusDarker: return 2
+        case .screen: return 3
+        case .overlay: return 4
+        case .lighten: return 5
+        case .darken: return 6
+        case .multiply: return 7
+        case .colorDodge: return 8
+        case .saturation: return 9
+        }
+    }
+}
+
 /// Per-ink-channel premultiplied blend configuration (supported on both macOS and iOS).
 public struct LyricsChannelBlend: Equatable, Hashable, Codable, Sendable {
     public var inactive: LyricsBlendMode?
@@ -354,7 +372,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var maxBlurRadius: Double = 8.0
         /// Blur fade-in/out transition duration in seconds (`0...2.0`).
         public var blurTransition: Double = 0.42
-        /// Bakes settled inactive row blur into a bitmap on macOS (iOS always uses off-main-thread vImage ladders).
+        /// Retained for source compatibility. The Metal renderer resolves every
+        /// row's blur from one shared Kawase pyramid each frame, so there is no
+        /// bitmap baking step to enable or disable.
         public var bakesSettledBlur: Bool = true
         /// Differential scaling between focused and inactive rows.
         public var isScaleEnabled: Bool = true

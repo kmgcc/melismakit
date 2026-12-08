@@ -75,6 +75,8 @@ final class PlaygroundState: ObservableObject {
     @Published var currentDocument: LyricsDocument?
     @Published var activeOutroState = LyricsOutroState()
     @Published var stageBackdrop: StageBackdropMode = .fluid
+    /// Backdrop redraw stride on the shared stage: 1 = every frame, 2 = half rate.
+    @Published var stageBackdropStride: Int = 2
     @Published var selectedArtworkPreset: PlaygroundArtworkPreset? = .sunsetNeon
     @Published var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.rawValue
     @Published var artworkImage: CGImage?

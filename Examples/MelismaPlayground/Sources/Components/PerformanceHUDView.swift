@@ -18,6 +18,10 @@ final class LyricsPerformanceStore: ObservableObject {
         var maxMs: Double = 0
         var glyphCacheBytes: Int = 0
         var glyphCacheMisses: Int = 0
+        var gpuMilliseconds: Double = 0
+        var drawCalls: Int = 0
+        var glyphAtlasBytes: Int = 0
+        var glyphAtlasPages: Int = 0
         var layoutCount: Int = 0
         var visibleRows: Int = 0
         var activeRows: Int = 0
@@ -80,6 +84,10 @@ final class LyricsPerformanceStore: ObservableObject {
             maxMs: sorted.last ?? 0,
             glyphCacheBytes: frame.glyphCacheBytes,
             glyphCacheMisses: frame.glyphCacheMisses,
+            gpuMilliseconds: frame.gpuMilliseconds,
+            drawCalls: frame.drawCalls,
+            glyphAtlasBytes: frame.glyphAtlasBytes,
+            glyphAtlasPages: frame.glyphAtlasPages,
             layoutCount: frame.layoutCount,
             visibleRows: groups.filter { $0.opacity > 0.01 }.count,
             activeRows: groups.filter(\.active).count,
@@ -203,6 +211,13 @@ struct PerformanceHUDView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            row(
+                "GPU 耗时",
+                String(format: "%.2f ms", s.gpuMilliseconds),
+                tint: frameTimeColor(s.gpuMilliseconds, warn: 2.0, hot: 4.16)
+            )
+            row("绘制调用", "\(s.drawCalls)")
+            row("字形图集", formatBytes(s.glyphAtlasBytes) + " / \(s.glyphAtlasPages) 页")
             row("字形缓存", formatBytes(s.glyphCacheBytes), tint: cacheColor)
             row("缓存未命中", "\(s.glyphCacheMisses)", tint: s.glyphCacheMisses > 200 ? .orange : .primary)
             row("排版次数", "\(s.layoutCount)")
@@ -217,9 +232,6 @@ struct PerformanceHUDView: View {
                     "\(s.blurredRows) / " + String(format: "%.2f pt", s.maxBlurRadius),
                     tint: s.maxBlurRadius > 10 ? .orange : .primary
                 )
-            }
-            if config.effects.bakesSettledBlur {
-                row("静止模糊行", "\(s.settledBlurRows)", tint: .green)
             }
             if config.effects.isGlowEnabled {
                 row("强调行", "\(s.emphasizedRows)")

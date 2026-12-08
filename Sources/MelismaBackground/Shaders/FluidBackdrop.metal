@@ -266,3 +266,20 @@ fragment float4 silk_mesh_fragment(
     rgb = clamp(rgb + float3(tpdf), float3(0.0), float3(1.0));
     return float4(rgb, 1.0);
 }
+
+
+// Converts the backdrop's perceptual (sRGB-encoded) output into the linear
+// extended-sRGB space a shared MelismaStage canvas composites lyrics in.
+fragment float4 backdrop_present_fragment(
+    FullscreenOut in [[stage_in]],
+    texture2d<float> source [[texture(0)]]
+) {
+    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+    const float4 sampled = source.sample(linearSampler, in.uv);
+    const float3 linear = select(
+        pow((sampled.rgb + 0.055) / 1.055, float3(2.4)),
+        sampled.rgb / 12.92,
+        sampled.rgb <= 0.04045
+    );
+    return float4(linear, 1.0);
+}

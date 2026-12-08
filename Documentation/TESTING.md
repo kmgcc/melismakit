@@ -66,8 +66,7 @@ xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,nam
 | `BehaviorRegressionTests` | 双端 | 模糊过渡、双向点击级联、遮罩顺序、伴唱展开、重音清理、退出补齐与交互回调 |
 | `IncrementalInstallationTests` | 双端 | 切歌重装时的图层保留、增量布局与状态迁移 |
 | `SyntheticCorpusTests` | 双端 | `Fixtures/` 语料库字节级哈希与生成器一致性 |
-| `BlurApproximationTests` | iOS | 4 级 vImage 渐进模糊阶梯参数与视觉近似回归 |
-| `IOSRenderingTests` | iOS | 离主线程模糊烘焙、热阶梯复用、`shadowPath` 辉光、触控滚动与长按交互 |
+| `IOSRenderingTests` | iOS | 模糊半径上报、辉光字形计数、离线快照确定性与触控交互 |
 | `ShowcaseCaptureTests` | iOS | iOS 展示帧截图捕获工具测试 |
 
 新增可观察能力时，请补充确定性单元测试；修改渲染状态机或双端特有管线时，优先在 `BehaviorRegressionTests`、`IncrementalInstallationTests` 或 `IOSRenderingTests` 中添加回归用例。

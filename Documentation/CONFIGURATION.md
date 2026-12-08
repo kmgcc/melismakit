@@ -74,7 +74,7 @@
 | `glow` | `Bool` | `true` | 长音节重音辉光 |
 | `glowRadiusScale` | `Double` | `1` | 辉光半径倍率 |
 | `blur` | `Bool` | `true` | 非焦点行景深模糊 |
-| `bakeSettledBlur` | `Bool` | `true` | macOS 上将静止非焦点行的模糊烘焙为位图；iOS 上始终通过 vImage 烘焙 |
+| `bakesSettledBlur` | `Bool` | `true` | 为源码兼容保留。Metal 渲染器每帧从共享模糊金字塔解析每行半径，没有位图烘焙步骤 |
 | `scale` | `Bool` | `true` | 焦点行与非焦点行的缩放差异 |
 | `spring` | `Bool` | `true` | 使用弹簧滚动；关闭时直接定位 |
 

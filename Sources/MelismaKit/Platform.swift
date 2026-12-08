@@ -1,6 +1,13 @@
 // Platform host types shared across macOS (AppKit) and iOS (UIKit).
 
 import CoreGraphics
+import Metal
+
+/// Pixel format of the lyrics Metal canvas.
+///
+/// A composite host (`MelismaStage`) must configure its `CAMetalLayer` with the
+/// same format so the backdrop and the lyrics can share one drawable.
+public let melismaLyricsPixelFormat: MTLPixelFormat = .rgba16Float
 #if os(macOS)
 import AppKit
 

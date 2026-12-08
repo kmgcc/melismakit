@@ -20,7 +20,7 @@
 | 类别 | 目标 / 文件 | 处置策略 |
 |---|---|---|
 | **直接复用与打磨** | `Sources/MelismaBackground/*`、`Tests/MelismaBackgroundTests/*` | 保留全部 3-Pass Metal 管线、6 套丝绸构图与已固化 `.standard` 默认参数；按 `Background.md` 统一命名、补齐 `BackdropPalette` / `BackdropSource` / `BackdropController` 与测试 |
-| **拆分重构** | `Sources/MelismaKit/{Document,TTMLDecoder,LyricsView,LayerRenderer,TextLayout,Motion,Timeline,TimingPolicy,Platform}.swift` | `Document` 核心模型迁入 `Sources/MelismaModel/`；`TTMLDecoder` 迁入 `Sources/MelismaTTML/`；渲染引擎按 `Lyrics.md` 第 8 节拆分为 `Configuration/`、`Timeline/`、`Motion/`、`Layout/`、`Rendering/`、`View/`、`SwiftUI/` |
+| **拆分重构** | `Sources/MelismaKit/{LyricsView,TextLayout,Motion,Timeline,TimingPolicy,Platform}.swift`（原 `LayerRenderer` 已由 `Rendering/` 下的 Metal 管线取代） | `Document` 核心模型迁入 `Sources/MelismaModel/`；`TTMLDecoder` 迁入 `Sources/MelismaTTML/`；渲染引擎按 `Lyrics.md` 第 8 节拆分为 `Configuration/`、`Timeline/`、`Motion/`、`Layout/`、`Rendering/`、`View/`、`SwiftUI/` |
 | **从宿主审查迁移** | Muci 多格式解析器与 LRC 转换清洗服务 | 按 `Formats.md` 第 6 节审查后迁移至 `Sources/MelismaFormats/`，重构为直出 `MelismaModel.LyricsDocument`，补录 `NOTICE` 中 AMLL `packages/lyric` 声明，预编译全部热路径正则 |
 | **从宿主审查迁移** | Muci 播控三件套（`AnimatedMediaControlButtons` / `MediaControlSymbolShapes`） | 按 `Controls.md` 迁移至 `Sources/MelismaControls/`，将 `PlayPause` 一并下沉为纯 Core Animation，剥离 `MotionKit` 依赖 |
 | **新建** | `Sources/MelismaModel/`、`Sources/MelismaTTML/`、`Sources/MelismaFormats/`、`Sources/MelismaControls/`、`Examples/MelismaPlayground/`、`script/check-architecture.sh` | 按对应 Spec 全新落地 |

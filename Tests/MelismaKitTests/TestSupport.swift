@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreText
 import Foundation
+@testable import MelismaKit
 #if os(macOS)
 import AppKit
 
@@ -39,6 +40,12 @@ func pixelComponents(of image: CGImage, x: Int, y: Int) -> (red: Double, green: 
     let alpha = Double(pixel[3]) / 255
     guard alpha > 0 else { return (0, 0, 0, 0) }
     return (Double(pixel[0]) / 255 / alpha, Double(pixel[1]) / 255 / alpha, Double(pixel[2]) / 255 / alpha, alpha)
+}
+
+/// Every resolved glyph visual of `line`, in declaration order: the main words
+/// first, then the sub-line (translation / romanization) glyphs.
+func glyphVisuals(of line: LineNode) -> [GlyphVisual] {
+    line.words.flatMap(\.glyphs).compactMap(\.visual) + line.sublines.compactMap(\.visual)
 }
 
 /// A file under the repository, located relative to this source file.

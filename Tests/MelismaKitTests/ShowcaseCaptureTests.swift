@@ -1,6 +1,6 @@
-#if os(iOS)
+import CoreGraphics
+import Foundation
 import ImageIO
-import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import MelismaKit
@@ -37,27 +37,11 @@ final class ShowcaseCaptureTests: XCTestCase {
         return view
     }
 
-    /// Advances one frame and gives finished background bakes a moment to
-    /// land, the way they would between display refreshes on a device.
-    private func step(_ view: LyricsView, host: Double) {
-        view.render(at: host)
-        let deadline = Date().addingTimeInterval(2)
-        repeat {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.002))
-        } while view.hasPendingBlurBake && Date() < deadline
-    }
-
-    /// The lyric surface on a transparent canvas. `script/showcase` composites
-    /// it over frames of AMLL's mesh-gradient background.
+    /// The lyric surface exported by the Metal renderer at `scale`.
+    /// `script/showcase` composites it over frames of AMLL's mesh-gradient
+    /// background.
     private func image(of view: LyricsView, scale: Double) throws -> CGImage {
-        let width = Int(size.width * scale), height = Int(size.height * scale)
-        let context = try XCTUnwrap(CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.translateBy(x: 0, y: CGFloat(height)); context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
-        view.layer.render(in: context)
-        return try XCTUnwrap(context.makeImage())
+        try XCTUnwrap(view.snapshotImage(scale: scale))
     }
 
     private func write(_ image: CGImage, to url: URL) throws {
@@ -83,13 +67,13 @@ final class ShowcaseCaptureTests: XCTestCase {
         let view = try makeView(ttml, time: start - warmUp, playing: true)
         let tick = 1 / 60.0
         var host = 0.0
-        while host < warmUp { step(view, host: host); host += tick }
+        while host < warmUp { view.render(at: host); host += tick }
         let frames = Int(duration * fps)
         for frame in 0..<frames {
             let target = warmUp + Double(frame) / fps
             // Springs integrate per tick, so render every 60 Hz step between captures.
-            while host < target { step(view, host: host); host += tick }
-            step(view, host: target)
+            while host < target { view.render(at: host); host += tick }
+            view.render(at: target)
             try write(try image(of: view, scale: scale), to: directory.appendingPathComponent(String(format: "frame-%04d.png", frame)))
         }
     }
@@ -115,10 +99,8 @@ final class ShowcaseCaptureTests: XCTestCase {
             let warmUp = 2.5
             let view = try makeView(still.resource, time: time - warmUp, playing: true)
             var host = 0.0
-            while host <= warmUp { step(view, host: host); host += 1 / 60.0 }
+            while host <= warmUp { view.render(at: host); host += 1 / 60.0 }
             try write(try image(of: view, scale: 2), to: directory.appendingPathComponent("\(still.name).png"))
         }
     }
 }
-
-#endif

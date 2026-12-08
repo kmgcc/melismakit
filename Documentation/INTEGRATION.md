@@ -97,6 +97,28 @@ final class LyricsViewController: UIViewController {
 
 `LyricsView` 的内容区域由外部 Auto Layout 约束或父视图给出的 `bounds` 决定。
 
+### 背景与歌词合体（MelismaStage）
+
+`LyricsView` 默认输出透明底画布，背景由宿主自由安排。若需要流动背景与歌词共享一块显存，使用 `MelismaStage` 产物：它把背景与歌词编码进同一个 `CAMetalLayer` 与同一条命令流，背景默认按 1:2 重绘（歌词 60 fps 时背景 30 fps，歌词 120 fps 时背景 60 fps）。
+
+```swift
+import MelismaStage
+
+let stage = MelismaStage(
+    controller: lyricsController,
+    configuration: lyricsConfiguration,
+    stageConfiguration: MelismaStageConfiguration(
+        backdrop: backdropConfiguration,
+        backdropFrameStride: 2,
+        isPlaying: audioEngine.isPlaying
+    ),
+    artwork: artwork,
+    audioEnergyProvider: { audioEngine.energyBox.load() }
+)
+```
+
+`backdropFrameStride` 设为 `1` 时背景与歌词同帧重绘。`MelismaStageView` 提供同样的能力给 AppKit / UIKit 宿主，并通过 `lyricsView` 暴露内嵌的歌词表面，用于挂控制器与读取诊断信息。
+
 ## 4. 加载与缓存文档
 
 ### 同步加载

@@ -1,14 +1,15 @@
-#if os(iOS)
+import CoreGraphics
+import Foundation
 import ImageIO
-import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import MelismaKit
 
-/// iOS has no live layer filters, so blur is always baked and emphasis glow is
-/// a layer shadow. These tests drive the renderer frame by frame and, when
-/// `MELISMA_PREVIEW_DIR` is set (`TEST_RUNNER_MELISMA_PREVIEW_DIR` through
-/// xcodebuild), write what the screen shows to PNG files for review.
+/// The Metal renderer resolves blur, glow and the karaoke sweep per fragment,
+/// so there is no layer tree or bake queue to inspect any more. These tests
+/// drive the surface frame by frame and, when `MELISMA_PREVIEW_DIR` is set
+/// (`TEST_RUNNER_MELISMA_PREVIEW_DIR` through xcodebuild), write what the
+/// renderer exports to PNG files for review.
 @MainActor
 final class IOSRenderingTests: XCTestCase {
     private func makeView(_ resource: String, time: Double, playing: Bool) throws -> LyricsView {
@@ -23,121 +24,78 @@ final class IOSRenderingTests: XCTestCase {
     }
 
     /// Render at 60 Hz from host time 0 for `seconds` of host time or until
-    /// `done` holds. A bake started in a frame is allowed to land before the
-    /// next one, as it would on a device, however slow the test machine is.
+    /// `done` holds.
     @discardableResult
     private func play(_ view: LyricsView, seconds: Double, until done: () -> Bool = { false }) -> Double {
         for frame in 0...Int(seconds * 60) {
             let host = Double(frame) / 60
             view.render(at: host)
-            settleBakes(view)
             if done() { return host }
         }
         return seconds
     }
 
-    private func settleBakes(_ view: LyricsView) {
-        let deadline = Date().addingTimeInterval(2)
-        repeat {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.002))
-        } while view.hasPendingBlurBake && Date() < deadline
-    }
-
     private func writePreview(_ view: LyricsView, name: String) throws {
         guard let directory = ProcessInfo.processInfo.environment["MELISMA_PREVIEW_DIR"] else { return }
-        let scale = 3.0
-        let width = Int(view.bounds.width * scale), height = Int(view.bounds.height * scale)
-        let context = try XCTUnwrap(CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.translateBy(x: 0, y: CGFloat(height)); context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
-        view.layer.render(in: context)
-        let image = try XCTUnwrap(context.makeImage())
+        let image = try XCTUnwrap(view.snapshotImage(scale: 3))
         let url = URL(fileURLWithPath: directory).appendingPathComponent("\(name).png")
         let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
     }
 
-    func testBlurredRowsAreBakedDuringPlayback() throws {
+    private func pixels(of image: CGImage) throws -> [UInt8] {
+        let width = image.width, height = image.height
+        var buffer = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &buffer, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
+    }
+
+    func testBlurredRowsAreTrackedDuringPlayback() throws {
         let view = try makeView("complex.ttml", time: 12, playing: true)
-        let firstBake = play(view, seconds: 3) { !view.blurBakedGroupIndices.isEmpty }
+        let firstBlur = play(view, seconds: 3) { !view.blurredGroupIndices.isEmpty }
         // Visible rows settle about a second into the entry animation.
-        XCTAssertLessThan(firstBake, 2, "Blurred rows should start baking soon after load")
+        XCTAssertLessThan(firstBlur, 2, "Blurred rows should be reported soon after load")
         play(view, seconds: 0.5)
         let frame = try XCTUnwrap(view.lastFrame)
         let blurred = frame.groups.filter { $0.blur > 0.01 && !$0.active }.map(\.index)
         XCTAssertFalse(blurred.isEmpty, "Expected inactive rows to carry blur")
-        XCTAssertFalse(view.blurBakedGroupIndices.isEmpty, "Blurred rows must be baked while playing on iOS")
-        XCTAssertTrue(Set(view.blurBakedGroupIndices).isSubset(of: Set(frame.groups.filter { !$0.active }.map(\.index))))
+        XCTAssertFalse(view.blurredGroupIndices.isEmpty, "Blurred rows must be reported while playing")
+        XCTAssertTrue(Set(blurred).isSubset(of: Set(view.blurredGroupIndices)))
         try writePreview(view, name: "complex-playing")
     }
 
-    func testEmphasisGlowUsesLayerShadow() throws {
+    func testEmphasisGlowIsReportedByTheScene() throws {
         let view = try makeView("glow-showcase.ttml", time: 0, playing: true)
         play(view, seconds: 2.2)
-        XCTAssertGreaterThan(view.shadowGlowGlyphCount, 0, "A long emphasized word should cast a shadow glow")
+        XCTAssertGreaterThan(view.shadowGlowGlyphCount, 0, "A long emphasized word should carry a glow")
         try writePreview(view, name: "glow-emphasis")
     }
 
-    func testPausedSurfaceSettlesIntoBakedRows() throws {
+    func testPausedSurfaceSettlesIntoBlurredRows() throws {
         let view = try makeView("complex.ttml", time: 20, playing: false)
-        play(view, seconds: 3) { view.blurBakedGroupIndices.count >= 3 }
-        XCTAssertFalse(view.blurBakedGroupIndices.isEmpty)
+        play(view, seconds: 3) { view.blurredGroupIndices.count >= 3 }
+        XCTAssertFalse(view.blurredGroupIndices.isEmpty)
         try writePreview(view, name: "complex-paused")
     }
 
-    /// A baked row already carries its blur, so `snapshotImage` must draw it
-    /// as is instead of blurring it a second time.
-    func testSnapshotMatchesOnScreenRendering() throws {
+    /// Exporting the same frame twice must produce the same pixels: the
+    /// snapshot path reads the resolved scene instead of a cached layer bitmap.
+    func testSnapshotIsDeterministic() throws {
         let view = try makeView("complex.ttml", time: 20, playing: false)
-        // Wait until every blurred row on screen shows its bake; until then the
-        // screen draws it sharp while the export already blurs it.
-        func blurredRows() -> Set<Int> {
-            Set(view.lastFrame?.groups.filter { $0.blur > 0.01 && !$0.active }.map(\.index) ?? [])
-        }
-        play(view, seconds: 5) { !blurredRows().isEmpty && blurredRows().isSubset(of: Set(view.blurBakedGroupIndices)) }
-        XCTAssertGreaterThanOrEqual(view.blurBakedGroupIndices.count, 3)
+        play(view, seconds: 2)
         let scale = 2.0
-        let snapshot = try XCTUnwrap(view.snapshotImage(scale: scale))
-        let width = snapshot.width, height = snapshot.height
-        func pixels(_ draw: (CGContext) -> Void) throws -> [UInt8] {
-            var buffer = [UInt8](repeating: 0, count: width * height * 4)
-            let context = try XCTUnwrap(CGContext(
-                data: &buffer, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            draw(context)
-            return buffer
-        }
-        let exported = try pixels { $0.draw(snapshot, in: CGRect(x: 0, y: 0, width: width, height: height)) }
-        let onScreen = try pixels { context in
-            context.translateBy(x: 0, y: CGFloat(height)); context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
-            view.layer.render(in: context)
-        }
-        // Compare only pixels that carry lyrics in either image.
-        let backdrop = exported[0..<3].map(Int.init)
-        var difference = 0, count = 0
-        for i in stride(from: 0, to: exported.count, by: 4) {
-            let a = (0..<3).map { Int(exported[i + $0]) }, b = (0..<3).map { Int(onScreen[i + $0]) }
-            guard zip(a, backdrop).contains(where: { abs($0 - $1) > 8 }) || zip(b, backdrop).contains(where: { abs($0 - $1) > 8 }) else { continue }
-            difference += zip(a, b).map { abs($0 - $1) }.reduce(0, +); count += 3
-        }
-        if let directory = ProcessInfo.processInfo.environment["MELISMA_PREVIEW_DIR"] {
-            for (name, buffer) in [("snapshot-exported", exported), ("snapshot-onscreen", onScreen)] {
-                var copy = buffer
-                let context = try XCTUnwrap(CGContext(data: &copy, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-                let url = URL(fileURLWithPath: directory).appendingPathComponent("\(name).png")
-                let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
-                CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
-                CGImageDestinationFinalize(destination)
-            }
-        }
-        let mean = Double(difference) / Double(max(1, count))
-        XCTAssertGreaterThan(count, 1000)
-        XCTAssertLessThan(mean, 0.5, "Exported pixels should match what the screen shows")
+        let first = try XCTUnwrap(view.snapshotImage(scale: scale))
+        let second = try XCTUnwrap(view.snapshotImage(scale: scale))
+        XCTAssertEqual(first.width, second.width)
+        XCTAssertEqual(first.height, second.height)
+        let firstPixels = try pixels(of: first), secondPixels = try pixels(of: second)
+        XCTAssertEqual(firstPixels.count, secondPixels.count)
+        XCTAssertTrue(firstPixels == secondPixels, "Two exports of one frame must agree pixel for pixel")
+        try writePreview(view, name: "complex-snapshot")
     }
 }
-
-#endif

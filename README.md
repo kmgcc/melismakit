@@ -28,8 +28,9 @@
 - **逐字动画与重音表现**：支持平滑卡拉 OK 扫亮与离散高亮两种模式；长音节自动触发上浮、缩放与辉光，伴唱人声独立展开与收缩，长间隙显示三点呼吸间奏标记。
 - **弹簧运动与景深模糊**：按实际显示行数动态调节滚动弹簧时长，切行过渡紧致自然；非焦点行按距离施加景深模糊，点击跳转支持双向级联跟进，手动滚动时自动解除模糊并在停顿后回弹跟随。
 - **多语言与多声部排版**：拉丁与 CJK 字体、字重独立配置，原生处理 RTL 文本、Emoji 与组合字符；完整支持对唱左右分列、多语种翻译副行、日文 Ruby 注音及罗马音。
-- **纯原生高帧率渲染**：基于 Core Text 排版与 Core Animation 图层合成，macOS 结合 Core Image，iOS / iPadOS 采用离主线程 vImage 渐进模糊阶梯与 `shadowPath` 辉光，支持 120 Hz ProMotion 刷新，无 WebView 内存占用与首屏加载延迟。
+- **纯原生高帧率渲染**：Core Text 排版后由单条 Metal 管线绘制。字形进 `.r8Unorm` 图集，逐字扫光与重音辉光在着色器里解析计算，非焦点行的景深模糊由共享的 Dual Kawase 金字塔一次生成，支持 120 Hz ProMotion 刷新。
 - **跨平台统一接入与交互**：单一 Swift Package 同时支持 macOS、iOS 和 iPadOS，提供 SwiftUI、AppKit 与 UIKit 入口；内置点击跳转、手动浏览事件 `onUserScroll`、长按回调 `onLongPress` 以及可扩展的上下文菜单。
+- **独立或合体舞台**：`LyricsView` 输出透明底 Metal 画布，可任意叠在纯色、图片或毛玻璃上；需要背景与歌词共享一块显存时使用 `MelismaStage`，背景默认半速重绘、歌词跟随刷新率。
 
 ## 系统要求
 
@@ -110,7 +111,7 @@ swift run -c release MelismaKitBench --scale 120
 | [文档总览](Documentation/README.md) | 全部技术文档导航 |
 | [接入指南](Documentation/INTEGRATION.md) | 跨平台挂载、生命周期、时钟、Seek、交互回调与多视图管理 |
 | [配置参考](Documentation/CONFIGURATION.md) | 完整配置项、macOS / iOS 默认值、枚举与常用组合 |
-| [内部架构](Documentation/ARCHITECTURE.md) | 解码、计时、排版、Core Animation / vImage 渲染管线与缓存设计 |
+| [内部架构](Documentation/ARCHITECTURE.md) | 解码、计时、排版、Metal 渲染管线与缓存设计 |
 | [性能与基准](Documentation/PERFORMANCE.md) | 实测数据、复现命令、iOS 渲染优化与 CI 性能门禁 |
 | [测试指南](Documentation/TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与像素一致性工具 |
 | [贡献指南](CONTRIBUTING.md) | 开发环境、测试检查、提交规范与发布流程 |

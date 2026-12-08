@@ -116,7 +116,7 @@ if execs:
     sys.exit(1)
 libs = sorted(name for name, kind in products if kind == "library")
 if mode == "strict":
-    expected = sorted(["MelismaModel", "MelismaKit", "MelismaFormats", "MelismaBackground", "MelismaControls"])
+    expected = sorted(["MelismaModel", "MelismaKit", "MelismaFormats", "MelismaBackground", "MelismaControls", "MelismaStage"])
     if libs != expected:
         print(f"FAIL: Expected public library products {expected}, got {libs}", file=sys.stderr)
         sys.exit(1)
