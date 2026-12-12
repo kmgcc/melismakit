@@ -12,8 +12,7 @@ import Metal
 /// * `reserve` is called while building per-frame instances and returns the
 ///   normalised atlas rect for a glyph, or `nil` while the mask is still being
 ///   rasterised (the glyph appears on a later frame);
-/// * `drain`/`flush` let a caller pull queued rasterisation onto its own thread
-///   within a time budget, so deterministic rendering stays reproducible;
+/// * `drain` assists the worker within a budget; `flush` waits for completion;
 /// * `takeUploads` hands the render queue a batch of regions to blit before the
 ///   frame is encoded.
 ///
@@ -22,6 +21,7 @@ import Metal
 /// atlas resets once and rebuilds from the glyphs that are still on screen.
 final class GlyphAtlas: @unchecked Sendable {
     struct Slot {
+        let generation: UInt64
         /// `(u0, v0, u1, v1)` in page texture coordinates.
         var uv: SIMD4<Float>
         /// Mask size in points (unscaled); the atlas packs device pixels.
@@ -42,6 +42,7 @@ final class GlyphAtlas: @unchecked Sendable {
     }
 
     private struct Job {
+        let generation: UInt64
         var key: String
         var placement: GlyphPlacement
         var scale: Double
@@ -59,15 +60,15 @@ final class GlyphAtlas: @unchecked Sendable {
             self.texture = texture
             self.buffer = buffer
         }
-
-        func reset() {
-            cursorX = 0
-            cursorY = 0
-            shelfHeight = 0
-        }
     }
 
-    private let lock = NSLock()
+    private let lock = NSCondition()
+    private var epoch: UInt64 = 0
+    private var processing = 0
+    private var scheduled = false
+
+    var generation: UInt64 { lock.withLock { epoch } }
+
     private let cache: GlyphCache
     private let device: MTLDevice
     private let pageSize: Int
@@ -76,11 +77,11 @@ final class GlyphAtlas: @unchecked Sendable {
 
     private var pages: [Page] = []
     private var slots: [String: Slot] = [:]
-    private var pending: [Job] = []
+    private var pending: ArraySlice<Job> = []
     private var pendingKeys: Set<String> = []
     private var failedKeys: Set<String> = []
     private var uploads: [Upload] = []
-    private var rasterQueue = DispatchQueue(label: "MelismaKit.GlyphRaster", qos: .userInitiated)
+    private let rasterQueue = DispatchQueue(label: "MelismaKit.GlyphRaster", qos: .userInitiated)
 
     /// Invoked on the main queue whenever new masks became available.
     var onGlyphsReady: (@MainActor () -> Void)?
@@ -96,14 +97,8 @@ final class GlyphAtlas: @unchecked Sendable {
         return pages.count
     }
 
-    var pageTextures: [MTLTexture] {
-        lock.lock(); defer { lock.unlock() }
-        return pages.map(\.texture)
-    }
-
     var hasPendingRasterization: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return !pending.isEmpty
+        lock.withLock { !pending.isEmpty || processing > 0 }
     }
 
     init?(device: MTLDevice, cache: GlyphCache, pageSize: Int = 2048, maxPages: Int = 4) {
@@ -127,7 +122,7 @@ final class GlyphAtlas: @unchecked Sendable {
         let shouldSchedule = !pendingKeys.contains(lookup) && !failedKeys.contains(lookup)
         if shouldSchedule {
             pendingKeys.insert(lookup)
-            pending.append(Job(key: lookup, placement: placement, scale: scale))
+            pending.append(Job(generation: epoch, key: lookup, placement: placement, scale: scale))
         }
         lock.unlock()
         if shouldSchedule { scheduleBackgroundDrain() }
@@ -142,7 +137,7 @@ final class GlyphAtlas: @unchecked Sendable {
             let lookup = Self.key(placement, scale: scale)
             if slots[lookup] != nil || pendingKeys.contains(lookup) || failedKeys.contains(lookup) { continue }
             pendingKeys.insert(lookup)
-            pending.append(Job(key: lookup, placement: placement, scale: scale))
+            pending.append(Job(generation: epoch, key: lookup, placement: placement, scale: scale))
             added = true
         }
         lock.unlock()
@@ -155,107 +150,106 @@ final class GlyphAtlas: @unchecked Sendable {
     func drain(budget: Double) {
         let deadline = CFAbsoluteTimeGetCurrent() + max(0, budget)
         while true {
-            lock.lock()
-            let empty = pending.isEmpty
-            lock.unlock()
-            if empty { return }
-            _ = processOneJob()
+            guard processOneJob() else { return }
             if CFAbsoluteTimeGetCurrent() >= deadline { return }
         }
     }
 
-    /// Rasterises every queued mask on the calling thread.
+    /// Include jobs already dequeued by the background worker.
     func flush() {
-        while processOneJob() {}
-    }
-
-    func takeUploads() -> [Upload] {
-        lock.lock(); defer { lock.unlock() }
-        let batch = uploads
-        uploads.removeAll(keepingCapacity: true)
-        return batch
-    }
-
-    /// CPU mirror for a page, consumed by the renderer's blit encoder.
-    func stagingBuffer(at index: Int) -> MTLBuffer? {
-        lock.lock(); defer { lock.unlock() }
-        return pages.indices.contains(index) ? pages[index].buffer : nil
-    }
-
-    /// Drops every page and slot. Used when the render scale changes or the
-    /// atlas exhausted its page budget.
-    func reset() {
         lock.lock()
-        pages.forEach { $0.reset() }
-        slots.removeAll(keepingCapacity: true)
-        uploads.removeAll(keepingCapacity: true)
-        pending.removeAll(keepingCapacity: true)
-        pendingKeys.removeAll(keepingCapacity: true)
-        failedKeys.removeAll(keepingCapacity: true)
+        while !pending.isEmpty || processing > 0 { lock.wait() }
         lock.unlock()
     }
 
-    // MARK: - Rasterisation
+    /// Keep a frame's page bindings and staging storage together. A reset
+    /// starts fresh pages; already encoded commands retain the old resources.
+    struct Batch {
+        let textures: [MTLTexture]
+        let buffers: [MTLBuffer]
+        let uploads: [Upload]
+    }
+
+    func takeUploads(for generation: UInt64?) -> Batch? {
+        lock.withLock {
+            guard generation == nil || generation == epoch else { return nil }
+            let batch = Batch(textures: pages.map(\.texture), buffers: pages.map(\.buffer), uploads: uploads)
+            uploads.removeAll()
+            return batch
+        }
+    }
+
+    func restoreUploads(_ batch: Batch) {
+        lock.withLock {
+            guard let first = batch.textures.first, first === pages.first?.texture else { return }
+            uploads.insert(contentsOf: batch.uploads, at: 0)
+        }
+    }
+
+    func reset() {
+        lock.withLock { resetLocked() }
+    }
+
+    private func resetLocked() {
+        epoch &+= 1
+        pages.removeAll()
+        slots.removeAll(keepingCapacity: true)
+        uploads.removeAll()
+        pending.removeAll()
+        pendingKeys.removeAll(keepingCapacity: true)
+        failedKeys.removeAll(keepingCapacity: true)
+        lock.broadcast()
+    }
 
     private func scheduleBackgroundDrain() {
+        lock.lock()
+        guard !scheduled else { lock.unlock(); return }
+        scheduled = true
+        lock.unlock()
         rasterQueue.async { [weak self] in
             guard let self else { return }
-            var produced = false
-            while self.processOneJob() { produced = true }
-            guard produced, let notify = self.onGlyphsReady else { return }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { notify() }
+            while self.processOneJob(background: true) {}
+            if let notify = self.onGlyphsReady {
+                DispatchQueue.main.async { notify() }
             }
         }
     }
 
-    /// Pops one job, rasterises and packs it. Returns `false` when no work is queued.
     @discardableResult
-    private func processOneJob() -> Bool {
+    private func processOneJob(background: Bool = false) -> Bool {
         lock.lock()
-        guard !pending.isEmpty else {
+        guard let job = pending.popFirst() else {
+            if background { scheduled = false }
             lock.unlock()
             return false
         }
-        let job = pending.removeFirst()
+        processing += 1
         lock.unlock()
-
-        guard let entry = cache.glyph(job.placement, scale: job.scale) else {
-            lock.lock()
-            pendingKeys.remove(job.key)
-            failedKeys.insert(job.key)
+        let entry = cache.glyph(job.placement, scale: job.scale)
+        lock.lock()
+        defer {
+            processing -= 1
+            lock.broadcast()
             lock.unlock()
+        }
+        guard job.generation == epoch else { return true }
+        pendingKeys.remove(job.key)
+        guard let image = entry?.image,
+              let slot = allocateLocked(width: image.width, height: image.height, scale: job.scale)
+        else {
+            failedKeys.insert(job.key)
             return true
         }
-        let pixelWidth = entry.image.width
-        let pixelHeight = entry.image.height
-
-        lock.lock()
-        pendingKeys.remove(job.key)
-        var packed: Slot?
-        if let rect = allocateLocked(width: pixelWidth, height: pixelHeight, scale: job.scale, key: job.key) {
-            packed = rect
-        }
-        if let slot = packed, let page = pages.indices.contains(slot.page) ? pages[slot.page] : nil {
-            writePixels(image: entry.image, into: page, slot: slot)
-            uploads.append(Upload(
-                page: slot.page,
-                x: slot.originX,
-                y: slot.originY,
-                width: pixelWidth,
-                height: pixelHeight
-            ))
-            slots[job.key] = slot
-        } else {
-            failedKeys.insert(job.key)
-        }
-        lock.unlock()
+        writePixels(image: image, into: pages[slot.page], slot: slot)
+        uploads.append(Upload(page: slot.page, x: slot.originX, y: slot.originY,
+                              width: image.width, height: image.height))
+        slots[job.key] = slot
         return true
     }
 
     /// Shelf allocator. Lyrics glyphs share a font size, so a shelf packs them
     /// with very little waste while staying O(1) per glyph.
-    private func allocateLocked(width: Int, height: Int, scale: Double, key: String) -> Slot? {
+    private func allocateLocked(width: Int, height: Int, scale: Double) -> Slot? {
         let cellWidth = width + gutter
         let cellHeight = height + gutter
         guard cellWidth <= pageSize, cellHeight <= pageSize else { return nil }
@@ -273,6 +267,7 @@ final class GlyphAtlas: @unchecked Sendable {
             page.shelfHeight = max(page.shelfHeight, cellHeight)
             let pageSizeF = Float(pageSize)
             return Slot(
+                generation: epoch,
                 uv: SIMD4<Float>(
                     (Float(x) + 0.5) / pageSizeF,
                     (Float(y) + 0.5) / pageSizeF,
@@ -290,19 +285,10 @@ final class GlyphAtlas: @unchecked Sendable {
         for (index, page) in pages.enumerated() {
             if let slot = attempt(on: page, index: index) { return slot }
         }
-        if pages.count < maxPages, let page = makePage() {
-            pages.append(page)
-            return attempt(on: page, index: pages.count - 1)
-        }
-        // Page budget exhausted: rebuild the atlas from scratch. Only very long
-        // documents reach this, and the next frames repopulate what is visible.
-        guard !pages.isEmpty else { return nil }
-        pages.forEach { $0.reset() }
-        slots.removeAll(keepingCapacity: true)
-        uploads.removeAll(keepingCapacity: true)
-        failedKeys.remove(key)
-        if let slot = attempt(on: pages[0], index: 0) { return slot }
-        return nil
+        if pages.count == maxPages { resetLocked() }
+        guard let page = makePage() else { return nil }
+        pages.append(page)
+        return attempt(on: page, index: pages.count - 1)
     }
 
     private func makePage() -> Page? {

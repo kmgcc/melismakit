@@ -461,6 +461,26 @@ struct LyricsInspectorView: View {
                 fractionDigits: 2,
                 unit: "s"
             )
+            SnapSliderRow(
+                title: "淡出延迟",
+                value: configBinding.motion.exitFadeDelay,
+                range: 0...2,
+                defaultValue: defaults.motion.exitFadeDelay,
+                step: 0.01,
+                fractionDigits: 2,
+                unit: "s",
+                info: "歌词开始退场后，等待多久再淡出高亮。"
+            )
+            SnapSliderRow(
+                title: "模糊延迟",
+                value: configBinding.motion.exitBlurDelay,
+                range: 0...2,
+                defaultValue: defaults.motion.exitBlurDelay,
+                step: 0.01,
+                fractionDigits: 2,
+                unit: "s",
+                info: "歌词开始退场后，等待多久再开始模糊。"
+            )
         }
     }
 
@@ -501,19 +521,32 @@ struct LyricsInspectorView: View {
             )
             switchRow("景深模糊", isOn: configBinding.effects.isBlurEnabled)
             if state.lyricsConfiguration.effects.isBlurEnabled {
+                switchRow("缓存稳定行", isOn: configBinding.effects.bakesSettledBlur,
+                          info: "字形、位置、透明度和模糊半径保持不变时，复用该行的滤波结果。")
                 SnapSliderRow(
                     title: "基础模糊半径",
                     value: configBinding.effects.blurRadius,
-                    range: 0...10,
+                    range: 0...24,
                     defaultValue: defaults.effects.blurRadius,
                     step: 0.05,
                     fractionDigits: 2,
-                    unit: "pt"
+                    unit: "pt",
+                    info: "焦点行相邻一行的基准景深；越远的行在此基础上叠加逐行增量。"
+                )
+                SnapSliderRow(
+                    title: "逐行模糊增量",
+                    value: configBinding.effects.blurRowStep,
+                    range: 0...6,
+                    defaultValue: defaults.effects.blurRowStep,
+                    step: 0.05,
+                    fractionDigits: 2,
+                    unit: "pt",
+                    info: "每远离焦点一行增加的模糊半径，逐行递增形成向下的景深坡度。"
                 )
                 SnapSliderRow(
                     title: "最大模糊半径",
                     value: configBinding.effects.maxBlurRadius,
-                    range: 0...16,
+                    range: 0...48,
                     defaultValue: defaults.effects.maxBlurRadius,
                     step: 0.1,
                     fractionDigits: 2,
@@ -529,7 +562,23 @@ struct LyricsInspectorView: View {
                     unit: "s"
                 )
             }
-            switchRow("焦点行缩放", isOn: configBinding.effects.isScaleEnabled)
+            switchRow(
+                "非焦点行缩小",
+                isOn: configBinding.effects.isInactiveRowScaleEnabled,
+                info: "播放时把非焦点行按比例缩小，焦点行维持原始字号。"
+            )
+            if state.lyricsConfiguration.effects.isInactiveRowScaleEnabled {
+                SnapSliderRow(
+                    title: "缩小至",
+                    value: configBinding.effects.inactiveRowScale,
+                    range: 0.80...1.0,
+                    defaultValue: defaults.effects.inactiveRowScale,
+                    step: 0.01,
+                    fractionDigits: 2,
+                    unit: "×",
+                    info: "非焦点行相对焦点行的大小，设为 1.00× 时两行同高。"
+                )
+            }
             switchRow(
                 "长音强调",
                 isOn: configBinding.effects.isEmphasisEnabled,
@@ -537,15 +586,7 @@ struct LyricsInspectorView: View {
             )
             switchRow("强调辉光", isOn: configBinding.effects.isGlowEnabled)
             if state.lyricsConfiguration.effects.isGlowEnabled {
-                SnapSliderRow(
-                    title: "辉光半径缩放",
-                    value: configBinding.effects.glowRadiusScale,
-                    range: 0.2...2.5,
-                    defaultValue: defaults.effects.glowRadiusScale,
-                    step: 0.05,
-                    fractionDigits: 2,
-                    unit: "×"
-                )
+                GlowParameterRows(effects: configBinding.effects)
             }
         }
     }
@@ -1383,5 +1424,24 @@ struct LyricsInspectorView: View {
             .controlSize(.small)
         }
         .frame(minHeight: 24)
+    }
+}
+
+struct GlowParameterRows: View {
+    @Binding var effects: LyricsConfiguration.Effects
+    private let defaults = LyricsConfiguration.Effects()
+
+    var body: some View {
+        VStack(spacing: 10) {
+            SnapSliderRow(title: "发光强度", value: $effects.glowExposure, range: 0...6,
+                          defaultValue: defaults.glowExposure, step: 0.05, fractionDigits: 2, unit: "×")
+            SnapSliderRow(title: "光源半径", value: $effects.glowSourceRadius, range: 0.5...6,
+                          defaultValue: defaults.glowSourceRadius, step: 0.25, fractionDigits: 2, unit: "pt",
+                          freeRange: 0.5...18,
+                          info: "半径越大，字形附近的亮度过渡越柔和。")
+            SnapSliderRow(title: "扩散距离", value: $effects.glowReach, range: 16...200,
+                          defaultValue: defaults.glowReach, step: 1, fractionDigits: 0, unit: "pt",
+                          info: "控制远处余光渐隐的距离。")
+        }
     }
 }

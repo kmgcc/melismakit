@@ -88,7 +88,7 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/duet-ruby.ttml /tmp/p
 
 ### `MelismaKitParity`
 
-`MelismaKitParity` 通过 macOS `CARenderer` 离屏渲染，逐像素对比静止行烘焙模糊（`bakeSettledBlur = true`）与实时 Core Image 模糊（`bakeSettledBlur = false`）在稳态及焦点切换边界上的差异，用于校准模糊半径与排查切换闪烁。它属于工程调试与回归诊断工具，不参与宿主应用打包。
+`swift run -c release MelismaKitParity` 直接读取 Metal 截图，对比稳定行缓存开关两种状态。追加 `transition` 可逐帧比较跨焦点的 150 帧。空帧、未切换焦点或像素不一致会让相应测试失败。
 
 ## 6. 人工视觉检查
 

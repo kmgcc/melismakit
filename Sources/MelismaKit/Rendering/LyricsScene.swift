@@ -129,7 +129,7 @@ final class GlyphNode {
         sample.scale = 1 + (sample.scale - 1) * context.lifetime
         sample.x *= context.lifetime
         sample.y *= context.lifetime
-        sample.glowOpacity *= context.lifetime
+        sample.glowOpacity *= context.lifetime * (context.background ? 0.5 : 1)
 
         let width = size.width
         let height = size.height
@@ -355,7 +355,6 @@ final class LineNode {
     let fade: Double
     private var highlight = Tween(0)
     private var wasActive = false
-    private var highlightWasHeld = false
     private var brightAlpha = 1.0
     private var darkAlpha = 0.4
     private var lastTargetDark = 0.4
@@ -383,7 +382,6 @@ final class LineNode {
             hasUpdated = previous.hasUpdated
             highlight = previous.highlight
             wasActive = previous.wasActive
-            highlightWasHeld = previous.highlightWasHeld
             previousTime = previous.previousTime
             cursorSmoother = previous.cursorSmoother
             emphasisExitMedia = previous.emphasisExitMedia
@@ -465,9 +463,8 @@ final class LineNode {
         playing: Bool = true,
         seek: Bool = false,
         highlightHold: Bool = false,
-        highlightCatchUpProgress: Double? = nil,
-        highlightFadeDuration: Double? = nil,
-        preserveHighlight: Bool = false
+        preserveHighlight: Bool = false,
+        presentationExitTime: Double? = nil
     ) {
         let palette = palette ?? config.appearance.palette ?? .dark
         let keepHighlight = active || preserveHighlight
@@ -490,27 +487,17 @@ final class LineNode {
                 emphasisExitMedia = media
                 emphasisExitHost = now
             }
-            let fadeDuration = max(exitFadeDuration, highlightFadeDuration ?? exitFadeDuration)
-            highlight.set(keepHighlight ? 1 : 0, at: now, duration: keepHighlight ? 0.2 : fadeDuration)
+            highlight.set(
+                keepHighlight ? 1 : 0,
+                at: keepHighlight ? now : (presentationExitTime ?? now),
+                duration: keepHighlight ? 0.2 : exitFadeDuration,
+                delay: keepHighlight ? 0 : config.resolvedExitFadeDelay
+            )
             if keepHighlight && config.effects.forcesLineTiming { highlight.start += 0.05 }
             wasActive = keepHighlight
         }
-        let exitCatchUpFloor = 0.55
-        if !highlightHold && highlightWasHeld && !keepHighlight {
-            highlight.snap(exitCatchUpFloor)
-            highlight.set(0, at: now, duration: exitFadeDuration)
-        }
-        let lifetime = highlight.value(now)
+        let highlightLifetime = preserveHighlight ? 1 : highlight.value(now)
         let visualActive = keepHighlight || highlightHold
-        let catchUpLifetime = highlightCatchUpProgress.map {
-            let progress = pow(Curves.clamp($0), 1.65)
-            return 1 - (1 - exitCatchUpFloor) * progress
-        }
-        let highlightLifetime = preserveHighlight
-            ? 1
-            : catchUpLifetime.map { max(exitCatchUpFloor, $0) }
-                ?? (highlightHold && !keepHighlight ? max(exitCatchUpFloor, lifetime) : lifetime)
-        highlightWasHeld = highlightHold
         let isLineTimed = !layout.isDynamic || config.effects.forcesLineTiming
         let animateGradient = visualActive || highlightLifetime > 0.001
         let smooth = !isLineTimed && config.effects.highlightMode == .smooth
@@ -654,6 +641,9 @@ final class GroupNode {
     var layout: GroupTextLayout
     var y: SpringTrack
     var scale = SpringTrack(0.97, .scale)
+    /// Focus brightness factor. Independent of `scale` so the shrink switch
+    /// never changes how dim the inactive rows are.
+    var focus = SpringTrack(1, .scale)
     var reveal = Tween(0)
     /// Absolute host time through which the current entry delay is owned by the
     /// entry animation. It is not recomputed from moving lyric targets.
@@ -663,6 +653,8 @@ final class GroupNode {
     var blur = Tween(0)
     var alpha = 0.0
     var active = false
+    var presentationActive = false
+    var presentationExitTime: Double?
     var exitTime: Double?
     var exitMedia = 0.0
     var lastMedia = 0.0

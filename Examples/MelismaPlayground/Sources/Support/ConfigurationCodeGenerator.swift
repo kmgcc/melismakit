@@ -41,12 +41,11 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
     }
 }
 
-/// Exhaustive diff-only Swift code generator covering EVERY public property across all 8 groups
-/// of `LyricsConfiguration`. When `config == LyricsConfiguration()`, emits a single clean line.
+/// Generates an editable Swift representation of a complete configuration or its changes from defaults.
 enum LyricsConfigurationCodeGenerator {
-    static func generateSwift(for config: LyricsConfiguration) -> String {
+    static func generateSwift(for config: LyricsConfiguration, includeDefaults: Bool) -> String {
         let base = LyricsConfiguration()
-        if config == base {
+        if !includeDefaults && config == base {
             return """
             import MelismaKit
 
@@ -62,31 +61,31 @@ enum LyricsConfigurationCodeGenerator {
 
         // 1. Typography
         let t = config.typography, bt = base.typography
-        if t.fontFamily != bt.fontFamily { lines.append("configuration.typography.fontFamily = \(fmtOptString(t.fontFamily))") }
-        if t.cjkFontFamily != bt.cjkFontFamily { lines.append("configuration.typography.cjkFontFamily = \(fmtOptString(t.cjkFontFamily))") }
-        if t.fontSize != bt.fontSize { lines.append("configuration.typography.fontSize = \(fmtOptDouble(t.fontSize))") }
-        if t.fontWeight != bt.fontWeight { lines.append("configuration.typography.fontWeight = \(fmtOptWeight(t.fontWeight))") }
-        if t.secondaryFontFamily != bt.secondaryFontFamily { lines.append("configuration.typography.secondaryFontFamily = \(fmtOptString(t.secondaryFontFamily))") }
-        if t.secondaryFontSize != bt.secondaryFontSize { lines.append("configuration.typography.secondaryFontSize = \(fmtOptDouble(t.secondaryFontSize))") }
-        if t.secondaryFontWeight != bt.secondaryFontWeight { lines.append("configuration.typography.secondaryFontWeight = \(fmtOptWeight(t.secondaryFontWeight))") }
-        if t.backgroundFontFamily != bt.backgroundFontFamily { lines.append("configuration.typography.backgroundFontFamily = \(fmtOptString(t.backgroundFontFamily))") }
-        if t.backgroundFontSize != bt.backgroundFontSize { lines.append("configuration.typography.backgroundFontSize = \(fmtOptDouble(t.backgroundFontSize))") }
-        if t.backgroundFontWeight != bt.backgroundFontWeight { lines.append("configuration.typography.backgroundFontWeight = \(fmtOptWeight(t.backgroundFontWeight))") }
+        if includeDefaults || t.fontFamily != bt.fontFamily { lines.append("configuration.typography.fontFamily = \(fmtOptString(t.fontFamily))") }
+        if includeDefaults || t.cjkFontFamily != bt.cjkFontFamily { lines.append("configuration.typography.cjkFontFamily = \(fmtOptString(t.cjkFontFamily))") }
+        if includeDefaults || t.fontSize != bt.fontSize { lines.append("configuration.typography.fontSize = \(fmtOptDouble(t.fontSize))") }
+        if includeDefaults || t.fontWeight != bt.fontWeight { lines.append("configuration.typography.fontWeight = \(fmtOptWeight(t.fontWeight))") }
+        if includeDefaults || t.secondaryFontFamily != bt.secondaryFontFamily { lines.append("configuration.typography.secondaryFontFamily = \(fmtOptString(t.secondaryFontFamily))") }
+        if includeDefaults || t.secondaryFontSize != bt.secondaryFontSize { lines.append("configuration.typography.secondaryFontSize = \(fmtOptDouble(t.secondaryFontSize))") }
+        if includeDefaults || t.secondaryFontWeight != bt.secondaryFontWeight { lines.append("configuration.typography.secondaryFontWeight = \(fmtOptWeight(t.secondaryFontWeight))") }
+        if includeDefaults || t.backgroundFontFamily != bt.backgroundFontFamily { lines.append("configuration.typography.backgroundFontFamily = \(fmtOptString(t.backgroundFontFamily))") }
+        if includeDefaults || t.backgroundFontSize != bt.backgroundFontSize { lines.append("configuration.typography.backgroundFontSize = \(fmtOptDouble(t.backgroundFontSize))") }
+        if includeDefaults || t.backgroundFontWeight != bt.backgroundFontWeight { lines.append("configuration.typography.backgroundFontWeight = \(fmtOptWeight(t.backgroundFontWeight))") }
 
         // 2. Layout
         let l = config.layout, bl = base.layout
-        if l.focusPosition != bl.focusPosition { lines.append("configuration.layout.focusPosition = \(fmtOptDouble(l.focusPosition))") }
-        if l.focusAnchor != bl.focusAnchor { lines.append("configuration.layout.focusAnchor = .\(l.focusAnchor.rawValue)") }
-        if l.focusOffset != bl.focusOffset { lines.append("configuration.layout.focusOffset = \(fmtDouble(l.focusOffset))") }
-        if l.horizontalPadding != bl.horizontalPadding { lines.append("configuration.layout.horizontalPadding = \(fmtOptDouble(l.horizontalPadding))") }
-        if l.lineWrapping != bl.lineWrapping { lines.append("configuration.layout.lineWrapping = .\(l.lineWrapping.rawValue)") }
-        if l.hidesPassedLines != bl.hidesPassedLines { lines.append("configuration.layout.hidesPassedLines = \(l.hidesPassedLines)") }
-        if l.alwaysPostpositionsBackground != bl.alwaysPostpositionsBackground { lines.append("configuration.layout.alwaysPostpositionsBackground = \(l.alwaysPostpositionsBackground)") }
-        if l.interludeDotScale != bl.interludeDotScale { lines.append("configuration.layout.interludeDotScale = \(fmtDouble(l.interludeDotScale))") }
+        if includeDefaults || l.focusPosition != bl.focusPosition { lines.append("configuration.layout.focusPosition = \(fmtOptDouble(l.focusPosition))") }
+        if includeDefaults || l.focusAnchor != bl.focusAnchor { lines.append("configuration.layout.focusAnchor = .\(l.focusAnchor.rawValue)") }
+        if includeDefaults || l.focusOffset != bl.focusOffset { lines.append("configuration.layout.focusOffset = \(fmtDouble(l.focusOffset))") }
+        if includeDefaults || l.horizontalPadding != bl.horizontalPadding { lines.append("configuration.layout.horizontalPadding = \(fmtOptDouble(l.horizontalPadding))") }
+        if includeDefaults || l.lineWrapping != bl.lineWrapping { lines.append("configuration.layout.lineWrapping = .\(l.lineWrapping.rawValue)") }
+        if includeDefaults || l.hidesPassedLines != bl.hidesPassedLines { lines.append("configuration.layout.hidesPassedLines = \(l.hidesPassedLines)") }
+        if includeDefaults || l.alwaysPostpositionsBackground != bl.alwaysPostpositionsBackground { lines.append("configuration.layout.alwaysPostpositionsBackground = \(l.alwaysPostpositionsBackground)") }
+        if includeDefaults || l.interludeDotScale != bl.interludeDotScale { lines.append("configuration.layout.interludeDotScale = \(fmtDouble(l.interludeDotScale))") }
 
         // 3. Appearance
         let a = config.appearance, ba = base.appearance
-        if a.palette != ba.palette {
+        if includeDefaults || a.palette != ba.palette {
             if let pal = a.palette {
                 if pal == .dark {
                     lines.append("configuration.appearance.palette = .dark")
@@ -99,97 +98,104 @@ enum LyricsConfigurationCodeGenerator {
                 lines.append("configuration.appearance.palette = nil")
             }
         }
-        if a.backdropColor != ba.backdropColor { lines.append("configuration.appearance.backdropColor = \(fmtOptColor(a.backdropColor))") }
-        if a.contentOpacity != ba.contentOpacity { lines.append("configuration.appearance.contentOpacity = \(fmtDouble(a.contentOpacity))") }
-        if a.inactiveRowOpacity != ba.inactiveRowOpacity { lines.append("configuration.appearance.inactiveRowOpacity = \(fmtDouble(a.inactiveRowOpacity))") }
+        if includeDefaults || a.backdropColor != ba.backdropColor { lines.append("configuration.appearance.backdropColor = \(fmtOptColor(a.backdropColor))") }
+        if includeDefaults || a.contentOpacity != ba.contentOpacity { lines.append("configuration.appearance.contentOpacity = \(fmtDouble(a.contentOpacity))") }
+        if includeDefaults || a.inactiveRowOpacity != ba.inactiveRowOpacity { lines.append("configuration.appearance.inactiveRowOpacity = \(fmtDouble(a.inactiveRowOpacity))") }
         let comp = a.compositing, bcomp = ba.compositing
-        if comp.renderPass != bcomp.renderPass { lines.append("configuration.appearance.compositing.renderPass = .\(comp.renderPass.rawValue)") }
-        if comp.isOpaqueSurface != bcomp.isOpaqueSurface { lines.append("configuration.appearance.compositing.isOpaqueSurface = \(comp.isOpaqueSurface)") }
-        if comp.surfaceBlendMode != bcomp.surfaceBlendMode { lines.append("configuration.appearance.compositing.surfaceBlendMode = .\(comp.surfaceBlendMode.rawValue)") }
-        if comp.channelBlend != bcomp.channelBlend {
+        if includeDefaults || comp.renderPass != bcomp.renderPass { lines.append("configuration.appearance.compositing.renderPass = .\(comp.renderPass.rawValue)") }
+        if includeDefaults || comp.isOpaqueSurface != bcomp.isOpaqueSurface { lines.append("configuration.appearance.compositing.isOpaqueSurface = \(comp.isOpaqueSurface)") }
+        if includeDefaults || comp.surfaceBlendMode != bcomp.surfaceBlendMode { lines.append("configuration.appearance.compositing.surfaceBlendMode = .\(comp.surfaceBlendMode.rawValue)") }
+        if includeDefaults || comp.channelBlend != bcomp.channelBlend {
             lines.append("configuration.appearance.compositing.channelBlend = LyricsChannelBlend(inactive: \(fmtOptBlend(comp.channelBlend.inactive)), current: \(fmtOptBlend(comp.channelBlend.current)), highlight: \(fmtOptBlend(comp.channelBlend.highlight)))")
         }
-        if comp.hidesActiveMainLine != bcomp.hidesActiveMainLine { lines.append("configuration.appearance.compositing.hidesActiveMainLine = \(comp.hidesActiveMainLine)") }
+        if includeDefaults || comp.hidesActiveMainLine != bcomp.hidesActiveMainLine { lines.append("configuration.appearance.compositing.hidesActiveMainLine = \(comp.hidesActiveMainLine)") }
 
         // 4. Motion
         let m = config.motion, bm = base.motion
-        if m.isSpringEnabled != bm.isSpringEnabled { lines.append("configuration.motion.isSpringEnabled = \(m.isSpringEnabled)") }
-        if m.springDuration != bm.springDuration { lines.append("configuration.motion.springDuration = \(fmtDouble(m.springDuration))") }
-        if m.springBounce != bm.springBounce { lines.append("configuration.motion.springBounce = \(fmtDouble(m.springBounce))") }
-        if m.dynamicSpringDuration != bm.dynamicSpringDuration { lines.append("configuration.motion.dynamicSpringDuration = \(m.dynamicSpringDuration)") }
-        if m.customPositionSpring != bm.customPositionSpring {
+        if includeDefaults || m.isSpringEnabled != bm.isSpringEnabled { lines.append("configuration.motion.isSpringEnabled = \(m.isSpringEnabled)") }
+        if includeDefaults || m.springDuration != bm.springDuration { lines.append("configuration.motion.springDuration = \(fmtDouble(m.springDuration))") }
+        if includeDefaults || m.springBounce != bm.springBounce { lines.append("configuration.motion.springBounce = \(fmtDouble(m.springBounce))") }
+        if includeDefaults || m.dynamicSpringDuration != bm.dynamicSpringDuration { lines.append("configuration.motion.dynamicSpringDuration = \(m.dynamicSpringDuration)") }
+        if includeDefaults || m.customPositionSpring != bm.customPositionSpring {
             if let s = m.customPositionSpring {
                 lines.append("configuration.motion.customPositionSpring = \(fmtSpring(s))")
             } else {
                 lines.append("configuration.motion.customPositionSpring = nil")
             }
         }
-        if m.resizeSpring != bm.resizeSpring { lines.append("configuration.motion.resizeSpring = \(fmtSpring(m.resizeSpring))") }
-        if m.clickStagger != bm.clickStagger { lines.append("configuration.motion.clickStagger = \(fmtDouble(m.clickStagger))") }
-        if m.backgroundTransition != bm.backgroundTransition { lines.append("configuration.motion.backgroundTransition = \(fmtDouble(m.backgroundTransition))") }
-        if m.focusesInterludeSlot != bm.focusesInterludeSlot { lines.append("configuration.motion.focusesInterludeSlot = \(m.focusesInterludeSlot)") }
-        if m.exitFade != bm.exitFade { lines.append("configuration.motion.exitFade = \(fmtDouble(m.exitFade))") }
-        if m.outroExitDuration != bm.outroExitDuration { lines.append("configuration.motion.outroExitDuration = \(fmtDouble(m.outroExitDuration))") }
-        if m.catchUpMinimum != bm.catchUpMinimum { lines.append("configuration.motion.catchUpMinimum = \(fmtDouble(m.catchUpMinimum))") }
-        if m.catchUpMaximum != bm.catchUpMaximum { lines.append("configuration.motion.catchUpMaximum = \(fmtDouble(m.catchUpMaximum))") }
+        if includeDefaults || m.resizeSpring != bm.resizeSpring { lines.append("configuration.motion.resizeSpring = \(fmtSpring(m.resizeSpring))") }
+        if includeDefaults || m.clickStagger != bm.clickStagger { lines.append("configuration.motion.clickStagger = \(fmtDouble(m.clickStagger))") }
+        if includeDefaults || m.backgroundTransition != bm.backgroundTransition { lines.append("configuration.motion.backgroundTransition = \(fmtDouble(m.backgroundTransition))") }
+        if includeDefaults || m.focusesInterludeSlot != bm.focusesInterludeSlot { lines.append("configuration.motion.focusesInterludeSlot = \(m.focusesInterludeSlot)") }
+        if includeDefaults || m.exitFade != bm.exitFade { lines.append("configuration.motion.exitFade = \(fmtDouble(m.exitFade))") }
+        if includeDefaults || m.exitFadeDelay != bm.exitFadeDelay { lines.append("configuration.motion.exitFadeDelay = \(fmtDouble(m.exitFadeDelay))") }
+        if includeDefaults || m.exitBlurDelay != bm.exitBlurDelay { lines.append("configuration.motion.exitBlurDelay = \(fmtDouble(m.exitBlurDelay))") }
+        if includeDefaults || m.outroExitDuration != bm.outroExitDuration { lines.append("configuration.motion.outroExitDuration = \(fmtDouble(m.outroExitDuration))") }
+        if includeDefaults || m.catchUpMinimum != bm.catchUpMinimum { lines.append("configuration.motion.catchUpMinimum = \(fmtDouble(m.catchUpMinimum))") }
+        if includeDefaults || m.catchUpMaximum != bm.catchUpMaximum { lines.append("configuration.motion.catchUpMaximum = \(fmtDouble(m.catchUpMaximum))") }
 
         // 5. Effects
         let e = config.effects, be = base.effects
-        if e.highlightMode != be.highlightMode { lines.append("configuration.effects.highlightMode = .\(e.highlightMode.rawValue)") }
-        if e.wordFadeWidth != be.wordFadeWidth { lines.append("configuration.effects.wordFadeWidth = \(fmtDouble(e.wordFadeWidth))") }
-        if e.forcesLineTiming != be.forcesLineTiming { lines.append("configuration.effects.forcesLineTiming = \(e.forcesLineTiming)") }
-        if e.isBlurEnabled != be.isBlurEnabled { lines.append("configuration.effects.isBlurEnabled = \(e.isBlurEnabled)") }
-        if e.blurRadius != be.blurRadius { lines.append("configuration.effects.blurRadius = \(fmtDouble(e.blurRadius))") }
-        if e.maxBlurRadius != be.maxBlurRadius { lines.append("configuration.effects.maxBlurRadius = \(fmtDouble(e.maxBlurRadius))") }
-        if e.blurTransition != be.blurTransition { lines.append("configuration.effects.blurTransition = \(fmtDouble(e.blurTransition))") }
-        if e.bakesSettledBlur != be.bakesSettledBlur { lines.append("configuration.effects.bakesSettledBlur = \(e.bakesSettledBlur)") }
-        if e.isScaleEnabled != be.isScaleEnabled { lines.append("configuration.effects.isScaleEnabled = \(e.isScaleEnabled)") }
-        if e.isEmphasisEnabled != be.isEmphasisEnabled { lines.append("configuration.effects.isEmphasisEnabled = \(e.isEmphasisEnabled)") }
-        if e.isGlowEnabled != be.isGlowEnabled { lines.append("configuration.effects.isGlowEnabled = \(e.isGlowEnabled)") }
-        if e.glowRadiusScale != be.glowRadiusScale { lines.append("configuration.effects.glowRadiusScale = \(fmtDouble(e.glowRadiusScale))") }
+        if includeDefaults || e.highlightMode != be.highlightMode { lines.append("configuration.effects.highlightMode = .\(e.highlightMode.rawValue)") }
+        if includeDefaults || e.wordFadeWidth != be.wordFadeWidth { lines.append("configuration.effects.wordFadeWidth = \(fmtDouble(e.wordFadeWidth))") }
+        if includeDefaults || e.forcesLineTiming != be.forcesLineTiming { lines.append("configuration.effects.forcesLineTiming = \(e.forcesLineTiming)") }
+        if includeDefaults || e.isBlurEnabled != be.isBlurEnabled { lines.append("configuration.effects.isBlurEnabled = \(e.isBlurEnabled)") }
+        if includeDefaults || e.blurRadius != be.blurRadius { lines.append("configuration.effects.blurRadius = \(fmtDouble(e.blurRadius))") }
+        if includeDefaults || e.blurRowStep != be.blurRowStep { lines.append("configuration.effects.blurRowStep = \(fmtDouble(e.blurRowStep))") }
+        if includeDefaults || e.maxBlurRadius != be.maxBlurRadius { lines.append("configuration.effects.maxBlurRadius = \(fmtDouble(e.maxBlurRadius))") }
+        if includeDefaults || e.blurTransition != be.blurTransition { lines.append("configuration.effects.blurTransition = \(fmtDouble(e.blurTransition))") }
+        if includeDefaults || e.bakesSettledBlur != be.bakesSettledBlur { lines.append("configuration.effects.bakesSettledBlur = \(e.bakesSettledBlur)") }
+        if includeDefaults || e.isInactiveRowScaleEnabled != be.isInactiveRowScaleEnabled { lines.append("configuration.effects.isInactiveRowScaleEnabled = \(e.isInactiveRowScaleEnabled)") }
+        if includeDefaults || e.inactiveRowScale != be.inactiveRowScale { lines.append("configuration.effects.inactiveRowScale = \(fmtDouble(e.inactiveRowScale))") }
+        if includeDefaults || e.isEmphasisEnabled != be.isEmphasisEnabled { lines.append("configuration.effects.isEmphasisEnabled = \(e.isEmphasisEnabled)") }
+        if includeDefaults || e.isGlowEnabled != be.isGlowEnabled { lines.append("configuration.effects.isGlowEnabled = \(e.isGlowEnabled)") }
+        if includeDefaults || e.glowRadiusScale != be.glowRadiusScale { lines.append("configuration.effects.glowRadiusScale = \(fmtDouble(e.glowRadiusScale))") }
+        if includeDefaults || e.glowExposure != be.glowExposure { lines.append("configuration.effects.glowExposure = \(fmtDouble(e.glowExposure))") }
+        if includeDefaults || e.glowSourceRadius != be.glowSourceRadius { lines.append("configuration.effects.glowSourceRadius = \(fmtDouble(e.glowSourceRadius))") }
+        if includeDefaults || e.glowReach != be.glowReach { lines.append("configuration.effects.glowReach = \(fmtDouble(e.glowReach))") }
 
         // 6. Content
         let c = config.content, bc = base.content
-        if c.showsTranslation != bc.showsTranslation { lines.append("configuration.content.showsTranslation = \(c.showsTranslation)") }
-        if c.showsRomanization != bc.showsRomanization { lines.append("configuration.content.showsRomanization = \(c.showsRomanization)") }
-        if c.showsRuby != bc.showsRuby { lines.append("configuration.content.showsRuby = \(c.showsRuby)") }
-        if c.preferredTranslationLanguage != bc.preferredTranslationLanguage { lines.append("configuration.content.preferredTranslationLanguage = \(fmtOptString(c.preferredTranslationLanguage))") }
-        if c.preferredRomanizationLanguage != bc.preferredRomanizationLanguage { lines.append("configuration.content.preferredRomanizationLanguage = \(fmtOptString(c.preferredRomanizationLanguage))") }
-        if c.obscenityFilter != bc.obscenityFilter { lines.append("configuration.content.obscenityFilter = .\(c.obscenityFilter.rawValue)") }
-        if c.obscenityMaskCharacter != bc.obscenityMaskCharacter { lines.append("configuration.content.obscenityMaskCharacter = \(fmtString(c.obscenityMaskCharacter))") }
-        if c.footerText != bc.footerText { lines.append("configuration.content.footerText = \(fmtOptString(c.footerText))") }
+        if includeDefaults || c.showsTranslation != bc.showsTranslation { lines.append("configuration.content.showsTranslation = \(c.showsTranslation)") }
+        if includeDefaults || c.showsRomanization != bc.showsRomanization { lines.append("configuration.content.showsRomanization = \(c.showsRomanization)") }
+        if includeDefaults || c.showsRuby != bc.showsRuby { lines.append("configuration.content.showsRuby = \(c.showsRuby)") }
+        if includeDefaults || c.preferredTranslationLanguage != bc.preferredTranslationLanguage { lines.append("configuration.content.preferredTranslationLanguage = \(fmtOptString(c.preferredTranslationLanguage))") }
+        if includeDefaults || c.preferredRomanizationLanguage != bc.preferredRomanizationLanguage { lines.append("configuration.content.preferredRomanizationLanguage = \(fmtOptString(c.preferredRomanizationLanguage))") }
+        if includeDefaults || c.obscenityFilter != bc.obscenityFilter { lines.append("configuration.content.obscenityFilter = .\(c.obscenityFilter.rawValue)") }
+        if includeDefaults || c.obscenityMaskCharacter != bc.obscenityMaskCharacter { lines.append("configuration.content.obscenityMaskCharacter = \(fmtString(c.obscenityMaskCharacter))") }
+        if includeDefaults || c.footerText != bc.footerText { lines.append("configuration.content.footerText = \(fmtOptString(c.footerText))") }
 
         // 7. Behavior
         let bt2 = config.behavior.timing, bbt2 = base.behavior.timing
-        if bt2.isLeadInEnabled != bbt2.isLeadInEnabled { lines.append("configuration.behavior.timing.isLeadInEnabled = \(bt2.isLeadInEnabled)") }
-        if bt2.advanceStrategy != bbt2.advanceStrategy { lines.append("configuration.behavior.timing.advanceStrategy = .\(bt2.advanceStrategy.rawValue)") }
-        if bt2.trackOffset != bbt2.trackOffset { lines.append("configuration.behavior.timing.trackOffset = \(fmtDouble(bt2.trackOffset))") }
-        if bt2.visualAdvance != bbt2.visualAdvance { lines.append("configuration.behavior.timing.visualAdvance = \(fmtDouble(bt2.visualAdvance))") }
-        if bt2.seekOffset != bbt2.seekOffset { lines.append("configuration.behavior.timing.seekOffset = \(fmtDouble(bt2.seekOffset))") }
-        if bt2.leadIn != bbt2.leadIn { lines.append("configuration.behavior.timing.leadIn = \(fmtDouble(bt2.leadIn))") }
-        if bt2.nearSwitchGap != bbt2.nearSwitchGap { lines.append("configuration.behavior.timing.nearSwitchGap = \(fmtDouble(bt2.nearSwitchGap))") }
-        if bt2.bridgeShortGap != bbt2.bridgeShortGap { lines.append("configuration.behavior.timing.bridgeShortGap = \(fmtDouble(bt2.bridgeShortGap))") }
-        if bt2.preservesCompletedParallelHighlight != bbt2.preservesCompletedParallelHighlight { lines.append("configuration.behavior.timing.preservesCompletedParallelHighlight = \(bt2.preservesCompletedParallelHighlight)") }
-        if bt2.highlightAnticipation != bbt2.highlightAnticipation { lines.append("configuration.behavior.timing.highlightAnticipation = \(fmtDouble(bt2.highlightAnticipation))") }
+        if includeDefaults || bt2.isLeadInEnabled != bbt2.isLeadInEnabled { lines.append("configuration.behavior.timing.isLeadInEnabled = \(bt2.isLeadInEnabled)") }
+        if includeDefaults || bt2.advanceStrategy != bbt2.advanceStrategy { lines.append("configuration.behavior.timing.advanceStrategy = .\(bt2.advanceStrategy.rawValue)") }
+        if includeDefaults || bt2.trackOffset != bbt2.trackOffset { lines.append("configuration.behavior.timing.trackOffset = \(fmtDouble(bt2.trackOffset))") }
+        if includeDefaults || bt2.visualAdvance != bbt2.visualAdvance { lines.append("configuration.behavior.timing.visualAdvance = \(fmtDouble(bt2.visualAdvance))") }
+        if includeDefaults || bt2.seekOffset != bbt2.seekOffset { lines.append("configuration.behavior.timing.seekOffset = \(fmtDouble(bt2.seekOffset))") }
+        if includeDefaults || bt2.leadIn != bbt2.leadIn { lines.append("configuration.behavior.timing.leadIn = \(fmtDouble(bt2.leadIn))") }
+        if includeDefaults || bt2.nearSwitchGap != bbt2.nearSwitchGap { lines.append("configuration.behavior.timing.nearSwitchGap = \(fmtDouble(bt2.nearSwitchGap))") }
+        if includeDefaults || bt2.bridgeShortGap != bbt2.bridgeShortGap { lines.append("configuration.behavior.timing.bridgeShortGap = \(fmtDouble(bt2.bridgeShortGap))") }
+        if includeDefaults || bt2.preservesCompletedParallelHighlight != bbt2.preservesCompletedParallelHighlight { lines.append("configuration.behavior.timing.preservesCompletedParallelHighlight = \(bt2.preservesCompletedParallelHighlight)") }
+        if includeDefaults || bt2.highlightAnticipation != bbt2.highlightAnticipation { lines.append("configuration.behavior.timing.highlightAnticipation = \(fmtDouble(bt2.highlightAnticipation))") }
 
         let bi = config.behavior.interaction, bbi = base.behavior.interaction
-        if bi.browseResumeDelay != bbi.browseResumeDelay { lines.append("configuration.behavior.interaction.browseResumeDelay = \(fmtOptDouble(bi.browseResumeDelay))") }
-        if bi.pointerExitDelay != bbi.pointerExitDelay { lines.append("configuration.behavior.interaction.pointerExitDelay = \(fmtDouble(bi.pointerExitDelay))") }
-        if bi.showsHoverBackground != bbi.showsHoverBackground { lines.append("configuration.behavior.interaction.showsHoverBackground = \(bi.showsHoverBackground)") }
-        if bi.showsTapHighlight != bbi.showsTapHighlight { lines.append("configuration.behavior.interaction.showsTapHighlight = \(bi.showsTapHighlight.map(String.init) ?? "nil")") }
+        if includeDefaults || bi.browseResumeDelay != bbi.browseResumeDelay { lines.append("configuration.behavior.interaction.browseResumeDelay = \(fmtOptDouble(bi.browseResumeDelay))") }
+        if includeDefaults || bi.pointerExitDelay != bbi.pointerExitDelay { lines.append("configuration.behavior.interaction.pointerExitDelay = \(fmtDouble(bi.pointerExitDelay))") }
+        if includeDefaults || bi.showsHoverBackground != bbi.showsHoverBackground { lines.append("configuration.behavior.interaction.showsHoverBackground = \(bi.showsHoverBackground)") }
+        if includeDefaults || bi.showsTapHighlight != bbi.showsTapHighlight { lines.append("configuration.behavior.interaction.showsTapHighlight = \(bi.showsTapHighlight.map(String.init) ?? "nil")") }
 
         let bo = config.behavior.outro, bbo = base.behavior.outro
-        if bo.autoHide != bbo.autoHide { lines.append("configuration.behavior.outro.autoHide = \(bo.autoHide)") }
-        if bo.minimumDuration != bbo.minimumDuration { lines.append("configuration.behavior.outro.minimumDuration = \(fmtDouble(bo.minimumDuration))") }
-        if bo.hideDelay != bbo.hideDelay { lines.append("configuration.behavior.outro.hideDelay = \(fmtDouble(bo.hideDelay))") }
-        if bo.fadeDuration != bbo.fadeDuration { lines.append("configuration.behavior.outro.fadeDuration = \(fmtDouble(bo.fadeDuration))") }
+        if includeDefaults || bo.autoHide != bbo.autoHide { lines.append("configuration.behavior.outro.autoHide = \(bo.autoHide)") }
+        if includeDefaults || bo.minimumDuration != bbo.minimumDuration { lines.append("configuration.behavior.outro.minimumDuration = \(fmtDouble(bo.minimumDuration))") }
+        if includeDefaults || bo.hideDelay != bbo.hideDelay { lines.append("configuration.behavior.outro.hideDelay = \(fmtDouble(bo.hideDelay))") }
+        if includeDefaults || bo.fadeDuration != bbo.fadeDuration { lines.append("configuration.behavior.outro.fadeDuration = \(fmtDouble(bo.fadeDuration))") }
 
         // 8. Performance
         let p = config.performance, bp = base.performance
-        if p.cacheBudgetBytes != bp.cacheBudgetBytes { lines.append("configuration.performance.cacheBudgetBytes = \(p.cacheBudgetBytes)") }
-        if p.overscan != bp.overscan { lines.append("configuration.performance.overscan = \(fmtDouble(p.overscan))") }
-        if p.renderScale != bp.renderScale { lines.append("configuration.performance.renderScale = \(fmtDouble(p.renderScale))") }
-        if p.fpsCap != bp.fpsCap { lines.append("configuration.performance.fpsCap = \(p.fpsCap)") }
+        if includeDefaults || p.cacheBudgetBytes != bp.cacheBudgetBytes { lines.append("configuration.performance.cacheBudgetBytes = \(p.cacheBudgetBytes)") }
+        if includeDefaults || p.overscan != bp.overscan { lines.append("configuration.performance.overscan = \(fmtDouble(p.overscan))") }
+        if includeDefaults || p.renderScale != bp.renderScale { lines.append("configuration.performance.renderScale = \(fmtDouble(p.renderScale))") }
+        if includeDefaults || p.fpsCap != bp.fpsCap { lines.append("configuration.performance.fpsCap = \(p.fpsCap)") }
 
         return lines.joined(separator: "\n")
     }
@@ -205,9 +211,9 @@ enum LyricsConfigurationCodeGenerator {
     }
 
     private static func fmtDouble(_ v: Double) -> String {
-        let rounded = (v * 1000).rounded() / 1000
-        if rounded == rounded.rounded() { return String(format: "%.1f", rounded) }
-        return String(format: "%.3g", rounded)
+        if v.isNaN { return ".nan" }
+        if v.isInfinite { return v.sign == .minus ? "-.infinity" : ".infinity" }
+        return String(v)
     }
 
     private static func fmtOptDouble(_ v: Double?) -> String {
@@ -215,8 +221,7 @@ enum LyricsConfigurationCodeGenerator {
     }
 
     private static func fmtString(_ s: String) -> String {
-        let escaped = s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
+        String(reflecting: s)
     }
 
     private static func fmtOptString(_ s: String?) -> String {

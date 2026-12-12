@@ -8,14 +8,14 @@ import Metal
 /// Encodes the lyrics render passes for one snapshot.
 ///
 /// The renderer owns every GPU resource but no scheduling: it is always driven
-/// from the serial `MetalRenderQueue`, never from the main thread. A frame is
+/// through the serial `MetalRenderQueue`. A frame is
 /// encoded as:
 ///
 /// 1. atlas blits for masks rasterised since the previous frame;
-/// 2. the blurred rows drawn once into a half-resolution `L0`;
-/// 3. a Dual Kawase downsample chain `L0 → L1 → L2 → L3 → L4`;
-/// 4. the canvas pass: clearer → blurred-row composites → sharp glyphs →
-///    additive glyphs → emphasis glow → analytic shapes;
+/// 2. every blurred row drawn on its own and filtered at the resolution its
+///    radius needs;
+/// 3. the emphasis glow filtered with a continuous radial profile;
+/// 4. the canvas pass: background → pills → blurred rows → sharp glyphs and emphasis glow → analytic shapes;
 /// 5. the footer glyphs.
 ///
 /// `plusLighter` rows use a dedicated additive pipeline, so the hardware blend
@@ -24,7 +24,6 @@ final class LyricsMetalRenderer {
     static let colorPixelFormat: MTLPixelFormat = .rgba16Float
 
     let device: MTLDevice
-    let glyphCache: GlyphCache
     let atlas: GlyphAtlas?
 
     private let commandQueue: MTLCommandQueue
@@ -32,25 +31,14 @@ final class LyricsMetalRenderer {
     /// Apple GPUs can read the framebuffer in the fragment shader, which is what
     /// makes blend modes other than source-over possible on one canvas.
     private let supportsFramebufferFetch: Bool
-    private let presentPipelines: [MTLPixelFormat: MTLRenderPipelineState]
-    private var intermediates: Intermediates?
-    private var arenas: [FrameArena] = [FrameArena(), FrameArena(), FrameArena(), FrameArena()]
-    private var ringIndex = 0
-    private let lock = NSLock()
+    private let presentPipeline: MTLRenderPipelineState?
+    let rowPool: RowBlurPool
+    private var pages: [MTLTexture] = []
+    private var glowPyramid: [MTLTexture] = []
+    private var frameArena = FrameArena()
+    private var captureArena = FrameArena()
     /// Draw calls encoded for the most recent frame (Performance HUD).
     private(set) var lastDrawCalls = 0
-
-    /// Radius in points approximated by each Kawase level (`L0` is half res).
-    private static let levelRadii: [Double] = [0.9, 2.4, 5.4, 11.5, 23.0]
-
-    private struct Intermediates {
-        var width: Int
-        var height: Int
-        /// Per-row blur scratch: source / ping-pong pair, full drawable size.
-        var blur: [MTLTexture]
-        /// Emphasis glow pyramid: 1/2, 1/4, 1/8.
-        var glow: [MTLTexture]
-    }
 
     /// Bump allocator for one frame's instance data.
     ///
@@ -86,68 +74,57 @@ final class LyricsMetalRenderer {
         case pipeline
     }
 
-    init(device: MTLDevice, cache: GlyphCache, atlas: GlyphAtlas?) throws {
+    init(device: MTLDevice, atlas: GlyphAtlas?) throws {
         guard let queue = device.makeCommandQueue() else { throw RendererError.pipeline }
         self.device = device
+        rowPool = RowBlurPool(device: device)
         self.commandQueue = queue
-        self.glyphCache = cache
         self.atlas = atlas
-        self.supportsFramebufferFetch = device.supportsFamily(.apple7)
+        self.supportsFramebufferFetch = LyricsMetalPipelines.canReadTarget(device)
         pipelines = try LyricsMetalPipelines.make(device: device, colorFormat: Self.colorPixelFormat)
-        var present: [MTLPixelFormat: MTLRenderPipelineState] = [:]
-        for format in [MTLPixelFormat.bgra8Unorm, .rgba8Unorm] {
-            if let state = try? LyricsMetalPipelines.makePresent(device: device, colorFormat: format) {
-                present[format] = state
-            }
-        }
-        presentPipelines = present
+        presentPipeline = try? LyricsMetalPipelines.makePresent(device: device, colorFormat: .bgra8Unorm)
     }
 
     var commandQueueHandle: MTLCommandQueue { commandQueue }
 
-    func nextRingIndex() -> Int {
-        lock.lock(); defer { lock.unlock() }
-        ringIndex = (ringIndex + 1) % arenas.count
-        return ringIndex
+    func releaseResources() {
+        rowPool.release()
+        glowPyramid.removeAll()
+        pages.removeAll()
+        frameArena = FrameArena()
+        captureArena = FrameArena()
     }
 
-    // MARK: - Encoding
-
-    /// Encodes every pass for `snapshot` into `commandBuffer`, targeting `target`.
-    func encode(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer, loadExisting: Bool = false, arenaSlot: Int? = nil) {
+    @discardableResult
+    func encode(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer,
+                loadExisting: Bool = false, capture: Bool = false) -> Bool {
         lastDrawCalls = 0
-        let arenaIndex = arenaSlot ?? ringIndex
-        let arena = arenas[arenaIndex % arenas.count]
+        let arena = capture ? captureArena : frameArena
         arena.reset()
-        uploadAtlas(commandBuffer: commandBuffer)
-        let size = CGSize(width: target.width, height: target.height)
-        guard size.width >= 1, size.height >= 1 else { return }
-        let intermediates = intermediates(for: size)
-        // 1. Clear the canvas and draw the hover pills behind every row.
-        encodeCanvasPrologue(snapshot, target: target, commandBuffer: commandBuffer, loadExisting: loadExisting, arena: arena)
-        // 2. Each blurred row is blurred on its own and composited straight over
-        //    the canvas, so rows can never bleed into one another.
-        encodeBlurredRows(snapshot, target: target, intermediates: intermediates, commandBuffer: commandBuffer, arena: arena, overBackdrop: loadExisting)
-        // 3. Emphasis glow renders into its own pyramid before the main pass.
-        encodeGlow(snapshot, intermediates: intermediates, commandBuffer: commandBuffer, arena: arena)
-        // 4. Sharp glyphs, glow composite, overlays and footer.
-        encodeCanvas(snapshot, target: target, intermediates: intermediates, commandBuffer: commandBuffer, arena: arena, overBackdrop: loadExisting)
+        guard uploadAtlas(generation: snapshot.atlasGeneration, commandBuffer: commandBuffer) else { return false }
+        defer { pages.removeAll() }
+        let rows = prepareRows(snapshot, target: target, commandBuffer: commandBuffer, arena: arena)
+        let glow = encodeGlow(snapshot, target: target, commandBuffer: commandBuffer, arena: arena)
+        return encodeCanvas(snapshot, target: target, rows: rows, glow: glow, commandBuffer: commandBuffer,
+                            arena: arena, overBackdrop: loadExisting)
     }
 
     // MARK: Atlas uploads
 
-    private func uploadAtlas(commandBuffer: MTLCommandBuffer) {
-        guard let atlas else { return }
-        let pages = atlas.pageTextures
-        guard !pages.isEmpty else { return }
-        let uploads = atlas.takeUploads()
-        guard !uploads.isEmpty, let blit = commandBuffer.makeBlitCommandEncoder() else { return }
+    private func uploadAtlas(generation: UInt64?, commandBuffer: MTLCommandBuffer) -> Bool {
+        guard let atlas else { return true }
+        guard let batch = atlas.takeUploads(for: generation) else { return false }
+        pages = batch.textures
+        guard !batch.uploads.isEmpty else { return true }
+        guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+            atlas.restoreUploads(batch)
+            return false
+        }
         blit.label = "Lyrics.AtlasUpload"
-        for upload in uploads {
-            guard pages.indices.contains(upload.page) else { continue }
+        for upload in batch.uploads {
             let page = pages[upload.page]
             let pageSize = page.width
-            guard let source = atlas.stagingBuffer(at: upload.page) else { continue }
+            let source = batch.buffers[upload.page]
             blit.copy(
                 from: source,
                 sourceOffset: upload.y * pageSize + upload.x,
@@ -161,256 +138,405 @@ final class LyricsMetalRenderer {
             )
         }
         blit.endEncoding()
+        return true
     }
 
     // MARK: Blurred rows
 
-    /// Blurs one row at a time into a full-resolution scratch pair.
-    ///
-    /// A row owns its own source content, so a strong radius cannot pull the
-    /// neighbouring row into the composite, and the halo is never clipped by the
-    /// line box.
-    private func encodeBlurredRows(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, intermediates: Intermediates, commandBuffer: MTLCommandBuffer, arena: FrameArena, overBackdrop: Bool) {
-        guard !snapshot.blurRows.isEmpty, intermediates.blur.count >= 2 else { return }
-        let uniforms = canvasUniforms(snapshot)
-        let offset = CGPoint(x: CGFloat(uniforms.contentOffset.x), y: CGFloat(uniforms.contentOffset.y))
-        let scale = CGFloat(target.width) / max(1, snapshot.size.width)
-        let source = intermediates.blur[0]
-        let temp = intermediates.blur[1]
-
-        for row in snapshot.blurRows where !row.glyphRange.isEmpty {
-            let glyphs = Array(snapshot.blurGlyphs[row.glyphRange])
-            guard !glyphs.isEmpty else { continue }
-            let sampleRect = row.rect.offsetBy(dx: offset.x, dy: offset.y)
-            let scissor = Self.scissor(for: sampleRect, scale: scale, texture: source)
-            guard scissor.width > 0, scissor.height > 0 else { continue }
-
-            if let encoder = renderEncoder(commandBuffer: commandBuffer, target: source, clear: false, discard: true, scissor: scissor) {
-                encoder.label = "Lyrics.Blur.Source"
-                drawFill(rect: sampleRect, encoder: encoder, uniforms: uniforms)
-                encoder.setRenderPipelineState(pipelines.glyphPremultiplied)
-                drawGlyphs(glyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphPremultiplied, arena: arena)
-                encoder.endEncoding()
-            }
-
-            let sigma = Float(row.blurRadius * Double(scale)) * 0.8 / 1.4142135
-            rowBlurPass(source: source, target: temp, rect: sampleRect, sigma: sigma, axis: SIMD2<Float>(1, 0), canvas: uniforms, commandBuffer: commandBuffer, label: "Lyrics.Blur.H")
-            rowBlurPass(source: temp, target: source, rect: sampleRect, sigma: sigma, axis: SIMD2<Float>(0, 1), canvas: uniforms, commandBuffer: commandBuffer, label: "Lyrics.Blur.V")
-
-            if let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: false, scissor: scissor) {
-                encoder.label = "Lyrics.Blur.Composite"
-                var rect = SIMD4<Float>(Float(sampleRect.minX), Float(sampleRect.minY), Float(sampleRect.width), Float(sampleRect.height))
-                var uniforms = uniforms
-                uniforms.contentOffset = .zero
-                encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
-                encoder.setFragmentTexture(source, index: 0)
-                if usesBlendPass(snapshot, overBackdrop: overBackdrop) {
-                    let mode = snapshot.surfaceBlend
-                    var blend = BlendUniforms(mode: mode.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
-                    var opacity = row.opacity
-                    encoder.setRenderPipelineState(pipelines.blurCompositeBlend)
-                    encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.stride, index: 0)
-                    encoder.setFragmentBytes(&blend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
-                } else {
-                    var composite = BlurCompositeUniforms(mixLevel: 0, opacity: row.opacity, pad: .zero)
-                    encoder.setRenderPipelineState(row.additive ? pipelines.blurCompositeAdditive : pipelines.blurComposite)
-                    encoder.setFragmentTexture(source, index: 1)
-                    encoder.setFragmentBytes(&composite, length: MemoryLayout<BlurCompositeUniforms>.stride, index: 0)
-                }
-                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-                encoder.endEncoding()
-                lastDrawCalls += 1
-            }
-        }
+    private struct RowComposite {
+        let row: BlurRow
+        let rect: CGRect
+        let texture: MTLTexture?
     }
 
-    private func rowBlurPass(
-        source: MTLTexture,
-        target: MTLTexture,
-        rect: CGRect,
-        sigma: Float,
-        axis: SIMD2<Float>,
-        canvas: CanvasUniforms,
-        commandBuffer: MTLCommandBuffer,
-        label: String
-    ) {
-        let spacing = max(1, sigma * 0.75)
-        var weights = Self.gaussianWeights(sigma: sigma, spacing: spacing)
-        let canvasSize = CGSize(width: CGFloat(canvas.canvas.x), height: CGFloat(canvas.canvas.y))
-        let uvMin = SIMD2<Float>(
-            Float(max(0, rect.minX) / max(1, canvasSize.width)),
-            Float(max(0, rect.minY) / max(1, canvasSize.height))
-        )
-        let uvMax = SIMD2<Float>(
-            Float(min(canvasSize.width, rect.maxX) / max(1, canvasSize.width)),
-            Float(min(canvasSize.height, rect.maxY) / max(1, canvasSize.height))
-        )
-        var blur = RowBlurUniforms(
-            direction: axis,
-            spacing: spacing,
-            sigma: sigma,
-            uvMin: uvMin,
-            uvMax: uvMax
-        )
-        let scissor = Self.scissor(for: rect, scale: CGFloat(target.width) / max(1, CGFloat(canvas.canvas.x)), texture: target)
-        guard scissor.width > 0, scissor.height > 0,
-              let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: false, discard: true, scissor: scissor) else { return }
-        encoder.label = label
-        drawFill(rect: rect, encoder: encoder, uniforms: canvas)
-        encoder.setRenderPipelineState(pipelines.rowBlur)
-        var r = SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
-        var value = canvas
-        value.contentOffset = .zero
-        encoder.setVertexBytes(&r, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.setVertexBytes(&value, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
-        encoder.setFragmentTexture(source, index: 0)
-        encoder.setFragmentBytes(&blur, length: MemoryLayout<RowBlurUniforms>.stride, index: 0)
-        encoder.setFragmentBytes(&weights, length: MemoryLayout<Float>.stride * weights.count, index: 1)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    /// Align to the reduction grid so that subpixel motion keeps the same
+    /// sampling phase as a full-canvas blur. Never share ink between rows.
+    private func prepareRows(_ snapshot: LyricsRenderSnapshot, target: MTLTexture,
+                             commandBuffer: MTLCommandBuffer, arena: FrameArena) -> [RowComposite] {
+        rowPool.beginFrame(rowCount: snapshot.blurRows.count)
+        defer { rowPool.endFrame() }
+        guard !snapshot.blurRows.isEmpty else { return [] }
+        let canvas = canvasUniforms(snapshot)
+        let sx = Double(target.width) / snapshot.size.width
+        let sy = Double(target.height) / snapshot.size.height
+        var rows: [RowComposite] = []
+        rows.reserveCapacity(snapshot.blurRows.count)
+        for (index, row) in snapshot.blurRows.enumerated() where !row.glyphRange.isEmpty {
+            // Layout boxes often span the full viewport. Only glyph quads plus
+            // the kernel support can contribute to the filtered result.
+            let glyphs = snapshot.blurGlyphs[row.glyphRange]
+            var ink = CGRect.null
+            for glyph in glyphs {
+                let d = glyph.dest
+                ink = ink.union(CGRect(x: CGFloat(d.x), y: CGFloat(d.y),
+                                        width: CGFloat(d.z), height: CGFloat(d.w)))
+            }
+            let padding = max(6, row.blurRadius * 3 + 8)
+            let rect = row.rect.intersection(ink.insetBy(dx: -padding, dy: -padding))
+                .offsetBy(dx: snapshot.contentOffset.x, dy: snapshot.contentOffset.y)
+            let box = Self.scissor(for: rect, canvas: canvas.canvas, texture: target)
+            guard box.width > 0, box.height > 0 else { continue }
+            let sigma = Float(row.blurRadius * sx) * 0.8 / 1.4142135
+            let divisor = Self.blurReduction(sigma: sigma)
+            let x = box.x / divisor * divisor
+            let y = box.y / divisor * divisor
+            let size = RowBlurPool.Size(
+                width: (box.x + box.width - x + divisor - 1) / divisor * divisor,
+                height: (box.y + box.height - y + divisor - 1) / divisor * divisor
+            )
+            let localRect = CGRect(x: Double(x) / sx, y: Double(y) / sy,
+                                   width: Double(size.width) / sx, height: Double(size.height) / sy)
+            var local = canvas
+            local.canvas = SIMD2(Float(localRect.width), Float(localRect.height))
+            local.contentOffset -= SIMD2(Float(localRect.minX), Float(localRect.minY))
+            let key = RowBlurPool.Key(generation: snapshot.atlasGeneration, canvas: local.canvas,
+                                      offset: local.contentOffset, opacity: local.contentOpacity,
+                                      sigma: sigma, glyphs: glyphs)
+            let texture = filterRow(index: index, key: key, cache: snapshot.cacheBlur, size: size,
+                                    divisor: divisor, canvas: local, commandBuffer: commandBuffer, arena: arena)
+            rows.append(RowComposite(row: row, rect: localRect, texture: texture))
+        }
+        return rows
+    }
+
+    private func filterRow(index: Int, key: RowBlurPool.Key, cache: Bool, size: RowBlurPool.Size,
+                           divisor: Int, canvas: CanvasUniforms, commandBuffer: MTLCommandBuffer,
+                           arena: FrameArena) -> MTLTexture? {
+        let cacheKey = cache ? key : nil
+        let reduced = size.reduced(by: divisor)
+        guard let output = rowPool.output(index: index, size: reduced, key: cacheKey) else { return nil }
+        if output.cached { return output.texture }
+        guard let source = divisor == 1 ? output.texture : rowPool.temporary(size),
+              let temp = rowPool.temporary(reduced),
+              let encoder = renderEncoder(commandBuffer: commandBuffer, target: source, clear: true)
+        else { return nil }
+        encoder.label = "Lyrics.Blur.Source"
+        encoder.setRenderPipelineState(pipelines.glyphPremultiplied)
+        drawGlyphs(key.glyphs, encoder: encoder, uniforms: canvas, arena: arena)
         encoder.endEncoding()
-        lastDrawCalls += 1
-    }
 
-    private static func gaussianWeights(sigma: Float, spacing: Float) -> [Float] {
-        let taps = 9
-        var weights = [Float](repeating: 0, count: taps)
-        let s = max(0.35, sigma)
-        for index in 0..<taps {
-            let x = Float(index - taps / 2) * spacing
-            weights[index] = exp(-0.5 * (x * x) / (s * s))
+        var input = source
+        if divisor == 4 {
+            guard let half = rowPool.temporary(size.reduced(by: 2)),
+                  downsampleRow(source: source, target: half, canvas: canvas, commandBuffer: commandBuffer)
+            else { return nil }
+            input = half
         }
-        let total = weights.reduce(0, +)
-        return weights.map { $0 / max(total, 1e-5) }
+        if divisor > 1 {
+            guard downsampleRow(source: input, target: output.texture, canvas: canvas, commandBuffer: commandBuffer)
+            else { return nil }
+        }
+        let taps = Self.blurKernel(sigma: key.sigma / Float(divisor))
+        guard blurAxis(source: output.texture, target: temp, taps: taps, axis: SIMD2(1, 0),
+                       canvas: canvas, commandBuffer: commandBuffer, label: "Lyrics.Blur.H"),
+              blurAxis(source: temp, target: output.texture, taps: taps, axis: SIMD2(0, 1),
+                       canvas: canvas, commandBuffer: commandBuffer, label: "Lyrics.Blur.V")
+        else { return nil }
+        rowPool.markEncoded(index: index, key: cacheKey)
+        return output.texture
     }
 
-    private static func scissor(for rect: CGRect, scale: CGFloat, texture: MTLTexture) -> MTLScissorRect {
-        guard rect.minX.isFinite, rect.minY.isFinite, rect.width.isFinite, rect.height.isFinite,
-              scale.isFinite, scale > 0
-        else { return MTLScissorRect(x: 0, y: 0, width: 0, height: 0) }
-        let x = Int((max(0, rect.minX) * scale).rounded(.down))
-        let y = Int((max(0, rect.minY) * scale).rounded(.down))
-        let maxX = min(texture.width, Int((rect.maxX * scale).rounded(.up)))
-        let maxY = min(texture.height, Int((rect.maxY * scale).rounded(.up)))
-        return MTLScissorRect(x: x, y: y, width: max(0, maxX - x), height: max(0, maxY - y))
+    private static func blurReduction(sigma: Float) -> Int {
+        if sigma <= 5 { return 1 }
+        if sigma <= 20 { return 2 }
+        return 4
     }
 
-    private func downsample(source: MTLTexture, target: MTLTexture, commandBuffer: MTLCommandBuffer, uniforms: CanvasUniforms, label: String) {
-        // Always clear: the fullscreen pass overwrites every pixel, and loading
-        // a freshly allocated private texture would read undefined memory.
-        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: true) else { return }
-        encoder.label = label
+    private func compositeRows(_ rows: [RowComposite], snapshot: LyricsRenderSnapshot, blends: Bool,
+                               encoder: MTLRenderCommandEncoder, arena: FrameArena) {
+        var canvas = canvasUniforms(snapshot)
+        canvas.contentOffset = .zero
+        for item in rows {
+            let row = item.row
+            guard let texture = item.texture else {
+                // Under memory pressure keep the text legible without filtering.
+                var fallback = canvasUniforms(snapshot)
+                fallback.contentOpacity *= row.opacity
+                encoder.setRenderPipelineState(row.additive ? pipelines.glyphAdditive : pipelines.glyphStraight)
+                drawGlyphs(snapshot.blurGlyphs[row.glyphRange], encoder: encoder, uniforms: fallback, arena: arena)
+                continue
+            }
+            let rect = item.rect
+            var r = SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
+            encoder.setVertexBytes(&r, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.setVertexBytes(&canvas, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
+            encoder.setFragmentTexture(texture, index: 0)
+            var opacity = row.opacity
+            encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.stride, index: 0)
+            if blends {
+                var blend = BlendUniforms(mode: snapshot.surfaceBlend.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
+                encoder.setRenderPipelineState(pipelines.blurCompositeBlend)
+                encoder.setFragmentBytes(&blend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
+            } else {
+                encoder.setRenderPipelineState(row.additive ? pipelines.blurCompositeAdditive : pipelines.blurComposite)
+            }
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            lastDrawCalls += 1
+        }
+    }
+
+    private func downsampleRow(source: MTLTexture, target: MTLTexture, canvas: CanvasUniforms,
+                               commandBuffer: MTLCommandBuffer) -> Bool {
+        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: true) else { return false }
+        encoder.label = "Lyrics.Blur.Down"
         encoder.setRenderPipelineState(pipelines.downsample)
         encoder.setFragmentTexture(source, index: 0)
-        drawFullCanvas(encoder: encoder, uniforms: uniforms)
+        drawFullCanvas(encoder: encoder, uniforms: canvas)
         encoder.endEncoding()
+        return true
+    }
+
+    private func blurAxis(source: MTLTexture, target: MTLTexture, taps: [SIMD2<Float>], axis: SIMD2<Float>,
+                          canvas: CanvasUniforms, commandBuffer: MTLCommandBuffer, label: String) -> Bool {
+        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: true) else { return false }
+        var blur = RowBlurUniforms(direction: axis, tapCount: Int32(taps.count))
+        encoder.label = label
+        encoder.setRenderPipelineState(pipelines.rowBlur)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.setFragmentBytes(&blur, length: MemoryLayout<RowBlurUniforms>.stride, index: 0)
+        taps.withUnsafeBufferPointer { samples in
+            encoder.setFragmentBytes(samples.baseAddress!, length: MemoryLayout<SIMD2<Float>>.stride * samples.count, index: 1)
+        }
+        drawFullCanvas(encoder: encoder, uniforms: canvas)
+        encoder.endEncoding()
+        return true
+    }
+
+    /// Cover three sigma on the selected row-filter resolution.
+    private static func blurKernel(sigma: Float) -> [SIMD2<Float>] {
+        let s = max(0.35, sigma)
+        let reach = 3 * s
+        let spacing = max(1, (reach / 20).rounded(.up))
+        let half = Int((reach / spacing).rounded(.up))
+        // For adjacent texels one linear sample at the weighted centroid
+        // produces the same convolution. Sparse kernels must stay discrete.
+        func weight(_ x: Float) -> Float { exp(-0.5 * x * x / (s * s)) }
+        var taps = [SIMD2<Float>(0, 1)]
+        taps.reserveCapacity(2 * half + 1)
+        var total: Float = 1
+        var index = 1
+        while index <= half {
+            var offset = Float(index) * spacing
+            var w = weight(offset)
+            if spacing == 1 && index < half {
+                let next = weight(offset + 1)
+                w += next
+                offset += next / w
+                index += 1
+            }
+            taps.append(SIMD2(-offset, w))
+            taps.append(SIMD2(offset, w))
+            total += 2 * w
+            index += 1
+        }
+        for i in taps.indices { taps[i].y /= total }
+        return taps
+    }
+
+    /// Round the same normalized coverage that the shader uses in the
+    /// destination grid. Reduced textures can round differently in each axis.
+    private static func scissor(for rect: CGRect, canvas: SIMD2<Float>, texture: MTLTexture) -> MTLScissorRect {
+        guard rect.minX.isFinite, rect.minY.isFinite, rect.width.isFinite, rect.height.isFinite,
+              canvas.x > 0, canvas.y > 0 else { return MTLScissorRect(x: 0, y: 0, width: 0, height: 0) }
+        let sx = Double(texture.width) / Double(canvas.x)
+        let sy = Double(texture.height) / Double(canvas.y)
+        let x = Int(min(Double(texture.width), (max(0, rect.minX) * sx).rounded(.down)))
+        let y = Int(min(Double(texture.height), (max(0, rect.minY) * sy).rounded(.down)))
+        let maxX = min(texture.width, Int((rect.maxX * sx).rounded(.up)))
+        let maxY = min(texture.height, Int((rect.maxY * sy).rounded(.up)))
+        return MTLScissorRect(x: x, y: y, width: max(0, maxX - x), height: max(0, maxY - y))
     }
 
     // MARK: Glow
 
-    private func encodeGlow(_ snapshot: LyricsRenderSnapshot, intermediates: Intermediates, commandBuffer: MTLCommandBuffer, arena: FrameArena) {
-        guard !snapshot.glowGlyphs.isEmpty else { return }
-        let uniforms = canvasUniforms(snapshot)
-        if let encoder = renderEncoder(commandBuffer: commandBuffer, target: intermediates.glow[0], clear: true) {
-            encoder.label = "Lyrics.Glow.Source"
-            encoder.setRenderPipelineState(pipelines.glyphPremultiplied)
-            drawGlyphs(snapshot.glowGlyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphPremultiplied, arena: arena)
+    private struct GlowComposite {
+        let texture: MTLTexture
+        let bounds: CGRect
+    }
+
+    private func encodeGlow(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer, arena: FrameArena) -> GlowComposite? {
+        guard !snapshot.glowGlyphs.isEmpty, snapshot.glowReach > 0, snapshot.glowExposure > 0 else { return nil }
+        let density = min(1.25, max(0.75, Double(target.width) / snapshot.size.width * 0.5))
+        let profile = GlowProfile(sourceRadius: snapshot.glowSourceRadius, reach: snapshot.glowReach, pixelsPerPoint: density)
+        let weights = profile.weights
+        guard let last = weights.lastIndex(where: { $0 > 0.0001 }) else { return nil }
+        let top = max(2, last)
+
+        let bounds = glowBounds(for: snapshot, density: density, top: top)
+        let viewport = CGRect(origin: .zero, size: snapshot.size)
+        guard bounds.intersects(viewport),
+              let levels = glowTextures(width: Int((bounds.width * density).rounded()),
+                                        height: Int((bounds.height * density).rounded()), count: top + 1),
+              let emission = renderEncoder(commandBuffer: commandBuffer, target: levels[0], clear: true) else { return nil }
+        var local = canvasUniforms(snapshot)
+        local.canvas = SIMD2<Float>(Float(bounds.width), Float(bounds.height))
+        local.contentOffset -= SIMD2<Float>(Float(bounds.minX), Float(bounds.minY))
+        emission.label = "Lyrics.Glow.Emission"
+        emission.setRenderPipelineState(pipelines.glyphPremultiplied)
+        drawGlyphs(snapshot.glowGlyphs[...], encoder: emission, uniforms: local, arena: arena)
+        emission.endEncoding()
+
+        for level in 1...top {
+            guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: levels[level], clear: true) else { return nil }
+            encoder.label = "Lyrics.Glow.Reduce"
+            encoder.setRenderPipelineState(pipelines.downsample)
+            encoder.setFragmentTexture(levels[level - 1], index: 0)
+            drawFullCanvas(encoder: encoder, uniforms: local)
             encoder.endEncoding()
         }
-        guard intermediates.glow.count >= 3 else { return }
-        downsample(source: intermediates.glow[0], target: intermediates.glow[1], commandBuffer: commandBuffer, uniforms: uniforms, label: "Lyrics.Glow.Down.1")
-        downsample(source: intermediates.glow[1], target: intermediates.glow[2], commandBuffer: commandBuffer, uniforms: uniforms, label: "Lyrics.Glow.Down.2")
+
+        // Apply each octave's weight exactly once. Once an octave has absorbed
+        // coarser light, its reconstructed result has unit gain on the way up.
+        for level in stride(from: top - 1, through: 1, by: -1) {
+            guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: levels[level], clear: false) else { return nil }
+            encoder.label = "Lyrics.Glow.Reconstruct"
+            encoder.setRenderPipelineState(pipelines.glowAccumulate)
+            var sourceWeight: Float = level + 1 == top ? weights[top] : 1
+            let localWeight = weights[level]
+            encoder.setBlendColor(red: localWeight, green: localWeight, blue: localWeight, alpha: localWeight)
+            encoder.setFragmentTexture(levels[level + 1], index: 0)
+            encoder.setFragmentBytes(&sourceWeight, length: MemoryLayout<Float>.stride, index: 0)
+            drawFullCanvas(encoder: encoder, uniforms: local)
+            encoder.endEncoding()
+        }
+        return GlowComposite(texture: levels[1], bounds: bounds)
+    }
+
+    private func glowTextures(width: Int, height: Int, count: Int) -> [MTLTexture]? {
+        if glowPyramid.first?.width != width || glowPyramid.first?.height != height {
+            glowPyramid.removeAll(keepingCapacity: true)
+        }
+        while glowPyramid.count < count {
+            let level = glowPyramid.count
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Self.colorPixelFormat,
+                width: max(1, width >> level),
+                height: max(1, height >> level),
+                mipmapped: false
+            )
+            descriptor.storageMode = .private
+            descriptor.usage = [.renderTarget, .shaderRead]
+            guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+            texture.label = "Lyrics.Glow.Octave.\(level)"
+            glowPyramid.append(texture)
+        }
+        return glowPyramid
+    }
+
+    /// Align the local surface to the coarsest octave. Its texture therefore
+    /// stays the same size as the word moves by a fraction of a point.
+    private func glowBounds(for snapshot: LyricsRenderSnapshot, density: Double, top: Int) -> CGRect {
+        let glyphBounds = snapshot.glowGlyphs.reduce(CGRect.null) { rect, glyph in
+            rect.union(CGRect(x: CGFloat(glyph.dest.x), y: CGFloat(glyph.dest.y),
+                              width: CGFloat(glyph.dest.z), height: CGFloat(glyph.dest.w)))
+        }
+        let grid = Double(1 << top)
+        let padding = 2.25 * grid / density
+        let padded = glyphBounds.offsetBy(dx: snapshot.contentOffset.x, dy: snapshot.contentOffset.y)
+            .insetBy(dx: -padding, dy: -padding)
+        let x = floor(padded.minX * density)
+        let y = floor(padded.minY * density)
+        let width = ceil((padded.maxX * density - x) / grid) * grid
+        let height = ceil((padded.maxY * density - y) / grid) * grid
+        return CGRect(x: x / density, y: y / density, width: width / density, height: height / density)
     }
 
     // MARK: Canvas
 
     /// Clears the canvas (or loads the host backdrop) and draws the hover pills.
-    private func encodeCanvasPrologue(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer, loadExisting: Bool, arena: FrameArena) {
-        guard let encoder = renderEncoder(
-            commandBuffer: commandBuffer,
-            target: target,
-            clear: !loadExisting,
-            backdrop: snapshot.backdrop
-        ) else { return }
-        encoder.label = "Lyrics.Canvas.Prologue"
-        drawShapes(snapshot.pills, encoder: encoder, uniforms: canvasUniforms(snapshot))
-        encoder.endEncoding()
-    }
-
     private func usesBlendPass(_ snapshot: LyricsRenderSnapshot, overBackdrop: Bool) -> Bool {
         overBackdrop && supportsFramebufferFetch && snapshot.surfaceBlend != .normal
     }
 
-    private func encodeCanvas(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, intermediates: Intermediates, commandBuffer: MTLCommandBuffer, arena: FrameArena, overBackdrop: Bool) {
-        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target, clear: false) else { return }
+    private func encodeCanvas(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, rows: [RowComposite],
+                              glow: GlowComposite?, commandBuffer: MTLCommandBuffer,
+                              arena: FrameArena, overBackdrop: Bool) -> Bool {
+        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target,
+                                          clear: !overBackdrop, backdrop: snapshot.backdrop) else { return false }
         encoder.label = "Lyrics.Canvas"
         let uniforms = canvasUniforms(snapshot)
+        let blendsSurface = usesBlendPass(snapshot, overBackdrop: overBackdrop)
+        drawShapes(snapshot.pills, encoder: encoder, uniforms: uniforms, snapshot: snapshot, overBackdrop: overBackdrop)
+        compositeRows(rows, snapshot: snapshot, blends: blendsSurface, encoder: encoder, arena: arena)
+        let adaptsGlowToBackdrop = supportsFramebufferFetch && (overBackdrop || snapshot.backdrop?.w == 1)
+        if let glow, !adaptsGlowToBackdrop {
+            drawGlow(glow, exposure: snapshot.glowExposure, uniforms: uniforms, encoder: encoder, adaptsToBackdrop: false)
+        }
 
-        // 1. Sharp glyphs.
         var blend = BlendUniforms(mode: snapshot.surfaceBlend.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
-        if usesBlendPass(snapshot, overBackdrop: overBackdrop) {
+        if blendsSurface {
             encoder.setRenderPipelineState(pipelines.glyphBlend)
             encoder.setFragmentBytes(&blend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
-            drawGlyphs(snapshot.glyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphBlend, arena: arena)
+            drawGlyphs(snapshot.glyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
             if !snapshot.additiveGlyphs.isEmpty {
                 encoder.setRenderPipelineState(pipelines.glyphBlendAdditive)
                 encoder.setFragmentBytes(&blend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
-                drawGlyphs(snapshot.additiveGlyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphBlendAdditive, arena: arena)
+                drawGlyphs(snapshot.additiveGlyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
             }
         } else {
             encoder.setRenderPipelineState(pipelines.glyphStraight)
-            drawGlyphs(snapshot.glyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphStraight, arena: arena)
+            drawGlyphs(snapshot.glyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
             if !snapshot.additiveGlyphs.isEmpty {
                 encoder.setRenderPipelineState(pipelines.glyphAdditive)
-                drawGlyphs(snapshot.additiveGlyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphAdditive, arena: arena)
+                drawGlyphs(snapshot.additiveGlyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
             }
         }
 
-        // 2. Emphasis glow, additively blended.
-        if !snapshot.glowGlyphs.isEmpty {
-            encoder.setRenderPipelineState(pipelines.glowComposite)
-            var rect = SIMD4<Float>(0, 0, Float(snapshot.size.width), Float(snapshot.size.height))
-            var glowUniforms = GlowCompositeUniforms(intensity: 1, mix: min(1, max(0, Float((snapshot.glowRadius - 6) / 14))))
-            var glowCanvas = uniforms
-            // The glow texture already stores the offset-applied image.
-            glowCanvas.contentOffset = .zero
-            encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-            encoder.setVertexBytes(&glowCanvas, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
-            encoder.setFragmentTexture(intermediates.glow[1], index: 0)
-            encoder.setFragmentTexture(intermediates.glow[2], index: 1)
-            encoder.setFragmentBytes(&glowUniforms, length: MemoryLayout<GlowCompositeUniforms>.stride, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-            lastDrawCalls += 1
+        // Resolve glow against the already blended ink and backdrop. Bright
+        // strokes have little headroom here, even when the ink is additive.
+        if let glow, adaptsGlowToBackdrop {
+            drawGlow(glow, exposure: snapshot.glowExposure, uniforms: uniforms, encoder: encoder, adaptsToBackdrop: true)
         }
 
         // 3. Overlay shapes (interlude dots) and the footer.
-        drawShapes(snapshot.overlays, encoder: encoder, uniforms: uniforms)
+        drawShapes(snapshot.overlays, encoder: encoder, uniforms: uniforms, snapshot: snapshot, overBackdrop: overBackdrop)
         if !snapshot.footerGlyphs.isEmpty {
-            encoder.setRenderPipelineState(pipelines.glyphStraight)
-            drawGlyphs(snapshot.footerGlyphs, encoder: encoder, uniforms: uniforms, pipeline: pipelines.glyphStraight, arena: arena)
+            let footerPipeline = blendsSurface ? pipelines.glyphBlend : pipelines.glyphStraight
+            encoder.setRenderPipelineState(footerPipeline)
+            if blendsSurface {
+                var footerBlend = BlendUniforms(mode: snapshot.surfaceBlend.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
+                encoder.setFragmentBytes(&footerBlend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
+            }
+            drawGlyphs(snapshot.footerGlyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
         }
         encoder.endEncoding()
+        return true
     }
 
     // MARK: Draw helpers
 
-    private func drawGlyphs(_ instances: [GlyphInstance], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms, pipeline: MTLRenderPipelineState, arena: FrameArena) {
+    private func drawGlow(_ glow: GlowComposite, exposure: Float, uniforms: CanvasUniforms, encoder: MTLRenderCommandEncoder, adaptsToBackdrop: Bool) {
+        var exposure = exposure
+        var canvas = uniforms
+        canvas.contentOffset = .zero
+        var rect = SIMD4<Float>(Float(glow.bounds.minX), Float(glow.bounds.minY),
+                                Float(glow.bounds.width), Float(glow.bounds.height))
+        encoder.setRenderPipelineState(adaptsToBackdrop ? pipelines.glowCompositeBlend : pipelines.glowComposite)
+        encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setVertexBytes(&canvas, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
+        encoder.setFragmentTexture(glow.texture, index: 0)
+        encoder.setFragmentBytes(&exposure, length: MemoryLayout<Float>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        lastDrawCalls += 1
+    }
+
+    private func drawGlyphs(_ instances: ArraySlice<GlyphInstance>, encoder: MTLRenderCommandEncoder,
+                            uniforms: CanvasUniforms, arena: FrameArena) {
         var uniforms = uniforms
-        guard let atlas, !instances.isEmpty else { return }
-        let pages = atlas.pageTextures
-        guard !pages.isEmpty else { return }
-        // Instances are bucketed by atlas page: each page is a separate texture.
-        var buckets: [[GlyphInstance]] = Array(repeating: [], count: pages.count)
-        for instance in instances {
-            let page = Int(instance.params.y)
-            if buckets.indices.contains(page) {
-                buckets[page].append(instance)
-            } else {
-                buckets[0].append(instance)
+        guard !instances.isEmpty, !pages.isEmpty else { return }
+        // Consecutive runs preserve source order, including overlapping glyphs.
+        // The common single-page case uploads the original slice directly.
+        var start = instances.startIndex
+        while start < instances.endIndex {
+            let page = Int(instances[start].params.y)
+            var end = instances.endIndex
+            if pages.count > 1 {
+                end = start + 1
+                while end < instances.endIndex && Int(instances[end].params.y) == page { end += 1 }
             }
-        }
-        for (page, bucket) in buckets.enumerated() where !bucket.isEmpty {
-            guard let (buffer, offset) = appendInstances(bucket, arena: arena) else { continue }
+            let bucket = instances[start..<end]
+            start = end
+            guard pages.indices.contains(page), let (buffer, offset) = appendInstances(bucket, arena: arena) else { continue }
             encoder.setVertexBuffer(buffer, offset: offset, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
             encoder.setFragmentTexture(pages[page], index: 0)
@@ -420,10 +546,11 @@ final class LyricsMetalRenderer {
         }
     }
 
-    private func drawShapes(_ shapes: [ShapeDraw], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms) {
+    private func drawShapes(_ shapes: [ShapeDraw], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms, snapshot: LyricsRenderSnapshot, overBackdrop: Bool) {
         var uniforms = uniforms
         guard !shapes.isEmpty else { return }
-        encoder.setRenderPipelineState(pipelines.shape)
+        let blends = usesBlendPass(snapshot, overBackdrop: overBackdrop)
+        encoder.setRenderPipelineState(blends ? pipelines.shapeBlend : pipelines.shape)
         for shape in shapes {
             var rect = SIMD4<Float>(
                 Float(shape.rect.minX), Float(shape.rect.minY),
@@ -436,29 +563,17 @@ final class LyricsMetalRenderer {
             encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
             encoder.setFragmentBytes(&shapeUniforms, length: MemoryLayout<ShapeUniforms>.stride, index: 0)
+            if blends {
+                var blend = BlendUniforms(mode: snapshot.surfaceBlend.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
+                encoder.setFragmentBytes(&blend, length: MemoryLayout<BlendUniforms>.stride, index: 1)
+            }
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             lastDrawCalls += 1
         }
     }
 
-    /// Writes transparent black over `rect` so a discarded scratch texture only
-    /// contains the current row.
-    private func drawFill(rect: CGRect, encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms) {
-        encoder.setRenderPipelineState(pipelines.fill)
-        var value = uniforms
-        value.contentOffset = .zero
-        var r = SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
-        var color = SIMD4<Float>(0, 0, 0, 0)
-        encoder.setVertexBytes(&r, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.setVertexBytes(&value, length: MemoryLayout<CanvasUniforms>.stride, index: 1)
-        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        lastDrawCalls += 1
-    }
-
     private func drawFullCanvas(encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms) {
-        var uniforms = uniforms
-        var rect = SIMD4<Float>(0, 0, Float(uniforms.canvas.x), Float(uniforms.canvas.y))
+        var rect = SIMD4<Float>(0, 0, uniforms.canvas.x, uniforms.canvas.y)
         var value = uniforms
         value.contentOffset = .zero
         encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
@@ -477,18 +592,13 @@ final class LyricsMetalRenderer {
 
     // MARK: Encoders and textures
 
-    private func renderEncoder(commandBuffer: MTLCommandBuffer, target: MTLTexture, clear: Bool, discard: Bool = false, scissor: MTLScissorRect? = nil, backdrop: SIMD4<Float>? = nil) -> MTLRenderCommandEncoder? {
+    private func renderEncoder(commandBuffer: MTLCommandBuffer, target: MTLTexture, clear: Bool, backdrop: SIMD4<Float>? = nil) -> MTLRenderCommandEncoder? {
         let descriptor = MTLRenderPassDescriptor()
         let attachment = descriptor.colorAttachments[0]!
         attachment.texture = target
-        if discard {
-            attachment.loadAction = .dontCare
-            attachment.storeAction = .store
-        } else if !clear {
-            attachment.loadAction = .load
-            attachment.storeAction = .store
-        } else if clear {
-            attachment.loadAction = .clear
+        attachment.loadAction = clear ? .clear : .load
+        attachment.storeAction = .store
+        if clear {
             let color = backdrop ?? SIMD4<Float>(0, 0, 0, 0)
             attachment.clearColor = MTLClearColor(
                 red: Double(color.x),
@@ -496,55 +606,12 @@ final class LyricsMetalRenderer {
                 blue: Double(color.z),
                 alpha: Double(color.w)
             )
-            attachment.storeAction = .store
-        } else {
-            attachment.loadAction = .dontCare
-            attachment.storeAction = .store
         }
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
-        if let scissor {
-            encoder.setScissorRect(scissor)
-        }
         return encoder
     }
 
-    private func intermediates(for size: CGSize) -> Intermediates {
-        let width = Int(size.width.rounded())
-        let height = Int(size.height.rounded())
-        if let intermediates, intermediates.width == width, intermediates.height == height {
-            return intermediates
-        }
-        func make(_ width: Int, _ height: Int, _ label: String) -> MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .rgba16Float,
-                width: max(1, width),
-                height: max(1, height),
-                mipmapped: false
-            )
-            descriptor.usage = [.renderTarget, .shaderRead]
-            descriptor.storageMode = .private
-            let texture = device.makeTexture(descriptor: descriptor)!
-            texture.label = label
-            return texture
-        }
-        let created = Intermediates(
-            width: width,
-            height: height,
-            blur: [
-                make(width, height, "Lyrics.Blur.A"),
-                make(width, height, "Lyrics.Blur.B"),
-            ],
-            glow: [
-                make(max(1, width / 2), max(1, height / 2), "Lyrics.Glow.1"),
-                make(max(1, width / 4), max(1, height / 4), "Lyrics.Glow.2"),
-                make(max(1, width / 8), max(1, height / 8), "Lyrics.Glow.3"),
-            ]
-        )
-        intermediates = created
-        return created
-    }
-
-    private func appendInstances(_ instances: [GlyphInstance], arena: FrameArena) -> (MTLBuffer, Int)? {
+    private func appendInstances(_ instances: ArraySlice<GlyphInstance>, arena: FrameArena) -> (MTLBuffer, Int)? {
         let bytes = MemoryLayout<GlyphInstance>.stride * max(1, instances.count)
         guard let (buffer, offset) = arena.allocate(device: device, bytes: bytes) else { return nil }
         let destination = buffer.contents().advanced(by: offset)
@@ -559,6 +626,8 @@ final class LyricsMetalRenderer {
 
     /// Renders `snapshot` into an offscreen texture and returns it as a `CGImage`.
     func renderToCGImage(snapshot: LyricsRenderSnapshot, scale: CGFloat) -> CGImage? {
+        guard scale.isFinite, scale > 0, snapshot.size.width * scale <= 16384,
+              snapshot.size.height * scale <= 16384 else { return nil }
         let width = max(1, Int((snapshot.size.width * scale).rounded()))
         let height = max(1, Int((snapshot.size.height * scale).rounded()))
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -581,12 +650,12 @@ final class LyricsMetalRenderer {
         copyDescriptor.usage = [.renderTarget, .shaderRead]
         copyDescriptor.storageMode = .shared
         guard let shared = device.makeTexture(descriptor: copyDescriptor),
-              let present = presentPipelines[.bgra8Unorm],
+              let present = presentPipeline,
               let commandBuffer = commandQueue.makeCommandBuffer()
         else { return nil }
         shared.label = "Lyrics.Snapshot.Shared"
 
-        encode(snapshot, target: target, commandBuffer: commandBuffer, arenaSlot: arenas.count - 1)
+        guard encode(snapshot, target: target, commandBuffer: commandBuffer, capture: true) else { return nil }
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: {
             let descriptor = MTLRenderPassDescriptor()
@@ -609,12 +678,7 @@ final class LyricsMetalRenderer {
         }
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
-        let first = [UInt8](repeating: 0, count: 4)
-        var sharedPixel = first
-        sharedPixel.withUnsafeMutableBytes { raw in
-            shared.getBytes(raw.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
-        }
-
+        guard commandBuffer.status == .completed else { return nil }
         return Self.makeCGImage(from: shared, width: width, height: height)
     }
 
@@ -655,19 +719,6 @@ struct CanvasUniforms {
     var pad2: Float = 0
 }
 
-struct BlurCompositeUniforms {
-    var mixLevel: Float
-    var opacity: Float
-    var pad: SIMD2<Float>
-}
-
-struct GlowCompositeUniforms {
-    var intensity: Float
-    var mix: Float
-    var pad0: Float = 0
-    var pad1: Float = 0
-}
-
 struct BlendUniforms {
     var mode: Int32
     var pad0: Float
@@ -677,10 +728,7 @@ struct BlendUniforms {
 
 struct RowBlurUniforms {
     var direction: SIMD2<Float>
-    var spacing: Float
-    var sigma: Float
-    var uvMin: SIMD2<Float>
-    var uvMax: SIMD2<Float>
+    var tapCount: Int32
 }
 
 struct ShapeUniforms {

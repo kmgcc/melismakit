@@ -207,9 +207,12 @@ struct Tween {
     var duration = 0.4
     init(_ value: Double) { from = value; target = value }
     func value(_ time: Double) -> Double { from+(target-from)*Curves.ease.value(at:Curves.clamp((time-start)/max(0.0001,duration))) }
-    mutating func set(_ target: Double, at time: Double, duration: Double = 0.4) {
+    mutating func set(_ target: Double, at time: Double, duration: Double = 0.4, delay: Double = 0) {
         guard self.target != target else { return }
-        from = value(time); self.target = target; start = time; self.duration = duration
+        from = value(time)
+        self.target = target
+        start = time + delay
+        self.duration = duration
     }
     mutating func snap(_ value: Double) {
         from = value; target = value; start = 0; duration = 0

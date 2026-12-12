@@ -387,6 +387,48 @@ final class FluidBackdropTests: XCTestCase {
 
     // MARK: - 3. Real GPU Shader Compilation & Offscreen Render Tests
 
+    func testSharedPassCrossfadeAndConcurrentInputs() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal device required") }
+        let pass = try BackdropRenderPass(device: device)
+        pass.frameStride = 1
+        let red = try XCTUnwrap(makeSolidImage(r: 250, g: 12, b: 18, size: 32))
+        let blue = try XCTUnwrap(makeSolidImage(r: 15, g: 32, b: 250, size: 32))
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float, width: 128, height: 128, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let target = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        func render(_ time: Double) throws -> Float {
+            let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+            XCTAssertTrue(pass.encode(into: target, commandBuffer: buffer, hostTime: time))
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            XCTAssertEqual(buffer.status, .completed)
+            var pixel = SIMD4<UInt16>.zero
+            target.getBytes(&pixel, bytesPerRow: 8, from: MTLRegionMake2D(64, 64, 1, 1), mipmapLevel: 0)
+            return Float(Float16(bitPattern: pixel.x)) - Float(Float16(bitPattern: pixel.z))
+        }
+        pass.artwork = red
+        let initial = try render(0)
+        pass.artwork = blue
+        XCTAssertEqual(try render(0), initial, accuracy: 0.01)
+        for i in 1...10 { _ = try render(Double(i) / 10) }
+        XCTAssertLessThan(try render(1.1), initial - 0.05)
+        let group = DispatchGroup()
+        DispatchQueue.global().async(group: group) {
+            for i in 0..<500 {
+                pass.isPlaying = i.isMultiple(of: 2)
+                pass.artwork = i.isMultiple(of: 3) ? red : blue
+                pass.frameStride = i % 4
+                if i.isMultiple(of: 50) { pass.releaseResources() }
+            }
+        }
+        for i in 0..<8 { _ = try render(2 + Double(i) / 60) }
+        group.wait()
+        XCTAssertGreaterThanOrEqual(pass.frameStride, 1)
+    }
+
     func testShaderLibraryLoadsAndPipelinesCompile() throws {
         guard let device = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("Metal device unavailable on this host")

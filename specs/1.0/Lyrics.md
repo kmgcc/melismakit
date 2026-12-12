@@ -211,9 +211,9 @@ public struct Appearance: Equatable, Sendable {
     /// 可选底层背景色（合成在歌词墨水之后）；`nil` 为透明。
     public var backdropColor: LyricsColor? = nil
     /// 歌词整体不透明度倍率（不改变遮罩 alpha），钳制 `0...1`。
-    public var contentOpacity: Double = 1.0
+    public var contentOpacity: Double = 0.8
     /// 非焦点行播放态不透明度倍率，钳制 `0...1`。
-    public var inactiveRowOpacity: Double = 1.0
+    public var inactiveRowOpacity: Double = 0.8
     /// 高级合成原语。
     public var compositing = LyricsCompositing()
 }
@@ -251,8 +251,12 @@ public struct Motion: Equatable, Sendable {
     public var backgroundTransition: Double = 0.35
     /// 歌中间奏期间将已唱完的上一行推出焦点，由间奏点占据主焦点位。
     public var focusesInterludeSlot: Bool = true
-    /// 行退场淡出时长（秒），钳制 `0...1.5`。
-    public var exitFade: Double = 0.28
+    /// 行退场高亮淡出时长（秒），钳制 `0...1.5`。
+    public var exitFade: Double = 0.15
+    /// 从行退场到高亮开始淡出的延迟（秒），钳制 `0...2`。
+    public var exitFadeDelay: Double = 0.08
+    /// 从行退场到开始模糊的延迟（秒），钳制 `0...2`。
+    public var exitBlurDelay: Double = 0.2
     /// 尾奏整体上移退场的弹簧时长（秒），钳制 `0.2...1.5`；即末行结束后歌词移出视口的用时。
     public var outroExitDuration: Double = 0.50
     /// 行尾高亮补齐最短/最长时长（秒）。
@@ -278,21 +282,27 @@ public struct Effects: Equatable, Sendable {
     /// 非焦点行景深模糊。
     public var isBlurEnabled: Bool = true
     /// 基础模糊半径（pt），钳制 `0...20`。
-    public var blurRadius: Double = 2.25
+    public var blurRadius: Double = 1.25
+    public var blurRowStep: Double = 1.25
     /// 远行最大模糊半径上限（pt），钳制 `>= blurRadius`。
     public var maxBlurRadius: Double = 4.5
     /// 模糊渐入/渐出过渡时长（秒），钳制 `0...2.0`。
-    public var blurTransition: Double = 0.45
-    /// 为源码兼容保留。Metal 渲染器每帧从共享模糊金字塔解析每行半径，没有位图烘焙步骤。
+    public var blurTransition: Double = 0.42
+    /// 复用稳定行的局部模糊纹理。关闭后每帧重新滤波。
     public var bakesSettledBlur: Bool = true
-    /// 焦点行与非焦点行缩放差异。
-    public var isScaleEnabled: Bool = true
+    /// 播放时缩小非焦点行。
+    public var isInactiveRowScaleEnabled: Bool = true
+    /// 非焦点行相对焦点行的大小，钳制 `0.80...1.0`；`1.0` 时两行同高。
+    public var inactiveRowScale: Double = 0.97
     /// 长音节重音缩放与上浮。
     public var isEmphasisEnabled: Bool = true
     /// 长音节重音辉光。
     public var isGlowEnabled: Bool = true
     /// 辉光半径倍率，钳制 `0...3.0`。
     public var glowRadiusScale: Double = 1.0
+    public var glowSourceRadius: Double = 2
+    public var glowReach: Double = 150
+    public var glowExposure: Double = 2.6
 }
 ```
 > 影响级：`wordFadeWidth` / `isEmphasisEnabled` → `layout`；其余 → `visual`。
@@ -356,7 +366,7 @@ public struct InteractionBehavior: Equatable, Sendable {
     /// 手动滚动停止后自动恢复跟随的延时（秒）；`nil` 表示不自动恢复，需由宿主或点击恢复。
     public var browseResumeDelay: Double? = 4.0
     /// macOS 指针移出后恢复非焦点模糊的延迟（秒），钳制 `0...5.0`。
-    public var pointerExitDelay: Double = 0
+    public var pointerExitDelay: Double = 0.1
     /// macOS 鼠标悬停行显示背景高亮。
     public var showsHoverBackground: Bool = false
     /// 点击/按压歌词行时显示圆角按压反馈；`nil` 时按平台自适应（iOS `true`，macOS `false`）。
@@ -411,7 +421,7 @@ public struct Performance: Equatable, Sendable {
 | 焦点位置与锚点 | 窗口 `0.27` / 全屏 `.top` | iOS `.top` + `0.075`（配合顶部遮罩）或默认 `.center` | 默认 `focusAnchor = .center`、`focusPosition = 0.32`（安全适配无顶部遮罩的任意容器） | 通用默认值 |
 | 位置弹簧 | `duration = 0.50`, `bounce = 0.75`, `dynamic = true` | `duration = 0.50`, `bounce = 0.34`, `dynamic = true` | 候选区间 `duration = 0.50`、`bounce = 0.50–0.65`、`dynamic = true`（在 Playground 并排对比 `0.35 / 0.55 / 0.75` 后由维护者拍板） | 需人工验收 |
 | 间奏表现 | `focusInterludeSlot = true`, `dotScale = 1.45–1.6` | `focusInterludeSlot = true`, `dotScale = 2.25` | `focusesInterludeSlot = true`，`interludeDotScale = 1.35`（Playground 验收确认） | 需人工验收 |
-| 景深模糊 | `radius = 2.25`, `max = 4.5`, `transition = 0.45` | 4 级模糊阶梯 | `blurRadius = 2.25`, `maxBlurRadius = 4.5`, `blurTransition = 0.42`；半径由共享 Dual Kawase 金字塔连续插值 | 通用默认值 |
+| 景深模糊 | `radius = 2.25`, `max = 4.5`, `transition = 0.45` | 4 级模糊阶梯 | `blurRadius = 1.25`, `maxBlurRadius = 4.5`, `blurRowStep = 1.25`, `blurTransition = 0.42`；半径逐行递增，每行独立做可分离高斯 | 通用默认值 |
 | 短间隙桥接 | `0`（开 lead-in） | `1.8`（关 lead-in） | `isLeadInEnabled = true`、`bridgeShortGap = 0`（独立可调） | 通用默认值 |
 | 尾奏自动隐藏 | 新能力 | 新能力 | `autoHide = true`, `minimumDuration = 10`, `hideDelay = 0`（末行落定即退场）, `fadeDuration = 0.8`；上移为临界阻尼弹簧，时长取 `motion.outroExitDuration = 0.50` | 需人工验收 |
 | 浅/深色可读性 | 宿主喂 `ThemeStore` | 宿主喂前景色 alpha | `appearance.palette == nil` 时自动按当前视图 `effectiveAppearance` / `userInterfaceStyle` 选用 `.dark` 或 `.light` 色板 | 通用默认值 |
@@ -710,10 +720,10 @@ Sources/MelismaKit/
 │   ├── GlyphAtlas.swift              // .r8Unorm 图集装箱、后台光栅化与 Blit 上传
 │   ├── LyricsScene.swift             // GroupNode / LineNode / WordNode / GlyphNode + GlyphVisual
 │   ├── LyricsRenderSnapshot.swift    // 每帧不可变实例快照、场景合成与线性色转换
-│   ├── LyricsMetalRenderer.swift     // 清晰行、模糊金字塔、辉光、SDF 与离屏截图
+│   ├── LyricsMetalRenderer.swift     // 清晰行、局部模糊、辉光、SDF 与离屏截图
 │   ├── LyricsMetalShaders.swift      // 运行期着色器库与管线状态
 │   ├── MetalRenderQueue.swift        // 独立渲染队列、Latest-Frame Drop、三缓冲
-│   └── Shaders/LyricsMetal.metal     // 字形、Kawase、辉光、SDF 着色器
+│   └── Shaders/LyricsMetal.metal     // 字形、模糊、辉光、SDF 着色器
 ├── View/
 │   ├── LyricsView.swift              // 公共属性、安装/清空/同步与生命周期状态
 │   ├── LyricsView+Render.swift       // 帧管线、增量重排、入场与尾奏合成

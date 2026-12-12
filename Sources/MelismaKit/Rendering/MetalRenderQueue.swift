@@ -7,10 +7,8 @@ import QuartzCore
 
 /// Serial GPU submission for a lyrics surface.
 ///
-/// The main thread never touches the drawable: it only folds the scene into an
-/// immutable snapshot and drops it into the latest-frame slot. If the GPU falls
-/// behind, the stale snapshot is discarded instead of queueing up work, so a
-/// busy compositor can never stall the display link.
+/// Steady-state frames use a latest-frame slot. A geometry change drains
+/// that slot and presents its matching drawable in the view's transaction.
 final class MetalRenderQueue: @unchecked Sendable {
     /// Drawable provider. `MelismaStage` swaps this for its own shared canvas.
     var presentationLayer: CAMetalLayer
@@ -30,10 +28,9 @@ final class MetalRenderQueue: @unchecked Sendable {
 
     /// Encodes content that shares the canvas before the lyrics passes.
     /// `MelismaStage` installs the animated backdrop here.
-    var encodeBackdrop: ((MTLCommandBuffer, MTLTexture, Double) -> Void)?
-    /// `true` when the extra pass already produced an opaque canvas, so the
-    /// lyrics canvas must load it instead of clearing.
-    var preservesExistingCanvas = false
+    var encodeBackdrop: ((MTLCommandBuffer, MTLTexture, Double) -> Bool)?
+    var onCompleted: (@Sendable (Double, Double, Int) -> Void)?
+    var onPresented: (@Sendable (Double) -> Void)?
 
     init(layer: CAMetalLayer, renderer: LyricsMetalRenderer) {
         self.presentationLayer = layer
@@ -54,14 +51,38 @@ final class MetalRenderQueue: @unchecked Sendable {
 
     func submit(_ snapshot: LyricsRenderSnapshot) {
         lock.lock()
+        guard !paused else { lock.unlock(); return }
         pendingSnapshot = snapshot
+        guard !renderScheduled else { lock.unlock(); return }
+        renderScheduled = true
         lock.unlock()
-        schedule()
+        queue.async { [weak self] in self?.renderLoop() }
     }
 
-    /// Renders the pending snapshot without new scene work (used by `MelismaStage`).
-    func flush() {
-        schedule()
+    /// Called from layout, while the new view bounds are in the active Core
+    /// Animation transaction. The old drawable must not be stretched into
+    /// those bounds or presented after this frame.
+    @MainActor
+    func submitResized(_ snapshot: LyricsRenderSnapshot) -> Bool {
+        lock.lock()
+        pendingSnapshot = nil
+        let pausedNow = paused
+        lock.unlock()
+        guard !pausedNow else { return false }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let drawable = queue.sync {
+            let layer = presentationLayer
+            layer.presentsWithTransaction = true
+            layer.contentsScale = snapshot.drawableScale
+            layer.drawableSize = snapshot.pixelSize
+            return encode(snapshot, synchronizingPresentation: true)
+        }
+        drawable?.present()
+        CATransaction.commit()
+        presentationLayer.presentsWithTransaction = false
+        return drawable != nil
     }
 
     func pause() {
@@ -80,7 +101,10 @@ final class MetalRenderQueue: @unchecked Sendable {
     /// Blocks until every submitted frame has been consumed. Called when the
     /// surface is hidden or the app leaves the foreground.
     func waitUntilIdle() {
-        queue.sync {}
+        queue.sync {
+            inFlight.wait()
+            inFlight.signal()
+        }
     }
 
     /// Runs `work` on the render queue. Used for offscreen snapshots so they
@@ -90,19 +114,6 @@ final class MetalRenderQueue: @unchecked Sendable {
     }
 
     // MARK: - Scheduling
-
-    private func schedule() {
-        lock.lock()
-        if paused || renderScheduled {
-            lock.unlock()
-            return
-        }
-        renderScheduled = true
-        lock.unlock()
-        queue.async { [weak self] in
-            self?.renderLoop()
-        }
-    }
 
     private func renderLoop() {
         while true {
@@ -117,40 +128,60 @@ final class MetalRenderQueue: @unchecked Sendable {
             }
             lock.unlock()
             guard !pausedNow, let snapshot else { continue }
-            encode(snapshot)
+            _ = encode(snapshot)
         }
     }
 
-    private func encode(_ snapshot: LyricsRenderSnapshot) {
+    private func encode(_ snapshot: LyricsRenderSnapshot, synchronizingPresentation: Bool = false) -> CAMetalDrawable? {
         let layer = presentationLayer
-        guard layer.drawableSize.width >= 1, layer.drawableSize.height >= 1 else { return }
+        let pixelSize = snapshot.pixelSize
+        guard layer.drawableSize == pixelSize else { return nil }
         inFlight.wait()
         guard let drawable = layer.nextDrawable(),
+              drawable.texture.width == Int(pixelSize.width),
+              drawable.texture.height == Int(pixelSize.height),
               let commandBuffer = renderer.commandQueueHandle.makeCommandBuffer()
         else {
             inFlight.signal()
-            return
+            return nil
         }
         commandBuffer.label = "MelismaKit.Frame"
 
-        encodeBackdrop?(commandBuffer, drawable.texture, snapshot.hostTime)
-        renderer.encode(
+        let hasBackdrop = encodeBackdrop?(commandBuffer, drawable.texture, snapshot.hostTime) ?? false
+        let encoded = renderer.encode(
             snapshot,
             target: drawable.texture,
             commandBuffer: commandBuffer,
-            loadExisting: preservesExistingCanvas
+            loadExisting: hasBackdrop
         )
-        commandBuffer.present(drawable)
+        guard encoded else {
+            // A stale generation may still have encoded the host backdrop.
+            commandBuffer.addCompletedHandler { [inFlight] _ in inFlight.signal() }
+            commandBuffer.commit()
+            return nil
+        }
+        #if os(macOS)
+        if let onPresented {
+            drawable.addPresentedHandler { onPresented($0.presentedTime) }
+        }
+        #endif
+        if !synchronizingPresentation { commandBuffer.present(drawable) }
         let drawCalls = renderer.lastDrawCalls
-        commandBuffer.addCompletedHandler { [weak self] buffer in
+        commandBuffer.addCompletedHandler { [weak self, onCompleted] buffer in
             guard let self else { return }
-            self.inFlight.signal()
             let duration = max(0, (buffer.gpuEndTime - buffer.gpuStartTime) * 1000)
             self.lock.lock()
             self.storedGPUMilliseconds = duration
             self.storedDrawCalls = drawCalls
             self.lock.unlock()
+            onCompleted?(buffer.gpuEndTime, duration, drawCalls)
+            self.inFlight.signal()
         }
         commandBuffer.commit()
+        if synchronizingPresentation {
+            commandBuffer.waitUntilScheduled()
+            return drawable
+        }
+        return nil
     }
 }

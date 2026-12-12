@@ -7,9 +7,12 @@ import MelismaKitBenchCore
 // MARK: - 命令行参数
 
 private struct Options {
-    enum Action { case bench, emitFixtures, verifyFixtures, help }
+    enum Action { case bench, gpu, present, emitFixtures, verifyFixtures, help }
 
     var action: Action = .bench
+    var song: String?
+    var scene = "stage"
+    var start = 0.0
     var scale = 120
     var mode: SyntheticTTML.ScaleMode = .word
     var seconds = 10.0
@@ -33,6 +36,13 @@ private let helpText = """
   --load-only / --frames-only   只测装载 / 只测帧
   --json             追加输出单行 JSON 摘要（CI 阈值护栏解析用）
 
+Metal 实测（输出 JSON）:
+  --gpu            离屏 2×，每帧等待 GPU 完成
+  --present        实际窗口呈现，默认流动背景与歌词
+  --scene <name>   --gpu 支持 plain、blur、uncached、noGlow、stage（默认）
+  --song <dir>     含 lyrics.ttml 和可选 cover.jpg 的目录
+  --start <time>   歌曲起点（秒）
+
 语料库:
   --emit-fixtures [dir]     重新生成 Fixtures/ 语料库 + SHA256SUMS.txt（默认目录 Fixtures）
   --verify-fixtures [dir]   重新生成并与磁盘比对（字节一致 + 哈希），不一致退出码 1
@@ -54,6 +64,11 @@ private func parseArgs() -> Options {
     }
     while i < args.count {
         switch args[i] {
+        case "--gpu": o.action = .gpu
+        case "--present": o.action = .present
+        case "--song": o.song = next("")
+        case "--scene": o.scene = next("")
+        case "--start": o.start = Double(next("")) ?? -1
         case "--scale": o.scale = Int(next("120")) ?? o.scale
         case "--mode": o.mode = SyntheticTTML.ScaleMode(rawValue: next("word")) ?? .word
         case "--seconds": o.seconds = Double(next("10")) ?? o.seconds
@@ -204,6 +219,13 @@ private func verifyFixtures(_ dir: String) -> Bool {
             return 0
         case .verifyFixtures:
             return verifyFixtures(o.fixturesDir) ? 0 : 1
+        case .gpu, .present:
+            guard (1...100000).contains(o.scale) else { throw MetalBench.Failure.invalidArguments }
+            try MetalBench.run(present: o.action == .present, folder: o.song, seconds: o.seconds,
+                               width: o.width, height: o.height, start: o.start,
+                               generated: Data(SyntheticTTML.scaled(lines: o.scale, mode: o.mode).utf8),
+                               mode: o.scene)
+            return 0
         case .bench:
             try runBench(o)
             return 0

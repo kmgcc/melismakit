@@ -47,6 +47,8 @@ struct LineTextLayout {
     var isDynamic: Bool
     var mainLineCount: Int = 1
     var sublineCount: Int = 0
+    /// Distance from the alignment edge to the furthest shaped glyph.
+    var inkWidth: Double = 0
 }
 
 struct GroupTextLayout {
@@ -653,10 +655,24 @@ final class TextLayoutEngine {
         if config.content.showsTranslation {
             append(selectLayer(line.translations, preferred: config.content.preferredTranslationLanguage, fallbackToLocale: true)?.text ?? "")
         }
+        let anchorX = line.isDuet ? width : 0
+        var inkWidth = 0.0
+        func includeInk(at x: Double, width: Double) {
+            let farEdge = line.isDuet ? x : x + width
+            inkWidth = max(inkWidth, abs(anchorX - farEdge))
+        }
+        for word in words {
+            for piece in word.pieces {
+                includeInk(at: word.rect.minX + piece.origin.x, width: piece.width)
+            }
+        }
+        for piece in sublines {
+            includeInk(at: piece.origin.x, width: piece.width)
+        }
         return LineTextLayout(
             words: words, sublines: sublines, height: max(fontSize*1.2, y),
             width: width, fontSize: fontSize, isDynamic: dynamic,
-            mainLineCount: max(1, rows.count), sublineCount: sublineRowCount
+            mainLineCount: max(1, rows.count), sublineCount: sublineRowCount, inkWidth: inkWidth
         )
     }
 }

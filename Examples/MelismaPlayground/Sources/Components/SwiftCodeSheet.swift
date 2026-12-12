@@ -10,21 +10,17 @@ struct SwiftCodeExportSheet: View {
     let configuration: LyricsConfiguration
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    @State private var includesDefaults = true
 
     private var swiftCode: String {
-        LyricsConfigurationCodeGenerator.generateSwift(for: configuration)
+        LyricsConfigurationCodeGenerator.generateSwift(for: configuration, includeDefaults: includesDefaults)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Swift 配置代码")
-                        .font(.headline)
-                    Text("仅输出与 LyricsConfiguration() 默认值有差异的属性")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Swift 配置代码")
+                    .font(.headline)
                 Spacer()
                 Button(copied ? "已复制" : "复制代码") {
                     copyToClipboard(swiftCode)
@@ -36,6 +32,9 @@ struct SwiftCodeExportSheet: View {
                 Button("关闭") { dismiss() }
                     .controlSize(.small)
             }
+
+            Toggle("包含默认值", isOn: $includesDefaults)
+                .onChange(of: includesDefaults) { copied = false }
 
             ScrollView {
                 Text(swiftCode)

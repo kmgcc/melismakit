@@ -6,7 +6,7 @@ import CoreText
 import Foundation
 
 /// One instanced glyph quad. Mirrors `GlyphInstance` in `LyricsMetal.metal`.
-struct GlyphInstance {
+struct GlyphInstance: Equatable {
     var dest: SIMD4<Float>
     var uv: SIMD4<Float>
     var base: SIMD4<Float>
@@ -49,11 +49,19 @@ struct BlurRow {
 /// The main thread owns every spring, palette and layout decision; the render
 /// queue only uploaded buffers, blits and encodes passes.
 struct LyricsRenderSnapshot {
+    var atlasGeneration: UInt64?
+    var cacheBlur = true
     var size: CGSize
     /// Host clock for the frame; composite hosts drive time-based content with it.
     var hostTime: Double = 0
     /// Device pixels per point.
     var drawableScale: CGFloat
+    var pixelSize: CGSize {
+        CGSize(
+            width: max(1, (size.width * drawableScale).rounded()),
+            height: max(1, (size.height * drawableScale).rounded())
+        )
+    }
     /// Whole-scene offset in points (used by the outro exit travel).
     var contentOffset: CGPoint
     var contentOpacity: Float
@@ -71,8 +79,10 @@ struct LyricsRenderSnapshot {
     /// Interlude dots, drawn above the rows.
     var overlays: [ShapeDraw]
 
-    var glowRadius: Double
     var glowColor: SIMD4<Float>
+    var glowSourceRadius: Double = 2
+    var glowReach: Double = LyricsConfiguration.Effects().glowReach
+    var glowExposure: Float = Float(LyricsConfiguration.Effects().glowExposure)
     /// Surface-level blend mode applied when the canvas already holds a
     /// backdrop (the composite stage). `normal` on transparent surfaces.
     var surfaceBlend: LyricsBlendMode = .normal
@@ -84,6 +94,7 @@ struct LyricsRenderSnapshot {
 
 /// What the view knows about the scene for one frame.
 struct LyricsSceneDescription {
+    var cacheBlur = true
     var size: CGSize
     var drawableScale: CGFloat
     var contentOffset: CGPoint
@@ -94,6 +105,9 @@ struct LyricsSceneDescription {
     var footer: FooterDescription?
     var dots: [ShapeDraw]
     var glowColor: LyricsColor
+    var glowSourceRadius: Double = 2
+    var glowReach: Double = LyricsConfiguration.Effects().glowReach
+    var glowExposure: Float = Float(LyricsConfiguration.Effects().glowExposure)
     /// Host time used for content-toggle fades of detached glyphs.
     var hostTime: Double
     /// Corner radius of the hover/press pill in points.
@@ -113,9 +127,9 @@ struct LyricsSceneDescription {
 /// Resolves the scene graph into GPU instances.
 ///
 /// Rows are emitted in document order. Rows with a live blur radius are routed
-/// to the blur pass instead of the sharp pass, exactly like the previous
-/// per-row layer filter: the row rect becomes the composite quad that samples
-/// the shared Kawase pyramid.
+/// to the blur pass instead of the sharp pass: the row's own glyphs are drawn
+/// into an offscreen texture, filtered there, and the row rect becomes the
+/// composite quad that samples the result.
 enum LyricsSceneComposer {
     static func snapshot(
         groups: [GroupNode],
@@ -124,6 +138,8 @@ enum LyricsSceneComposer {
     ) -> LyricsRenderSnapshot {
         let started = CFAbsoluteTimeGetCurrent()
         var snapshot = LyricsRenderSnapshot(
+            atlasGeneration: atlas?.generation,
+            cacheBlur: description.cacheBlur,
             size: description.size,
             hostTime: description.hostTime,
             drawableScale: description.drawableScale,
@@ -138,8 +154,10 @@ enum LyricsSceneComposer {
             blurRows: [],
             pills: [],
             overlays: [],
-            glowRadius: 0,
             glowColor: LyricsColorMath.linear(description.glowColor),
+            glowSourceRadius: description.glowSourceRadius,
+            glowReach: description.glowReach,
+            glowExposure: description.glowExposure,
             surfaceBlend: description.surfaceBlend
         )
         snapshot.glyphs.reserveCapacity(320)
@@ -164,7 +182,6 @@ enum LyricsSceneComposer {
             }
 
             let blurStart = snapshot.blurGlyphs.count
-            var glowRadius = 0.0
             if let background = group.background {
                 appendLine(
                     background,
@@ -172,7 +189,6 @@ enum LyricsSceneComposer {
                     rowAlpha: rowAlpha * group.backgroundOpacity,
                     lineOrigin: group.backgroundPosition,
                     glowAlpha: rowAlpha,
-                    glowRadius: &glowRadius,
                     atlas: atlas,
                     description: description,
                     additive: additive,
@@ -185,13 +201,23 @@ enum LyricsSceneComposer {
                 rowAlpha: rowAlpha,
                 lineOrigin: CGPoint(x: 0, y: 0),
                 glowAlpha: rowAlpha,
-                glowRadius: &glowRadius,
                 atlas: atlas,
                 description: description,
                 additive: additive,
                 into: &snapshot
             )
 
+            // A glyph that lost its line keeps drawing where the line drew it,
+            // so the sub-line does not jump sideways while it fades out.
+            let mainLine = group.main
+            let orphanTransform = LineTransform(
+                anchor: CGPoint(
+                    x: mainLine.presentationAnchor.x * mainLine.layout.width,
+                    y: mainLine.presentationAnchor.y * mainLine.layout.height
+                ),
+                position: mainLine.presentationPosition,
+                scale: mainLine.presentationScale
+            )
             for orphan in group.fadingVisuals {
                 guard let atlas else { continue }
                 let progress = Curves.clamp((description.hostTime - orphan.start) / contentToggleFadeDuration)
@@ -201,7 +227,7 @@ enum LyricsSceneComposer {
                     orphan.visual,
                     node: orphan.node,
                     alphaScale: rowAlpha * fade,
-                    transform: LineTransform(anchor: .zero, position: .zero, scale: 1),
+                    transform: orphanTransform,
                     groupY: group.presentationPosition.y,
                     blush: isBlurred,
                     atlas: atlas,
@@ -214,7 +240,7 @@ enum LyricsSceneComposer {
             if isBlurred {
                 // The halo reaches past the line box; clipping the composite to
                 // the text bounds cut a hard rectangle out of every blurred row.
-                let pad = CGFloat(min(96, max(6, group.blurRadius * 2.5 + 6)))
+                let pad = CGFloat(min(240, max(6, group.blurRadius * 3 + 8)))
                 let bounds = CGRect(origin: .zero, size: description.size)
                 let rect = CGRect(
                     x: group.presentationBounds.minX,
@@ -236,9 +262,6 @@ enum LyricsSceneComposer {
                 ))
             }
 
-            if glowRadius > 0 {
-                snapshot.glowRadius = max(snapshot.glowRadius, glowRadius)
-            }
         }
 
         if let footer = description.footer {
@@ -263,7 +286,6 @@ enum LyricsSceneComposer {
         rowAlpha: Double,
         lineOrigin: CGPoint,
         glowAlpha: Double,
-        glowRadius: inout Double,
         atlas: GlyphAtlas?,
         description: LyricsSceneDescription,
         additive: Bool,
@@ -302,9 +324,8 @@ enum LyricsSceneComposer {
                         into: &snapshot
                     )
                     if visual.glowOpacity > 0.0001 {
-                        glowRadius = max(glowRadius, visual.glowRadius)
                         if !blush, let atlas, let slot = resolveSlot(glyph, atlas: atlas, scale: description.glyphScale) {
-                            snapshot.glowGlyphs.append(instance(
+                            var emitter = instance(
                                 for: visual,
                                 uv: slot.uv,
                                 page: slot.page,
@@ -314,7 +335,11 @@ enum LyricsSceneComposer {
                                 mode: .active,
                                 colorOverride: visual.glowColor,
                                 opacityOverride: visual.glowOpacity
-                            ))
+                            )
+                            // Emission has one coverage term. Compositing the same tint as
+                            // both base and active ink would make emitter strength nonlinear.
+                            emitter.sweep.z = 0
+                            snapshot.glowGlyphs.append(emitter)
                         }
                     }
                 }
@@ -372,8 +397,8 @@ enum LyricsSceneComposer {
 
     /// Returns the node's cached atlas slot, reserving one when the glyph is new
     /// or the rasterisation scale changed.
-    private static func resolveSlot(_ node: GlyphNode, atlas: GlyphAtlas, scale: Double) -> GlyphAtlas.Slot? {
-        if let slot = node.atlasSlot, node.atlasScale == scale { return slot }
+    static func resolveSlot(_ node: GlyphNode, atlas: GlyphAtlas, scale: Double) -> GlyphAtlas.Slot? {
+        if let slot = node.atlasSlot, node.atlasScale == scale, slot.generation == atlas.generation { return slot }
         guard let slot = atlas.reserve(node.placement, scale: scale) else { return nil }
         node.atlasSlot = slot
         node.atlasScale = scale

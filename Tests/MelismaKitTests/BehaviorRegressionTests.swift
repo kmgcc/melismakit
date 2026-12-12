@@ -33,9 +33,10 @@ final class BehaviorRegressionTests: XCTestCase {
 
     private let fixture = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'><span begin='0s' end='1.5s'>First </span><span begin='1.5s' end='3s'>line</span></p><p begin='3s' end='6s'><span begin='3s' end='4.5s'>Second </span><span begin='4.5s' end='6s'>line</span></p><p begin='6s' end='9s'><span begin='6s' end='7.5s'>Third </span><span begin='7.5s' end='9s'>line</span></p><p begin='9s' end='12s'><span begin='9s' end='10.5s'>Fourth </span><span begin='10.5s' end='12s'>line</span></p></div></body></tt>".utf8)
 
-    @MainActor func testBlurTransitionsAndPointerExitDeadline() throws {
+    @MainActor func testHoverKeepsViewportSharpAndOutsideMotionDoesNotRestartExitDelay() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.exitBlurDelay = 0
         try view.load(ttml:fixture,playing:true,hostTime:0)
         let before = view.render(at:2.9)
         XCTAssertGreaterThan(before.groups[1].blur,1.2)
@@ -44,13 +45,27 @@ final class BehaviorRegressionTests: XCTestCase {
         let settled = view.render(at:3.6)
         XCTAssertEqual(settled.groups[1].blur,0,accuracy:0.001)
         XCTAssertGreaterThan(settled.groups[0].blur,1.2)
-        view.synchronize(time:3.6,playing:false,hostTime:3.6)
-        view.setPointerInside(true,hostTime:3.6); view.render(at:3.6)
-        XCTAssertTrue(view.render(at:4.2).groups.allSatisfy { $0.blur < 0.001 })
-        view.setPointerInside(false,hostTime:4.2)
-        view.render(at:4.2)
-        XCTAssertGreaterThan(view.render(at:4.3).groups[0].blur,0)
-        XCTAssertGreaterThan(view.render(at:4.8).groups[0].blur,1.2)
+        view.synchronize(time: 3.6, playing: false, hostTime: 3.6)
+        view.configuration.behavior.interaction.pointerExitDelay = 0.4
+        // A point in the viewport without any glyph or row under it.
+        let aboveRows = try XCTUnwrap((0..<720).lazy.map { CGPoint(x: 12, y: $0) }.first {
+            view.groupIndex(at: $0) == nil
+        })
+        view.updatePointerLocation(aboveRows, hostTime: 3.6)
+        _ = view.render(at: 3.6)
+        let hovered = view.render(at: 4.2)
+        XCTAssertTrue(hovered.groups.allSatisfy { $0.blur < 0.001 })
+        XCTAssertTrue(view.render(at: 9.0).groups.allSatisfy { $0.blur < 0.001 })
+        XCTAssertTrue(hovered.following)
+        let outside = CGPoint(x: -5, y: aboveRows.y)
+        view.updatePointerLocation(outside, hostTime: 9.0)
+        XCTAssertTrue(view.render(at: 9.2).groups.allSatisfy { $0.blur < 0.001 })
+        _ = view.render(at: 9.41)
+        let restored = view.render(at: 10.0)
+        XCTAssertGreaterThan(restored.groups[0].blur, 1.2)
+        view.updatePointerLocation(CGPoint(x: -12, y: aboveRows.y + 3), hostTime: 10.0)
+        _ = view.render(at: 10.0)
+        XCTAssertEqual(view.render(at: 10.3).groups.map(\.blur), restored.groups.map(\.blur))
     }
 
     @MainActor func testBlurredGroupIndicesTrackFrameBlur() throws {
@@ -80,6 +95,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'><span begin='0s' end='4s'>Main</span></p><p begin='2s' end='6s'><span begin='2s' end='6s'>Background</span></p><p begin='4.5s' end='7.5s'><span begin='4.5s' end='7.5s'>Next</span></p></div></body></tt>".utf8)
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.exitBlurDelay = 0
         try view.load(ttml:data,playing:true,hostTime:0)
         let frame = view.render(at:3)
         XCTAssertEqual(frame.timeline.focus,0)
@@ -89,7 +105,16 @@ final class BehaviorRegressionTests: XCTestCase {
         let settled = view.render(at:3.6)
         XCTAssertEqual(settled.groups[0].blur,0,accuracy:0.001)
         XCTAssertEqual(settled.groups[1].blur,0,accuracy:0.001)
-        view.render(at:4)
+        let held = view.render(at:4.28)
+        XCTAssertFalse(held.groups[0].active)
+        XCTAssertTrue(held.timeline.highlighted.contains(0))
+        XCTAssertEqual(held.groups[0].blur, 0, accuracy: 0.001)
+        let handoff = view.render(at:4.51)
+        XCTAssertFalse(handoff.timeline.highlighted.contains(0))
+        let leaving = view.render(at:4.58)
+        XCTAssertLessThan(leaving.groups[0].y, handoff.groups[0].y)
+        XCTAssertGreaterThan(leaving.groups[0].blur, 0.001)
+        XCTAssertEqual(leaving.groups[1].blur, 0, accuracy: 0.001)
         view.render(at:5.8)
         let next = view.render(at:6.4)
         XCTAssertEqual(next.timeline.focus,1)
@@ -695,52 +720,69 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(complete.groups[0].maskPosition,half.groups[0].maskPosition)
     }
 
-    func testExitCatchUpFadesHighlightDuringCatchUp() throws {
-        let word = LyricWord(sourceID:"w",text:"Catch up",range:.init(0,4))
-        let line = LyricLine(sourceID:"l",range:.init(0,4),words:[word],isWordTimed:true)
-        let config = LyricsConfiguration()
+    func testExitFadeDelayRunsIndependentlyOfWordCatchUp() throws {
+        let word = LyricWord(sourceID: "w", text: "Catch up", range: .init(0, 4))
+        let line = LyricLine(sourceID: "l", range: .init(0, 4), words: [word], isWordTimed: true)
+        var config = LyricsConfiguration()
+        config.motion.exitFade = 0.28
         let layout = TextLayoutEngine().group(
-            PreparedGroup(source:.init(main:line),main:line,background:nil),
-            width:760,
-            config:config,
-            dynamic:true,
-            hasDuet:false
+            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            width: 760,
+            config: config,
+            dynamic: true,
+            hasDuet: false
         ).main
-        let node = LineNode(layout,config:config,previous:nil,now:0)
-        node.update(now:0,media:1,floatTime:1,active:true,alpha:1,background:false,config:config,seek:true)
-        let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
-        let fadeDuration = 0.42
-
-        node.update(now:1,media:1,floatTime:1,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0,highlightFadeDuration:fadeDuration)
-        let initial = try XCTUnwrap(glyph.visual).activeAlpha
-        node.update(now:1.14,media:2,floatTime:1.14,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.33,highlightFadeDuration:fadeDuration)
-        let duringCatchUp = try XCTUnwrap(glyph.visual).activeAlpha
-        XCTAssertLessThan(duringCatchUp,initial)
-        XCTAssertGreaterThanOrEqual(duringCatchUp,0.55)
-        node.update(now:1.27,media:2.1,floatTime:1.27,active:false,alpha:1,background:false,config:config,highlightHold:true,highlightCatchUpProgress:0.64,highlightFadeDuration:fadeDuration)
-        let lateCatchUp = try XCTUnwrap(glyph.visual).activeAlpha
-        XCTAssertGreaterThanOrEqual(lateCatchUp,0.55)
-
-        node.update(now:1.28,media:2.1,floatTime:1.28,active:false,alpha:1,background:false,config:config)
-        let released = try XCTUnwrap(glyph.visual).activeAlpha
-        XCTAssertLessThan(released,duringCatchUp)
-        node.update(now:1.6,media:4,floatTime:1.6,active:false,alpha:1,background:false,config:config)
-        let tail = try XCTUnwrap(glyph.visual).activeAlpha
-        XCTAssertEqual(tail,0,accuracy:0.001)
+        for delay in [0.0, 0.18] {
+            config.motion.exitFadeDelay = delay
+            let node = LineNode(layout, config: config, previous: nil, now: 0)
+            let glyph = try XCTUnwrap(node.words.first?.glyphs.first)
+            func update(_ now: Double, active: Bool, catchingUp: Bool, seek: Bool = false) throws -> Double {
+                node.update(
+                    now: now, media: 1 + now, floatTime: 1, active: active, alpha: 1,
+                    background: false, config: config, seek: seek, highlightHold: catchingUp
+                )
+                return try XCTUnwrap(glyph.visual).activeAlpha
+            }
+            let playing = try update(0, active: true, catchingUp: false, seek: true)
+            XCTAssertEqual(try update(0.99, active: true, catchingUp: false), playing, accuracy: 0.001)
+            let exit = try update(1, active: false, catchingUp: true)
+            let duringDelay = try update(1.09, active: false, catchingUp: true)
+            XCTAssertEqual(exit, playing, accuracy: 0.001)
+            if delay == 0 {
+                XCTAssertLessThan(duringDelay, exit)
+            } else {
+                XCTAssertEqual(duringDelay, exit, accuracy: 0.001)
+            }
+            let beforeRelease = try update(1.23, active: false, catchingUp: true)
+            let afterRelease = try update(1.23, active: false, catchingUp: false)
+            XCTAssertLessThan(beforeRelease, exit)
+            XCTAssertEqual(afterRelease, beforeRelease, accuracy: 0.001)
+            XCTAssertEqual(try update(1.5, active: false, catchingUp: false), 0, accuracy: 0.001)
+        }
     }
 
-    @MainActor func testExitCatchUpStaysSharpBeforeBlurReturns() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
-        try view.load(ttml:fixture,playing:true,hostTime:0)
-        view.render(at:2.3)
-        let exit = view.render(at:2.41)
-        let catchUp = view.render(at:2.55)
-        view.render(at:2.71)
-        let afterCatchUp = view.render(at:3.1)
+    @MainActor func testExitBlurUsesTheConfiguredDelayEvenDuringWordCatchUp() throws {
+        for delay in [0.0, 0.18] {
+            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
+            view.automaticDisplayUpdates = false
+            view.configuration.motion.exitBlurDelay = delay
+            try view.load(ttml: fixture, playing: true, hostTime: 0)
 
-        XCTAssertEqual(exit.groups[0].blur,0,accuracy:0.001)
-        XCTAssertEqual(catchUp.groups[0].blur,0,accuracy:0.001)
-        XCTAssertGreaterThan(afterCatchUp.groups[0].blur,0.001)
+            let playing = view.render(at: 2.3)
+            XCTAssertTrue(playing.groups[0].active)
+            XCTAssertEqual(playing.groups[0].blur, 0, accuracy: 0.001)
+            let exit = view.render(at: 2.41)
+            let catchingUp = view.render(at: 2.55)
+            XCTAssertEqual(exit.groups[0].blur, 0, accuracy: 0.001)
+            XCTAssertLessThan(catchingUp.groups[0].y, exit.groups[0].y)
+            XCTAssertGreaterThan(catchingUp.groups[0].maskPosition, exit.groups[0].maskPosition)
+            if delay == 0 {
+                XCTAssertGreaterThan(catchingUp.groups[0].blur, 0.001)
+            } else {
+                XCTAssertEqual(catchingUp.groups[0].blur, 0, accuracy: 0.001)
+            }
+            XCTAssertGreaterThan(view.render(at: 2.66).groups[0].blur, 0.001)
+        }
     }
 
     @MainActor func testBackgroundRevealIsContinuousAndDoesNotOvershoot() throws {
@@ -847,7 +889,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let stillBrowsing = view.render(at:3)
         XCTAssertFalse(stillBrowsing.following)
         for i in stillBrowsing.groups.indices { XCTAssertEqual(stillBrowsing.groups[i].y,before.groups[i].y,accuracy:0.02) }
-        view.setPointerInside(false,hostTime:3)
+        view.updatePointerLocation(CGPoint(x: -1, y: -1), hostTime: 3)
         XCTAssertFalse(view.render(at:6.99).following)
         let start = view.render(at:7)
         XCTAssertTrue(start.following)
@@ -905,7 +947,8 @@ final class BehaviorRegressionTests: XCTestCase {
     func testExitHighlightFadesImmediatelyAndHasNoTailAfterDeadline() throws {
         let word = LyricWord(sourceID:"w",text:"Glow",range:.init(0,4))
         let line = LyricLine(sourceID:"l",range:.init(0,4),words:[word],isWordTimed:true)
-        let config = LyricsConfiguration()
+        var config = LyricsConfiguration()
+        config.motion.exitFadeDelay = 0
         let layout = TextLayoutEngine().group(PreparedGroup(source:.init(main:line),main:line,background:nil),width:760,config:config,dynamic:true,hasDuet:false).main
         let node = LineNode(layout,config:config,previous:nil,now:0)
         node.update(now:0,media:2,floatTime:2,active:true,alpha:1,background:false,config:config,seek:true)
@@ -971,6 +1014,50 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(during.glowOpacity,0)
         XCTAssertGreaterThan(during.glowRadius,0)
         XCTAssertEqual(during.glowColor,pal.emphasisGlow)
+
+        node.update(now: 1.5, media: 1.5, floatTime: 1.5, active: true, alpha: 1, background: true, config: config)
+        let backingVocal = try XCTUnwrap(glyph.visual)
+        XCTAssertEqual(backingVocal.glowOpacity, during.glowOpacity / 2, accuracy: 0.0001)
+        XCTAssertEqual(backingVocal.glowRadius, during.glowRadius, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testInactiveRowScaleShrinksOnlyTheInactiveRowsDuringPlayback() throws {
+        let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'>One</p><p begin='4s' end='8s'>Two</p></div></body></tt>".utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+        view.automaticDisplayUpdates = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.effects.inactiveRowScale = 0.88
+        try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
+
+        let scaled = view.render(at: 0.1)
+        XCTAssertEqual(scaled.groups[0].scale, 1, accuracy: 0.001)
+        XCTAssertEqual(scaled.groups[1].scale, 0.88, accuracy: 0.001)
+        view.configuration.effects.isInactiveRowScaleEnabled = false
+        let unscaled = view.render(at: 0.2)
+        XCTAssertEqual(unscaled.groups[0].scale, 1, accuracy: 0.001)
+        XCTAssertEqual(unscaled.groups[1].scale, 1, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testInactiveRowBrightnessIgnoresTheInactiveRowScaleSwitch() throws {
+        let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'>One</p><p begin='4s' end='8s'>Two</p></div></body></tt>".utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+        view.automaticDisplayUpdates = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.effects.inactiveRowScale = 0.80
+        try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
+
+        _ = view.render(at: 0.1)
+        let scaledAlphas = view.groupFocusAlphas
+        XCTAssertEqual(scaledAlphas[0], 1, accuracy: 0.001)
+        XCTAssertEqual(scaledAlphas[1], 0, accuracy: 0.001)
+
+        view.configuration.effects.isInactiveRowScaleEnabled = false
+        let unscaled = view.render(at: 0.2)
+        XCTAssertEqual(unscaled.groups[0].scale, 1, accuracy: 0.001)
+        XCTAssertEqual(unscaled.groups[1].scale, 1, accuracy: 0.001)
+        XCTAssertEqual(view.groupFocusAlphas, scaledAlphas)
     }
 
     func testLineNodeDiscardContentReleasesGlyphs() throws {
@@ -1063,7 +1150,7 @@ final class BehaviorRegressionTests: XCTestCase {
         // User scrolls and lifts finger at t=2.0.
         view.scroll(by: 120, hostTime: 2.0)
         _ = view.render(at: 2.0)
-        view.setPointerInside(false, hostTime: 2.0)
+        view.updatePointerLocation(CGPoint(x: -1, y: -1), hostTime: 2.0)
         // Still sharp at t=5.5 (3.5s after lifting finger, < 4.0s resume delay).
         let browsing = view.render(at: 5.5)
         XCTAssertFalse(browsing.following)
@@ -1090,6 +1177,8 @@ final class BehaviorRegressionTests: XCTestCase {
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.effects.blurRadius = 1.5
+        view.configuration.effects.blurRowStep = 0.9
         view.configuration.effects.maxBlurRadius = 4.0
         try view.load(ttml: data, time: 11, playing: true, hostTime: 0)
         // Row 2 is active (offset 0). Let blur ramps settle.
@@ -1106,8 +1195,7 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertLessThan(next2, next3)
         // Distance 1 above and below the focus row get the same radius.
         XCTAssertEqual(prev, next1, accuracy: 0.001)
-        XCTAssertLessThan(next3, 4.0)
-        XCTAssertGreaterThan(next3, next2)
+        XCTAssertEqual(next3, 4.0, accuracy: 0.001)
     }
 
     @MainActor
@@ -1160,6 +1248,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.exitBlurDelay = 0
         view.configuration.effects.maxBlurRadius = 4.0
         view.configuration.effects.blurTransition = 0.40
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
@@ -1176,6 +1265,31 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(exiting.groups[1].blur, 0.2)
         XCTAssertTrue(view.blurredGroupIndices.contains(1))
         view.releaseRenderingResources()
+    }
+
+    @MainActor
+    func testInterludeStaysCenteredBetweenRowsDuringTheFocusSpring() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+        <p begin='0s' end='3s'>The upper line wraps at this viewport width</p>
+        <p begin='10s' end='13s'>下一行</p>
+        </div></body></tt>
+        """.utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 350, height: 680))
+        view.automaticDisplayUpdates = false
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
+        view.configuration.effects.inactiveRowScale = 0.88
+        try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
+        _ = view.render(at: 1.5)
+        _ = view.render(at: 2)
+        for time in [2.08, 2.14, 2.27, 2.6, 3.2] {
+            let frame = view.render(at: time)
+            let dots = try XCTUnwrap(frame.interlude)
+            let upperBottom = frame.groups[0].y + frame.groups[0].height
+            let lowerTop = frame.groups[1].y
+            XCTAssertEqual(dots.y - upperBottom, lowerTop - dots.y, accuracy: 0.001)
+        }
     }
 
     @MainActor

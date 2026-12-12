@@ -274,7 +274,8 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
     }
 
     public struct Appearance: Equatable, Hashable, Codable, Sendable {
-        /// Semantic palette; `nil` automatically resolves to `.dark` or `.light` matching the view's current appearance.
+        /// Automatic ink follows the window, except on additive shared surfaces
+        /// where it uses the light ink of the dark palette.
         public var palette: LyricsPalette? = nil
         /// Optional backdrop color composed behind lyric ink; `nil` is transparent.
         public var backdropColor: LyricsColor? = nil
@@ -319,7 +320,11 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Promotes mid-song interludes into the active focus slot by scrolling the finished line upward.
         public var focusesInterludeSlot: Bool = true
         /// Row exit fade duration (`0...1.5` s).
-        public var exitFade: Double = 0.28
+        public var exitFade: Double = 0.15
+        /// Time from the start of row exit to the start of highlight fade.
+        public var exitFadeDelay: Double = 0.08
+        /// Time from the start of row exit to the start of blur.
+        public var exitBlurDelay: Double = 0.2
         /// Outro exit travel spring duration in seconds (`0.2...1.5`), i.e. how long the
         /// lyrics take to travel out of the viewport once the last row has finished.
         public var outroExitDuration: Double = 1.2
@@ -337,7 +342,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             clickStagger: Double = 0.04,
             backgroundTransition: Double = 0.35,
             focusesInterludeSlot: Bool = true,
-            exitFade: Double = 0.28,
+            exitFade: Double = 0.15,
+            exitFadeDelay: Double = 0.08,
+            exitBlurDelay: Double = 0.2,
             outroExitDuration: Double = 1.2,
             catchUpMinimum: Double = 0.12,
             catchUpMaximum: Double = 0.28
@@ -352,65 +359,154 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.backgroundTransition = backgroundTransition
             self.focusesInterludeSlot = focusesInterludeSlot
             self.exitFade = exitFade
+            self.exitFadeDelay = exitFadeDelay
+            self.exitBlurDelay = exitBlurDelay
             self.outroExitDuration = outroExitDuration
             self.catchUpMinimum = catchUpMinimum
             self.catchUpMaximum = catchUpMaximum
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let defaults = Self()
+            self.init(
+                isSpringEnabled: try values.decode(Bool.self, forKey: .isSpringEnabled),
+                springDuration: try values.decode(Double.self, forKey: .springDuration),
+                springBounce: try values.decode(Double.self, forKey: .springBounce),
+                dynamicSpringDuration: try values.decode(Bool.self, forKey: .dynamicSpringDuration),
+                customPositionSpring: try values.decodeIfPresent(SpringParameters.self, forKey: .customPositionSpring),
+                resizeSpring: try values.decode(SpringParameters.self, forKey: .resizeSpring),
+                clickStagger: try values.decode(Double.self, forKey: .clickStagger),
+                backgroundTransition: try values.decode(Double.self, forKey: .backgroundTransition),
+                focusesInterludeSlot: try values.decode(Bool.self, forKey: .focusesInterludeSlot),
+                exitFade: try values.decode(Double.self, forKey: .exitFade),
+                exitFadeDelay: try values.decodeIfPresent(Double.self, forKey: .exitFadeDelay) ?? defaults.exitFadeDelay,
+                exitBlurDelay: try values.decodeIfPresent(Double.self, forKey: .exitBlurDelay) ?? defaults.exitBlurDelay,
+                outroExitDuration: try values.decode(Double.self, forKey: .outroExitDuration),
+                catchUpMinimum: try values.decode(Double.self, forKey: .catchUpMinimum),
+                catchUpMaximum: try values.decode(Double.self, forKey: .catchUpMaximum)
+            )
         }
     }
 
     public struct Effects: Equatable, Hashable, Codable, Sendable {
         public var highlightMode: LyricsHighlightMode = .smooth
         /// Soft sweep gradient width as a multiple of primary font size (`0.05...2.0`).
-        public var wordFadeWidth: Double = 0.5
+        public var wordFadeWidth: Double = 1.0
         /// Forces line-level timing presentation even for word-timed documents.
         public var forcesLineTiming: Bool = false
         /// Depth-of-field blur on non-focused rows.
         public var isBlurEnabled: Bool = true
-        /// Base blur radius in points (`0...20`).
-        public var blurRadius: Double = 1.5
-        /// Maximum blur radius cap for distant rows in points (`>= blurRadius`).
-        public var maxBlurRadius: Double = 8.0
+        /// Base blur radius in points (`0...40`).
+        public var blurRadius: Double = 1.25
+        /// Blur added per row away from the focused one, in points (`0...8`).
+        public var blurRowStep: Double = 1.25
+        /// Maximum blur radius cap for distant rows in points (`>= blurRadius`, `<= 64`).
+        public var maxBlurRadius: Double = 4.5
         /// Blur fade-in/out transition duration in seconds (`0...2.0`).
         public var blurTransition: Double = 0.42
-        /// Retained for source compatibility. The Metal renderer resolves every
-        /// row's blur from one shared Kawase pyramid each frame, so there is no
-        /// bitmap baking step to enable or disable.
+        /// Reuse a row's filtered Metal texture while all filter inputs are unchanged.
         public var bakesSettledBlur: Bool = true
-        /// Differential scaling between focused and inactive rows.
-        public var isScaleEnabled: Bool = true
+        /// Shrinks non-focused rows while playback is active.
+        public var isInactiveRowScaleEnabled: Bool = true
+        /// Scale of non-focused rows during playback (`0.80...1.0`); `1` matches the focused row.
+        public var inactiveRowScale: Double = 0.97
         /// Long-syllable emphasis scale and vertical lift.
         public var isEmphasisEnabled: Bool = true
         /// Long-syllable emphasis glow.
         public var isGlowEnabled: Bool = true
         /// Emphasis glow radius multiplier (`0...3.0`).
         public var glowRadiusScale: Double = 1.0
+        /// Radius in points of the finite light source. Larger sources soften the falloff at the stroke.
+        public var glowSourceRadius: Double = 2
+        /// Reach in points of the smooth tail window.
+        public var glowReach: Double = 150
+        /// Overall light exposure, applied after reconstruction.
+        public var glowExposure: Double = 2.6
 
         public init(
             highlightMode: LyricsHighlightMode = .smooth,
-            wordFadeWidth: Double = 0.5,
+            wordFadeWidth: Double = 1.0,
             forcesLineTiming: Bool = false,
             isBlurEnabled: Bool = true,
-            blurRadius: Double = 1.5,
-            maxBlurRadius: Double = 8.0,
+            blurRadius: Double = 1.25,
+            blurRowStep: Double = 1.25,
+            maxBlurRadius: Double = 4.5,
             blurTransition: Double = 0.42,
             bakesSettledBlur: Bool = true,
-            isScaleEnabled: Bool = true,
+            isInactiveRowScaleEnabled: Bool = true,
+            inactiveRowScale: Double = 0.97,
             isEmphasisEnabled: Bool = true,
             isGlowEnabled: Bool = true,
-            glowRadiusScale: Double = 1.0
+            glowRadiusScale: Double = 1.0,
+            glowSourceRadius: Double = 2,
+            glowReach: Double = 150,
+            glowExposure: Double = 2.6
         ) {
             self.highlightMode = highlightMode
             self.wordFadeWidth = wordFadeWidth
             self.forcesLineTiming = forcesLineTiming
             self.isBlurEnabled = isBlurEnabled
             self.blurRadius = blurRadius
+            self.blurRowStep = blurRowStep
             self.maxBlurRadius = maxBlurRadius
             self.blurTransition = blurTransition
             self.bakesSettledBlur = bakesSettledBlur
-            self.isScaleEnabled = isScaleEnabled
+            self.isInactiveRowScaleEnabled = isInactiveRowScaleEnabled
+            self.inactiveRowScale = inactiveRowScale
             self.isEmphasisEnabled = isEmphasisEnabled
             self.isGlowEnabled = isGlowEnabled
             self.glowRadiusScale = glowRadiusScale
+            self.glowSourceRadius = glowSourceRadius
+            self.glowReach = glowReach
+            self.glowExposure = glowExposure
+        }
+
+        private enum LegacyGlowKeys: String, CodingKey {
+            case glowHaze, glowIntensity, glowNearRadius, glowFarRadius, glowNearIntensity, glowFarIntensity
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let defaults = Self()
+            let legacy = try decoder.container(keyedBy: LegacyGlowKeys.self)
+            let near = try legacy.decodeIfPresent(Double.self, forKey: .glowNearIntensity)
+            let far = try legacy.decodeIfPresent(Double.self, forKey: .glowFarIntensity)
+            let oldExposure = try legacy.decodeIfPresent(Double.self, forKey: .glowIntensity)
+            let oldHaze = try legacy.decodeIfPresent(Double.self, forKey: .glowHaze)
+            let oldNearRadius = try legacy.decodeIfPresent(Double.self, forKey: .glowNearRadius)
+            let oldFarRadius = try legacy.decodeIfPresent(Double.self, forKey: .glowFarRadius)
+            // Keep the calibration used when these legacy controls were saved.
+            let migratedExposure = near != nil || far != nil
+                ? 1.25 * ((near ?? 0.35) + (far ?? 0.60)) / 0.95
+                : oldExposure.map { 1.25 * $0 } ?? defaults.glowExposure
+            let migratedReach = oldFarRadius.map { $0 * 1.28 }
+                ?? oldHaze.map { 54 * ((1.5 + 0.8 * $0) / (1.5 + 0.8 * 1.4)) }
+                ?? defaults.glowReach
+            self.init(
+                highlightMode: try values.decode(LyricsHighlightMode.self, forKey: .highlightMode),
+                wordFadeWidth: try values.decode(Double.self, forKey: .wordFadeWidth),
+                forcesLineTiming: try values.decode(Bool.self, forKey: .forcesLineTiming),
+                isBlurEnabled: try values.decode(Bool.self, forKey: .isBlurEnabled),
+                blurRadius: try values.decode(Double.self, forKey: .blurRadius),
+                blurRowStep: try values.decodeIfPresent(Double.self, forKey: .blurRowStep) ?? defaults.blurRowStep,
+                maxBlurRadius: try values.decode(Double.self, forKey: .maxBlurRadius),
+                blurTransition: try values.decode(Double.self, forKey: .blurTransition),
+                bakesSettledBlur: try values.decode(Bool.self, forKey: .bakesSettledBlur),
+                isInactiveRowScaleEnabled: try values.decodeIfPresent(Bool.self, forKey: .isInactiveRowScaleEnabled)
+                    ?? defaults.isInactiveRowScaleEnabled,
+                inactiveRowScale: try values.decodeIfPresent(Double.self, forKey: .inactiveRowScale)
+                    ?? defaults.inactiveRowScale,
+                isEmphasisEnabled: try values.decode(Bool.self, forKey: .isEmphasisEnabled),
+                isGlowEnabled: try values.decode(Bool.self, forKey: .isGlowEnabled),
+                glowRadiusScale: try values.decode(Double.self, forKey: .glowRadiusScale),
+                glowSourceRadius: try values.decodeIfPresent(Double.self, forKey: .glowSourceRadius)
+                    ?? oldNearRadius.map { min(18, max(1.5, $0 * 0.625)) } ?? defaults.glowSourceRadius,
+                glowReach: try values.decodeIfPresent(Double.self, forKey: .glowReach)
+                    ?? min(200, max(16, migratedReach)),
+                glowExposure: try values.decodeIfPresent(Double.self, forKey: .glowExposure)
+                    ?? min(6, max(0, migratedExposure))
+            )
         }
     }
 
@@ -498,16 +594,16 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Delay in seconds after manual scrolling ends before auto-resuming follow mode; `nil` disables auto-resume.
         public var browseResumeDelay: Double? = 4.0
         /// Delay before restoring non-focus blur after pointer exits on macOS (`0...5.0` s).
-        public var pointerExitDelay: Double = 0
+        public var pointerExitDelay: Double = 0.1
         /// Shows a subtle hover background behind hovered rows on macOS.
-        public var showsHoverBackground: Bool = true
+        public var showsHoverBackground: Bool = false
         /// Shows rounded tap highlight feedback on row tap/press; `nil` adapts to platform (`true` on iOS, `false` on macOS).
         public var showsTapHighlight: Bool? = nil
 
         public init(
             browseResumeDelay: Double? = 4.0,
-            pointerExitDelay: Double = 0,
-            showsHoverBackground: Bool = true,
+            pointerExitDelay: Double = 0.1,
+            showsHoverBackground: Bool = false,
             showsTapHighlight: Bool? = nil
         ) {
             self.browseResumeDelay = browseResumeDelay
@@ -805,7 +901,15 @@ extension LyricsConfiguration {
     }
 
     var resolvedExitFade: Double {
-        motion.exitFade.isFinite ? min(1.5, max(0, motion.exitFade)) : 0.28
+        motion.exitFade.isFinite ? min(1.5, max(0, motion.exitFade)) : Motion().exitFade
+    }
+
+    var resolvedExitFadeDelay: Double {
+        motion.exitFadeDelay.isFinite ? min(2, max(0, motion.exitFadeDelay)) : Motion().exitFadeDelay
+    }
+
+    var resolvedExitBlurDelay: Double {
+        motion.exitBlurDelay.isFinite ? min(2, max(0, motion.exitBlurDelay)) : Motion().exitBlurDelay
     }
 
     var resolvedCatchUpMinimum: Double {
@@ -819,25 +923,47 @@ extension LyricsConfiguration {
     }
 
     var resolvedWordFadeWidth: Double {
-        effects.wordFadeWidth.isFinite ? min(2.0, max(0.05, effects.wordFadeWidth)) : 0.5
+        effects.wordFadeWidth.isFinite ? min(2.0, max(0.05, effects.wordFadeWidth)) : 1.0
     }
 
     var resolvedBlurRadius: Double {
-        effects.blurRadius.isFinite ? min(20, max(0, effects.blurRadius)) : 1.5
+        effects.blurRadius.isFinite ? min(40, max(0, effects.blurRadius)) : Effects().blurRadius
+    }
+
+    var resolvedBlurRowStep: Double {
+        effects.blurRowStep.isFinite ? min(8, max(0, effects.blurRowStep)) : Effects().blurRowStep
     }
 
     var resolvedMaxBlurRadius: Double {
         let base = resolvedBlurRadius
-        let raw = effects.maxBlurRadius.isFinite ? effects.maxBlurRadius : 8.0
-        return max(base, min(30, raw))
+        let raw = effects.maxBlurRadius.isFinite ? effects.maxBlurRadius : Effects().maxBlurRadius
+        return max(base, min(64, raw))
     }
 
     var resolvedBlurTransition: Double {
         effects.blurTransition.isFinite ? min(2.0, max(0, effects.blurTransition)) : 0.42
     }
 
+    var resolvedInactiveRowScale: Double {
+        let scale = effects.inactiveRowScale.isFinite ? effects.inactiveRowScale : Effects().inactiveRowScale
+        return min(1.0, max(0.80, scale))
+    }
+
     var resolvedGlowRadiusScale: Double {
         effects.glowRadiusScale.isFinite ? min(3.0, max(0, effects.glowRadiusScale)) : 1.0
+    }
+
+    var resolvedGlowSourceRadius: Double {
+        effects.glowSourceRadius.isFinite ? min(18, max(0.5, effects.glowSourceRadius)) : 2
+    }
+
+    var resolvedGlowReach: Double {
+        let reach = effects.glowReach.isFinite ? min(200, max(16, effects.glowReach)) : Effects().glowReach
+        return min(200, reach * resolvedGlowRadiusScale)
+    }
+
+    var resolvedGlowExposure: Double {
+        effects.glowExposure.isFinite ? min(6, max(0, effects.glowExposure)) : Effects().glowExposure
     }
 
     // MARK: Behavior & Performance Resolution
@@ -877,7 +1003,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedPointerExitDelay: Double {
-        behavior.interaction.pointerExitDelay.isFinite ? min(5.0, max(0, behavior.interaction.pointerExitDelay)) : 0
+        behavior.interaction.pointerExitDelay.isFinite ? min(5.0, max(0, behavior.interaction.pointerExitDelay)) : InteractionBehavior().pointerExitDelay
     }
 
     var resolvedTapHighlight: Bool {

@@ -214,9 +214,11 @@ static inline float4 lyrics_blend_over(float4 dst, float4 src, int mode)
     const float3 d = lyrics_linear_to_gamma(dst.rgb / max(dst.a, 1e-5));
     const float3 s = lyrics_linear_to_gamma(src.rgb);
     const float sa = src.a;
+    // The canvas target is opaque: every path returns display space color at
+    // unit alpha, and transparency is carried by the layers drawn before it.
     if (mode == 1) {
-        const float3 c = min(float3(1.0), d + s * sa);
-        return float4(lyrics_gamma_to_linear(c), 1.0);
+        const float3 additive = min(float3(1.0), d + s * sa);
+        return float4(lyrics_gamma_to_linear(additive), 1.0);
     }
     const float3 blended = lyrics_blend_rgb(d, s, mode);
     const float3 c = sa * blended + (1.0 - sa) * d;
@@ -242,7 +244,8 @@ fragment float4 lyrics_blur_composite_blend(GlyphVaryings in [[stage_in]],
                                             float4 framebuffer [[color(0)]])
 {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    const float4 sampled = source.sample(linearSampler, in.uv) * opacity;
+    const float4 sampled = source.sample(linearSampler, in.local / in.size) * opacity;
+    if (sampled.a <= 1e-5) { return framebuffer; }
     // The blur pyramid stores premultiplied ink; the blend functions expect a
     // straight colour and apply the alpha themselves.
     const float alpha = max(sampled.a, 1e-5);
@@ -303,44 +306,13 @@ fragment float4 lyrics_downsample(GlyphVaryings in [[stage_in]],
     return result;
 }
 
-// 8-tap tent upsample: blended 50/50 over the finer level so the reconstructed
-// halo is smooth instead of showing the coarse level's texel grid.
-fragment float4 lyrics_upsample(GlyphVaryings in [[stage_in]],
-                                texture2d<float> source [[texture(0)]])
-{
-    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    const float2 texel = 1.0 / float2(source.get_width(), source.get_height());
-    const float2 uv = in.uv;
-    float4 result = source.sample(linearSampler, uv + texel * float2(-1.0, -1.0));
-    result += source.sample(linearSampler, uv + texel * float2( 0.0, -1.0)) * 2.0;
-    result += source.sample(linearSampler, uv + texel * float2( 1.0, -1.0));
-    result += source.sample(linearSampler, uv + texel * float2(-1.0,  0.0)) * 2.0;
-    result += source.sample(linearSampler, uv) * 4.0;
-    result += source.sample(linearSampler, uv + texel * float2( 1.0,  0.0)) * 2.0;
-    result += source.sample(linearSampler, uv + texel * float2(-1.0,  1.0));
-    result += source.sample(linearSampler, uv + texel * float2( 0.0,  1.0)) * 2.0;
-    result += source.sample(linearSampler, uv + texel * float2( 1.0,  1.0));
-    return result * 0.0625;
-}
-
-struct BlurCompositeUniforms {
-    float mixLevel;
-    float opacity;
-    float2 pad;
-};
-
 fragment float4 lyrics_blur_composite(GlyphVaryings in [[stage_in]],
-                                      texture2d<float> shallow [[texture(0)]],
-                                      texture2d<float> deep [[texture(1)]],
-                                      constant BlurCompositeUniforms &uniforms [[buffer(0)]])
+                                      texture2d<float> source [[texture(0)]],
+                                      constant float &opacity [[buffer(0)]])
 {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    const float4 a = shallow.sample(linearSampler, in.uv);
-    const float4 b = deep.sample(linearSampler, in.uv);
-    return mix(a, b, uniforms.mixLevel) * uniforms.opacity;
+    return source.sample(linearSampler, in.local / in.size) * opacity;
 }
-
-// MARK: - Emphasis glow
 
 // MARK: - Analytic SDF shapes (hover pill, interlude dots)
 
@@ -352,59 +324,97 @@ struct ShapeUniforms {
 // MARK: - Per-row Gaussian blur
 
 struct RowBlurUniforms {
-    float2 direction;   // (1, 0) horizontal, (0, 1) vertical
-    float spacing;      // texel distance between taps
-    float sigma;        // per-pass sigma in pixels
-    // Sampling is limited to the row that was filled: taps that fall outside
-    // would read memory the source pass never wrote.
-    float2 uvMin;
-    float2 uvMax;
+    float2 direction;
+    int tapCount;
 };
 
 fragment float4 lyrics_row_blur(GlyphVaryings in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
                                 constant RowBlurUniforms &uniforms [[buffer(0)]],
-                                constant float *weights [[buffer(1)]])
+                                constant float2 *samples [[buffer(1)]])
 {
-    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+    constexpr sampler linearSampler(coord::normalized, address::clamp_to_zero, filter::linear);
     const float2 texel = 1.0 / float2(source.get_width(), source.get_height());
     const float2 step = uniforms.direction * texel;
     float4 sum = float4(0.0);
-    float total = 0.0;
-    for (int tap = 0; tap < 9; ++tap) {
-        const float offset = (float(tap) - 4.0) * uniforms.spacing;
-        const float weight = weights[tap];
-        const float2 uv = clamp(in.uv + step * offset, uniforms.uvMin, uniforms.uvMax);
-        sum += source.sample(linearSampler, uv) * weight;
-        total += weight;
+    for (int tap = 0; tap < uniforms.tapCount; ++tap) {
+        const float2 sample = samples[tap];
+        sum += source.sample(linearSampler, in.uv + step * sample.x) * sample.y;
     }
-    return sum / max(total, 1e-5);
+    return sum;
 }
 
-// Writes transparent black; used to bound a discarded scratch target.
-fragment float4 lyrics_solid_fragment(GlyphVaryings in [[stage_in]],
-                                      constant float4 &color [[buffer(0)]])
+// MARK: Emphasis glow
+
+// Cubic B-spline reconstruction has a continuous slope across texel
+// boundaries. Group adjacent spline weights for four bilinear lookups.
+static inline float4 lyrics_sample_halo(texture2d<float> halo, float2 uv)
 {
-    return color;
+    constexpr sampler linearSampler(coord::normalized, address::clamp_to_zero, filter::linear);
+    const float2 size = float2(halo.get_width(), halo.get_height());
+    const float2 grid = uv * size - 0.5;
+    const float2 index = floor(grid);
+    const float2 t = grid - index;
+    const float2 u = 1.0 - t;
+    const float2 w0 = u * u * u / 6.0;
+    const float2 w1 = (4.0 + t * t * (3.0 * t - 6.0)) / 6.0;
+    const float2 w2 = (4.0 + u * u * (3.0 * u - 6.0)) / 6.0;
+    const float2 w3 = t * t * t / 6.0;
+    const float2 lowerWeight = w0 + w1;
+    const float2 upperWeight = w2 + w3;
+    const float2 lower = (index - 0.5 + w1 / lowerWeight) / size;
+    const float2 upper = (index + 1.5 + w3 / upperWeight) / size;
+    const float4 a = halo.sample(linearSampler, lower);
+    const float4 b = halo.sample(linearSampler, float2(upper.x, lower.y));
+    const float4 c = halo.sample(linearSampler, float2(lower.x, upper.y));
+    const float4 d = halo.sample(linearSampler, upper);
+    return lowerWeight.y * (a * lowerWeight.x + b * upperWeight.x)
+         + upperWeight.y * (c * lowerWeight.x + d * upperWeight.x);
 }
 
-// MARK: Emphasis glow composite
-
-struct GlowCompositeUniforms {
-    float intensity;
-    float mix;
-    float2 pad;
-};
+fragment float4 lyrics_glow_accumulate(GlyphVaryings in [[stage_in]],
+                                       texture2d<float> coarse [[texture(0)]],
+                                       constant float &weight [[buffer(0)]])
+{
+    return lyrics_sample_halo(coarse, in.uv) * weight;
+}
 
 fragment float4 lyrics_glow_composite(GlyphVaryings in [[stage_in]],
-                                      texture2d<float> shallow [[texture(0)]],
-                                      texture2d<float> deep [[texture(1)]],
-                                      constant GlowCompositeUniforms &uniforms [[buffer(0)]])
+                                      texture2d<float> halo [[texture(0)]],
+                                      constant float &exposure [[buffer(0)]])
 {
-    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    const float4 a = shallow.sample(linearSampler, in.uv);
-    const float4 b = deep.sample(linearSampler, in.uv);
-    return mix(a, b, uniforms.mix) * uniforms.intensity;
+    // Transparent surface: leave a bounded premultiplied halo for the host.
+    const float4 light = lyrics_sample_halo(halo, in.local / in.size) * exposure;
+    return light / (1.0 + light.a);
+}
+
+fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
+                                            texture2d<float> halo [[texture(0)]],
+                                            constant float &exposure [[buffer(0)]],
+                                            float4 framebuffer [[color(0)]])
+{
+    const float4 light = lyrics_sample_halo(halo, in.local / in.size);
+    const float strength = light.a * exposure;
+    if (strength <= 1e-5) { return framebuffer; }
+    const float3 tint = light.rgb / light.a;
+    const float3 dst = max(framebuffer.rgb / max(framebuffer.a, 1e-5), float3(0.0));
+
+    // Approximate perceptual contrast with a square root. The toe keeps
+    // weak tails proportional to emitted energy even over black pixels.
+    const float toe = 0.055;
+    const float peak = max3(tint.r, tint.g, tint.b);
+    // Dark palettes can cast a soft shadow. A luminous tint only lifts
+    // channels, leaving an already bright lyric stroke intact.
+    const float3 limit = peak < 0.10 ? min(dst, tint) : max(dst, tint);
+    const float3 start = sqrt(dst + toe);
+    const float3 delta = sqrt(limit + toe) - start;
+    const float room = abs(lyrics_luminance(delta));
+
+    // Reserve headroom and roll into it smoothly. Outside the core this
+    // approaches the same contrast gain on both dim and bright backdrops.
+    const float gain = strength / (max(room, 0.10) + strength / 0.75);
+    const float3 lifted = start + delta * gain;
+    return float4(max(float3(0.0), lifted * lifted - toe) * framebuffer.a, framebuffer.a);
 }
 
 // MARK: Offscreen capture
@@ -422,8 +432,7 @@ fragment float4 lyrics_present_fragment(GlyphVaryings in [[stage_in]],
     return float4(encoded * sampleValue.a, sampleValue.a);
 }
 
-fragment float4 lyrics_sdf_fragment(GlyphVaryings in [[stage_in]],
-                                    constant ShapeUniforms &uniforms [[buffer(0)]])
+static inline float4 lyrics_sdf_ink(GlyphVaryings in, constant ShapeUniforms &uniforms)
 {
     const float2 halfSize = in.size * 0.5;
     const float2 p = in.local - halfSize;
@@ -437,4 +446,20 @@ fragment float4 lyrics_sdf_fragment(GlyphVaryings in [[stage_in]],
     const float aa = max(fwidth(distance), 1e-5);
     const float coverage = 1.0 - smoothstep(-aa, aa, distance);
     return float4(uniforms.color.rgb, uniforms.color.a * coverage * uniforms.params.z);
+}
+
+fragment float4 lyrics_sdf_fragment(GlyphVaryings in [[stage_in]],
+                                    constant ShapeUniforms &uniforms [[buffer(0)]])
+{
+    return lyrics_sdf_ink(in, uniforms);
+}
+
+/// Pills and interlude dots follow the surface blend mode, the same way the
+/// glyphs do.
+fragment float4 lyrics_sdf_fragment_blend(GlyphVaryings in [[stage_in]],
+                                          constant ShapeUniforms &uniforms [[buffer(0)]],
+                                          constant BlendUniforms &blend [[buffer(1)]],
+                                          float4 framebuffer [[color(0)]])
+{
+    return lyrics_blend_over(framebuffer, lyrics_sdf_ink(in, uniforms), blend.mode);
 }

@@ -66,16 +66,21 @@
 | `palette` | `LyricsPalette` | 见第 2 节 | 语义色调色板 |
 | `backdropColor` | `LyricsColor?` | `nil` | 可选背景底色，合成在歌词通道之后 |
 | `blendOpacity` | `Double` | `1` | 歌词通道整体透明度倍率（不影响遮罩 alpha） |
-| `inactiveRowOpacity` | `Double` | `1` | 播放期间非焦点行的透明度倍率；使用 `.plusLighter` 等混合模式时可适当调低以拉出层次 |
+| `inactiveRowOpacity` | `Double` | `0.8` | 播放期间非焦点行的透明度倍率；使用 `.plusLighter` 等混合模式时可适当调低以拉出层次 |
 | `blendMode` | `LyricsBlendMode` | `.automatic` | 整体墨水混合模式 |
 | `channelBlend` | `LyricsChannelBlendConfiguration` | 全 `nil` | 按 `inactive` / `current` / `highlight` 通道单独覆盖混合模式 |
 | `highlightMode` | `HighlightMode` | `.smooth` | `.smooth` 平滑扫亮或 `.discrete` 离散逐字 |
 | `emphasis` | `Bool` | `true` | 长音节重音缩放与上浮 |
 | `glow` | `Bool` | `true` | 长音节重音辉光 |
 | `glowRadiusScale` | `Double` | `1` | 辉光半径倍率 |
+| `glowSourceRadius` | `Double` | `2` | 有限光源半径，单位 pt，范围 `0.5...18` |
+| `glowReach` | `Double` | `150` | 反平方余光的渐隐距离，单位 pt，范围 `16...200` |
+| `glowExposure` | `Double` | `2.60` | 辉光强度，范围 `0...6` |
 | `blur` | `Bool` | `true` | 非焦点行景深模糊 |
-| `bakesSettledBlur` | `Bool` | `true` | 为源码兼容保留。Metal 渲染器每帧从共享模糊金字塔解析每行半径，没有位图烘焙步骤 |
-| `scale` | `Bool` | `true` | 焦点行与非焦点行的缩放差异 |
+| `effects.blurRowStep` | `Double` | `1.25` | 每远离焦点一行增加的模糊半径，单位 pt |
+| `bakesSettledBlur` | `Bool` | `true` | 稳定行复用已滤波的 GPU 纹理。关闭后每帧重算，便于对照画面和性能 |
+| `effects.isInactiveRowScaleEnabled` | `Bool` | `true` | 播放时缩小非焦点行，焦点行保持原始字号；只改变字号，不影响非焦点行的明暗 |
+| `effects.inactiveRowScale` | `Double` | `0.97` | 非焦点行相对焦点行的大小，范围 `0.80...1.0`；`1.0` 时两行同高 |
 | `spring` | `Bool` | `true` | 使用弹簧滚动；关闭时直接定位 |
 
 ### 位置弹簧
@@ -139,17 +144,19 @@ LyricsColor(0.95, 0.98, 1.0, alpha: 1, displayP3: true)
 
 | 属性 | 默认值 | 说明 |
 |---|---|---|
-| `blurRadius` | `2.25` | 邻近非焦点行的基础模糊半径 |
+| `blurRadius` | `1.25` | 邻近非焦点行的基础模糊半径 |
 | `maximumBlurRadius` | `4.5` | 远离焦点行的最大模糊半径上限 |
-| `blurTransition` | `0.45` | 模糊渐入/渐出过渡时长（秒） |
-| `pointerExitDelay` | `0` | 指针移出后恢复模糊的延迟（秒，macOS） |
+| `blurTransition` | `0.42` | 模糊渐入/渐出过渡时长（秒） |
+| `pointerExitDelay` | `0.1` | 指针移出后恢复模糊的延迟（秒，macOS） |
 | `browseResumeDelay` | `4.0` | 手动滚动停止后恢复自动跟随与模糊的等待时长（秒） |
 | `dynamicSpringDuration` | `true` | 按当前活跃行折行数动态调节滚动弹簧时长 |
-| `focusInterludeSlot` | `false` | 间奏期间将已唱完的上一行向上推离焦点，让间奏点占据主焦点位（贴近 iOS Apple Music 风格） |
-| `clickStagger` | `0.055` | 点击跳转时逐行级联启动间隔（秒） |
+| `focusInterludeSlot` | `true` | 间奏期间将已唱完的上一行向上推离焦点，让间奏点占据主焦点位（贴近 iOS Apple Music 风格） |
+| `clickStagger` | `0.04` | 点击跳转时逐行级联启动间隔（秒） |
 | `backgroundTransition` | `0.35` | 伴唱行展开/收缩时长（秒） |
 | `resizeSpring` | `SpringParameters(mass: 1, damping: 22, stiffness: 120, soft: true)` | 尺寸变化重排时使用的临界阻尼弹簧 |
-| `exitFade` | `0.28` | 行退场淡出时长（秒） |
+| `exitFade` | `0.15` | 行退场高亮淡出时长（秒） |
+| `exitFadeDelay` | `0.08` | 从歌词开始退场到高亮开始淡出的延迟（秒，`0...2`） |
+| `exitBlurDelay` | `0.2` | 从歌词开始退场到开始模糊的延迟（秒，`0...2`） |
 | `catchUpMinimum` | `0.12` | 行尾高亮补齐最短时长（秒） |
 | `catchUpMaximum` | `0.28` | 行尾高亮补齐最长时长（秒） |
 | `highlightAnticipation` | `0.12` | 词间标注空隙内的有界前向预测上限（秒） |

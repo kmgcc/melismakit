@@ -5,6 +5,69 @@ import XCTest
 /// Phase 2 verification tests for 1.0 configuration ergonomics, Codable round-trip,
 /// runtime ID stability, SwiftUI controller/player zero-redraw guarantees, and Reduce Motion.
 final class Phase2CoreAPITests: XCTestCase {
+    func testPreDelayPresetPreservesExistingSettings() throws {
+        var original = LyricsConfiguration()
+        original.motion.exitFade = 0.52
+        original.effects.glowRadiusScale = 2
+        let encoded = try JSONEncoder().encode(original)
+        var preset = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var motion = try XCTUnwrap(preset["motion"] as? [String: Any])
+        motion.removeValue(forKey: "exitFadeDelay")
+        motion.removeValue(forKey: "exitBlurDelay")
+        motion["exitFadeLead"] = 0.32
+        preset["motion"] = motion
+        var effects = try XCTUnwrap(preset["effects"] as? [String: Any])
+        for field in ["blurRowStep", "glowSourceRadius", "glowReach", "glowExposure", "isInactiveRowScaleEnabled", "inactiveRowScale"] {
+            effects.removeValue(forKey: field)
+        }
+        preset["effects"] = effects
+
+        let data = try JSONSerialization.data(withJSONObject: preset)
+        let decoded = try JSONDecoder().decode(LyricsConfiguration.self, from: data)
+        XCTAssertEqual(decoded, original)
+    }
+
+    func testLegacyGlowPresetCarriesTheExposureAndRelativeHazeForward() throws {
+        let defaults = LyricsConfiguration.Effects()
+        let encoded = try JSONEncoder().encode(defaults)
+        var effects = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for field in ["inactiveRowScale", "glowSourceRadius", "glowReach", "glowExposure"] {
+            effects.removeValue(forKey: field)
+        }
+        effects["glowIntensity"] = 2.0
+        effects["glowHaze"] = 0.0
+
+        let data = try JSONSerialization.data(withJSONObject: effects)
+        let decoded = try JSONDecoder().decode(LyricsConfiguration.Effects.self, from: data)
+        XCTAssertEqual(decoded.glowExposure, 2.5, accuracy: 0.0001)
+        XCTAssertEqual(decoded.glowReach, 54 * (1.5 / 2.62), accuracy: 0.0001)
+        XCTAssertEqual(decoded.glowSourceRadius, defaults.glowSourceRadius)
+        XCTAssertEqual(decoded.inactiveRowScale, defaults.inactiveRowScale)
+    }
+
+    func testTunedGlowDefaultsAndExtendedRangesReachTheRenderer() {
+        var config = LyricsConfiguration()
+        XCTAssertEqual(config.resolvedGlowExposure, 2.6)
+        XCTAssertEqual(config.resolvedGlowSourceRadius, 2)
+        XCTAssertEqual(config.resolvedGlowReach, 150)
+
+        config.effects.glowSourceRadius = 0.5
+        config.effects.glowReach = 200
+        XCTAssertEqual(config.resolvedGlowSourceRadius, 0.5)
+        XCTAssertEqual(config.resolvedGlowReach, 200)
+    }
+
+    func testInactiveRowScaleClampsToShrinkRange() {
+        var config = LyricsConfiguration()
+        XCTAssertEqual(config.resolvedInactiveRowScale, 0.97)
+        XCTAssertTrue(config.effects.isInactiveRowScaleEnabled)
+
+        config.effects.inactiveRowScale = 1.4
+        XCTAssertEqual(config.resolvedInactiveRowScale, 1.0)
+        config.effects.inactiveRowScale = 0.2
+        XCTAssertEqual(config.resolvedInactiveRowScale, 0.80)
+    }
+
     func testConfigurationCodableRoundTripCoversAllGroups() throws {
         var config = LyricsConfiguration()
         config.typography.fontFamily = "Inter"
@@ -56,10 +119,14 @@ final class Phase2CoreAPITests: XCTestCase {
         config.effects.maxBlurRadius = 6.0
         config.effects.blurTransition = 0.5
         config.effects.bakesSettledBlur = false
-        config.effects.isScaleEnabled = false
+        config.effects.isInactiveRowScaleEnabled = false
+        config.effects.inactiveRowScale = 0.86
         config.effects.isEmphasisEnabled = false
         config.effects.isGlowEnabled = false
         config.effects.glowRadiusScale = 1.5
+        config.effects.glowSourceRadius = 9
+        config.effects.glowReach = 56
+        config.effects.glowExposure = 0.90
 
         config.content.showsTranslation = false
         config.content.showsRomanization = false

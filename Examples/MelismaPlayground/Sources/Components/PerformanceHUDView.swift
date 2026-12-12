@@ -28,7 +28,6 @@ final class LyricsPerformanceStore: ObservableObject {
         var blurredRows: Int = 0
         var maxBlurRadius: Double = 0
         var settledBlurRows: Int = 0
-        var emphasizedRows: Int = 0
         var scaledRows: Int = 0
         var phase: LyricsPlaybackPhase = .empty
         var following: Bool = true
@@ -94,8 +93,7 @@ final class LyricsPerformanceStore: ObservableObject {
             blurredRows: groups.filter { $0.blur > 0.01 }.count,
             maxBlurRadius: groups.map(\.blur).max() ?? 0,
             settledBlurRows: groups.filter { !$0.active && $0.blur > 0.01 }.count,
-            emphasizedRows: groups.filter { $0.scale > 1.001 }.count,
-            scaledRows: groups.filter { abs($0.scale - 1) > 0.001 }.count,
+            scaledRows: groups.filter { $0.scale < 0.999 }.count,
             phase: frame.timeline.phase,
             following: frame.following,
             contentOpacity: frame.contentOpacity,
@@ -180,7 +178,7 @@ struct PerformanceHUDView: View {
             Divider()
             row("帧率", s.hasFrames ? String(format: "%.0f fps", s.fps) : "—", tint: fpsColor)
             row(
-                "末帧耗时",
+                "CPU 末帧",
                 s.hasFrames ? String(format: "%.2f ms", s.lastMs) : "—",
                 tint: frameTimeColor(s.lastMs, warn: 2.5, hot: 8.0)
             )
@@ -212,11 +210,11 @@ struct PerformanceHUDView: View {
                 }
             }
             row(
-                "GPU 耗时",
+                "GPU 整帧",
                 String(format: "%.2f ms", s.gpuMilliseconds),
                 tint: frameTimeColor(s.gpuMilliseconds, warn: 2.0, hot: 4.16)
             )
-            row("绘制调用", "\(s.drawCalls)")
+            row("歌词绘制调用", "\(s.drawCalls)")
             row("字形图集", formatBytes(s.glyphAtlasBytes) + " / \(s.glyphAtlasPages) 页")
             row("字形缓存", formatBytes(s.glyphCacheBytes), tint: cacheColor)
             row("缓存未命中", "\(s.glyphCacheMisses)", tint: s.glyphCacheMisses > 200 ? .orange : .primary)
@@ -233,11 +231,8 @@ struct PerformanceHUDView: View {
                     tint: s.maxBlurRadius > 10 ? .orange : .primary
                 )
             }
-            if config.effects.isGlowEnabled {
-                row("强调行", "\(s.emphasizedRows)")
-            }
-            if config.effects.isScaleEnabled {
-                row("缩放行", "\(s.scaledRows)")
+            if config.effects.isInactiveRowScaleEnabled {
+                row("缩小行", "\(s.scaledRows)")
             }
             if config.appearance.compositing.isOpaqueSurface || config.appearance.compositing.surfaceBlendMode != .normal {
                 row(

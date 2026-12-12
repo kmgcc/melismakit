@@ -23,7 +23,7 @@ let package = Package(
         .executableTarget(name: "MelismaKitDemo", dependencies: ["MelismaKit", "MelismaBackground"], resources: [.copy("Resources")]),
         .target(name: "MelismaKitBenchCore", dependencies: ["MelismaKit"]),
         .executableTarget(name: "MelismaKitProbe", dependencies: ["MelismaKit", "MelismaKitBenchCore"]),
-        .executableTarget(name: "MelismaKitBench", dependencies: ["MelismaKit", "MelismaKitBenchCore"]),
+        .executableTarget(name: "MelismaKitBench", dependencies: ["MelismaKit", "MelismaKitBenchCore", "MelismaStage", "MelismaBackground"]),
         .executableTarget(name: "MelismaKitParity", dependencies: ["MelismaKit", "MelismaKitBenchCore"]),
         .testTarget(name: "MelismaModelTests", dependencies: ["MelismaModel"]),
         .testTarget(name: "MelismaTTMLTests", dependencies: ["MelismaModel", "MelismaTTML"]),

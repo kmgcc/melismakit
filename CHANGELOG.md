@@ -6,6 +6,7 @@
 
 ### 变更
 
+- 高亮淡出和模糊随歌词退场开始。可分别用 `motion.exitFadeDelay` 和 `motion.exitBlurDelay` 推迟起点，默认均为 `0 s`。
 - 尾奏退场改为跟随末行自身的结束：默认 `hideDelay` 由 `2.0` 调整为 `0`，末行高亮落定的这一帧即开始上移退场，`hideDelay` 保留为额外停留配置。
 - 退场位移改为独立的临界阻尼弹簧，时长由新增的 `LyricsMotionConfiguration.outroExitDuration` 控制（默认 `0.5 s`，钳制 `0.2...1.5`，按 `ω = 4.74 / 时长` 换算，先加速再减速、不过冲）；与 `outro.fadeDuration` 解耦，调大淡出时长不再把上移拖慢。不透明度在行程前半段保持 `1`，后半段随行程收束到 `0`。
 
@@ -18,7 +19,10 @@
 
 ### 变更
 
-- 渲染层换成单条 Metal 管线：字形掩膜进 `.r8Unorm` 图集实例化绘制，逐字扫光与重音辉光在着色器里解析合成，非焦点行的景深模糊由共享的 Dual Kawase 金字塔一次生成，半径连续插值。
+- 渲染层换成单条 Metal 管线：字形掩膜进 `.r8Unorm` 图集实例化绘制，逐字扫光在着色器里解析合成，重音辉光通过多尺度滤波重建反平方衰减，可调整光源半径、扩散距离和曝光。
+- 非焦点行的景深模糊逐行独立计算：半径大时降到 1/2 或 1/4 分辨率做可分离高斯（1/4 路径按 1/2、1/4 逐级降采样），取样点钳制在该行已写区域内，宽半径不再出现条纹。
+- 新增 `effects.blurRowStep`（逐行模糊增量）、`effects.glowExposure`（发光强度）、`effects.glowSourceRadius`（光源半径）、`effects.glowReach`（扩散距离） 和 `effects.inactiveRowScale`（非焦点行缩小至焦点行的比例，`1.0` 时同高）；`maxBlurRadius` 上限提高到 64，`wordFadeWidth` 默认改为 `1.0`。
+- 表面混色在线性光之外另按显示空间求值，与 Core Animation 的图层混色同构。
 - 主线程每帧只推进时钟与弹簧并产出不可变快照；`nextDrawable()`、图集上传与命令编码都在独立渲染队列完成，GPU 落后时丢弃过时快照。
 - `LyricsView` 底层改为透明底 `CAMetalLayer`，公开属性、回调与手势保持不变；`snapshotImage(scale:)` 由渲染器离屏导出，包含真实模糊与辉光。
 

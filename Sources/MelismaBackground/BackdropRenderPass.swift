@@ -14,7 +14,7 @@ import Metal
 /// what lets `MelismaStage` run lyrics at the display rate while the backdrop
 /// follows at half rate (60 → 30 fps, 120 → 60 fps).
 public final class BackdropRenderPass {
-    public struct Configuration {
+    public struct Configuration: Equatable {
         /// Re-render the backdrop every `n`-th encoded frame. `1` disables the cache.
         public var frameStride: Int
         public var backdrop: BackdropConfiguration
@@ -36,34 +36,57 @@ public final class BackdropRenderPass {
     private var forceRedraw = true
     private var artworkInstalled = false
 
-    /// Live configuration; changing it invalidates the cached backdrop.
-    public var configuration: Configuration = .init() {
-        didSet { forceRedraw = true }
+    // Producers only publish values. Texture uploads and simulation changes
+    // happen together on the encoding side, never while holding inputLock.
+    private struct Inputs {
+        var configuration = Configuration()
+        var artwork: CGImage?
+        var playing = false
+        var audio = BackdropAudioEnergy.zero
     }
 
-    /// Artwork shown by the backdrop. Passing `nil` restores the built-in fallback.
+    private let inputLock = NSLock()
+    private let renderLock = NSLock()
+    private var inputs = Inputs()
+    private var applied = Inputs()
+
+    public var configuration: Configuration {
+        get { inputLock.withLock { inputs.configuration } }
+        set { inputLock.withLock { inputs.configuration = newValue } }
+    }
+
     public var artwork: CGImage? {
-        didSet {
-            guard artwork !== oldValue else { return }
-            renderer.updateArtwork(artwork, animated: artworkInstalled)
-            artworkInstalled = artworkInstalled || artwork != nil
-            forceRedraw = true
-        }
+        get { inputLock.withLock { inputs.artwork } }
+        set { inputLock.withLock { inputs.artwork = newValue } }
     }
 
-    /// Whether the simulation should keep breathing. `false` relaxes to a still frame.
-    public var isPlaying = false {
-        didSet { state.setPlaying(isPlaying) }
+    public var isPlaying: Bool {
+        get { inputLock.withLock { inputs.playing } }
+        set { inputLock.withLock { inputs.playing = newValue } }
     }
 
-    /// Audio-reactive energy, typically the low band of the spectrum analyser.
-    public var audioEnergy: BackdropAudioEnergy = .zero {
-        didSet { state.setTargetAudio(audioEnergy) }
+    public var audioEnergy: BackdropAudioEnergy {
+        get { inputLock.withLock { inputs.audio } }
+        set { inputLock.withLock { inputs.audio = newValue } }
     }
 
     public var frameStride: Int {
         get { configuration.frameStride }
-        set { configuration.frameStride = max(1, newValue) }
+        set { inputLock.withLock { inputs.configuration.frameStride = max(1, newValue) } }
+    }
+
+    private func applyInputs() {
+        let next = inputLock.withLock { inputs }
+        if next.configuration != applied.configuration { forceRedraw = true }
+        if next.artwork !== applied.artwork {
+            renderer.updateArtwork(next.artwork, animated: artworkInstalled)
+            state.beginArtworkTransition(animated: artworkInstalled, duration: next.configuration.backdrop.crossfadeDuration)
+            artworkInstalled = artworkInstalled || next.artwork != nil
+            forceRedraw = true
+        }
+        state.setPlaying(next.playing)
+        state.setTargetAudio(next.audio)
+        applied = next
     }
 
     public init(device: MTLDevice) throws {
@@ -81,6 +104,10 @@ public final class BackdropRenderPass {
     @discardableResult
     public func encode(into target: MTLTexture, commandBuffer: MTLCommandBuffer, hostTime: Double) -> Bool {
         guard target.width > 0, target.height > 0 else { return false }
+        renderLock.lock()
+        defer { renderLock.unlock() }
+        applyInputs()
+        let configuration = applied.configuration
         let dt: Double
         if let lastHostTime {
             dt = max(0, min(hostTime - lastHostTime, 0.1))
@@ -101,7 +128,8 @@ public final class BackdropRenderPass {
         let meshChanged = state.activeMeshVariant != lastRenderedMeshVariant
         let shouldRender = needsRedraw || meshChanged
 
-        if shouldRender, let cache = ensureCache(size: size, commandBuffer: commandBuffer) {
+        if shouldRender {
+            guard let cache = ensureCache(size: size, commandBuffer: commandBuffer) else { return false }
             let encoded = renderer.encodeAllPasses(
                 into: commandBuffer,
                 targetTexture: cache,
@@ -114,7 +142,7 @@ public final class BackdropRenderPass {
                 configuration: configuration.backdrop,
                 meshVariant: state.activeMeshVariant
             )
-            guard encoded else { return false }
+            guard encoded else { forceRedraw = true; return false }
             lastRenderedMeshVariant = state.activeMeshVariant
             forceRedraw = false
         }
@@ -123,6 +151,9 @@ public final class BackdropRenderPass {
     }
 
     public func releaseResources() {
+        renderLock.lock()
+        defer { renderLock.unlock() }
+        lastHostTime = nil
         cacheTexture = nil
         cacheSize = .zero
         forceRedraw = true

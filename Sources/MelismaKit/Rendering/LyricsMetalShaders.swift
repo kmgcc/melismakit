@@ -68,12 +68,15 @@ final class LyricsMetalShaderLibrary: @unchecked Sendable {
 /// Glyph drawing uses one shader pair specialised three ways through function
 /// constants: straight alpha (canvas), premultiplied (intermediate textures)
 /// and additive (`plusLighter`).
-private enum LyricsBlendStyle { case straight, premultiplied, additive, weighted, none }
+private enum LyricsBlendStyle { case straight, premultiplied, additive, addWeightedDestination, none }
 
 final class LyricsMetalPipelines {
-    enum FunctionConstants {
-        static let additive = 0
-        static let premultiplied = 1
+    static func canReadTarget(_ device: MTLDevice) -> Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return device.supportsFamily(.apple7)
+        #endif
     }
 
     let glyphStraight: MTLRenderPipelineState
@@ -81,7 +84,6 @@ final class LyricsMetalPipelines {
     let glyphAdditive: MTLRenderPipelineState
     let downsample: MTLRenderPipelineState
     let rowBlur: MTLRenderPipelineState
-    let fill: MTLRenderPipelineState
     /// Surface blend variants: the fragment reads the framebuffer and returns
     /// the final composited colour, so every `LyricsBlendMode` is exact.
     let glyphBlend: MTLRenderPipelineState
@@ -89,8 +91,12 @@ final class LyricsMetalPipelines {
     let blurCompositeBlend: MTLRenderPipelineState
     let blurComposite: MTLRenderPipelineState
     let blurCompositeAdditive: MTLRenderPipelineState
+    let glowAccumulate: MTLRenderPipelineState
     let glowComposite: MTLRenderPipelineState
+    let glowCompositeBlend: MTLRenderPipelineState
     let shape: MTLRenderPipelineState
+    /// Pill and interlude-dot drawing that follows the surface blend mode.
+    let shapeBlend: MTLRenderPipelineState
 
     static func make(device: MTLDevice, colorFormat: MTLPixelFormat) throws -> LyricsMetalPipelines {
         try LyricsMetalPipelines(device: device, colorFormat: colorFormat)
@@ -120,17 +126,14 @@ final class LyricsMetalPipelines {
             guard let base = library.makeFunction(name: name) else {
                 throw LyricsMetalShaderLibrary.ShaderError.missingFunction(name)
             }
-            var values: [MTLFunctionConstantValues] = []
+            guard additive != nil || premultiplied != nil else { return base }
             let constants = MTLFunctionConstantValues()
             if let additive {
                 constants.setConstantValue([additive], type: .bool, withName: "kAdditive")
-                values.append(constants)
             }
             if let premultiplied {
                 constants.setConstantValue([premultiplied], type: .bool, withName: "kPremultiplied")
-                values.append(constants)
             }
-            guard !values.isEmpty else { return base }
             return try library.makeFunction(name: name, constantValues: constants)
         }
 
@@ -169,15 +172,13 @@ final class LyricsMetalPipelines {
                 attachment.alphaBlendOperation = .add
                 attachment.sourceAlphaBlendFactor = .one
                 attachment.destinationAlphaBlendFactor = .one
-            case .weighted:
-                // Constant 50/50 lerp, used to blend a tent reconstruction over
-                // the finer pyramid level without changing premultiplication.
+            case .addWeightedDestination:
                 attachment.rgbBlendOperation = .add
-                attachment.sourceRGBBlendFactor = .blendColor
-                attachment.destinationRGBBlendFactor = .oneMinusBlendColor
+                attachment.sourceRGBBlendFactor = .one
+                attachment.destinationRGBBlendFactor = .blendColor
                 attachment.alphaBlendOperation = .add
-                attachment.sourceAlphaBlendFactor = .blendAlpha
-                attachment.destinationAlphaBlendFactor = .oneMinusBlendAlpha
+                attachment.sourceAlphaBlendFactor = .one
+                attachment.destinationAlphaBlendFactor = .blendAlpha
             case .none:
                 attachment.isBlendingEnabled = false
             }
@@ -216,23 +217,62 @@ final class LyricsMetalPipelines {
             descriptor: try descriptor(
                 vertex: "lyrics_rect_vertex",
                 fragment: "lyrics_downsample",
-                blend: .premultiplied
+                blend: .none
             )
         )
         rowBlur = try device.makeRenderPipelineState(
             descriptor: try descriptor(
                 vertex: "lyrics_rect_vertex",
                 fragment: "lyrics_row_blur",
-                blend: .premultiplied
-            )
-        )
-        fill = try device.makeRenderPipelineState(
-            descriptor: try descriptor(
-                vertex: "lyrics_rect_vertex",
-                fragment: "lyrics_solid_fragment",
                 blend: .none
             )
         )
+        blurComposite = try device.makeRenderPipelineState(
+            descriptor: try descriptor(
+                vertex: "lyrics_rect_vertex",
+                fragment: "lyrics_blur_composite",
+                blend: .premultiplied
+            )
+        )
+        blurCompositeAdditive = try device.makeRenderPipelineState(
+            descriptor: try descriptor(
+                vertex: "lyrics_rect_vertex",
+                fragment: "lyrics_blur_composite",
+                blend: .additive
+            )
+        )
+        glowAccumulate = try device.makeRenderPipelineState(
+            descriptor: try descriptor(
+                vertex: "lyrics_rect_vertex",
+                fragment: "lyrics_glow_accumulate",
+                blend: .addWeightedDestination
+            )
+        )
+        glowComposite = try device.makeRenderPipelineState(
+            descriptor: try descriptor(
+                vertex: "lyrics_rect_vertex",
+                fragment: "lyrics_glow_composite",
+                blend: .premultiplied
+            )
+        )
+        shape = try device.makeRenderPipelineState(
+            descriptor: try descriptor(
+                vertex: "lyrics_rect_vertex",
+                fragment: "lyrics_sdf_fragment",
+                blend: .straight
+            )
+        )
+
+        // Never compile framebuffer-fetch variants on a device that cannot
+        // read a render target. Even an unused pipeline can fail initialization.
+        guard Self.canReadTarget(device) else {
+            glyphBlend = glyphStraight
+            glyphBlendAdditive = glyphAdditive
+            blurCompositeBlend = blurComposite
+            glowCompositeBlend = glowComposite
+            shapeBlend = shape
+            return
+        }
         glyphBlend = try device.makeRenderPipelineState(
             descriptor: try descriptor(
                 vertex: "lyrics_glyph_vertex",
@@ -256,32 +296,18 @@ final class LyricsMetalPipelines {
                 blend: .none
             )
         )
-        blurComposite = try device.makeRenderPipelineState(
+        glowCompositeBlend = try device.makeRenderPipelineState(
             descriptor: try descriptor(
                 vertex: "lyrics_rect_vertex",
-                fragment: "lyrics_blur_composite",
-                blend: .premultiplied
+                fragment: "lyrics_glow_composite_blend",
+                blend: .none
             )
         )
-        blurCompositeAdditive = try device.makeRenderPipelineState(
+        shapeBlend = try device.makeRenderPipelineState(
             descriptor: try descriptor(
                 vertex: "lyrics_rect_vertex",
-                fragment: "lyrics_blur_composite",
-                blend: .additive
-            )
-        )
-        glowComposite = try device.makeRenderPipelineState(
-            descriptor: try descriptor(
-                vertex: "lyrics_rect_vertex",
-                fragment: "lyrics_glow_composite",
-                blend: .additive
-            )
-        )
-        shape = try device.makeRenderPipelineState(
-            descriptor: try descriptor(
-                vertex: "lyrics_rect_vertex",
-                fragment: "lyrics_sdf_fragment",
-                blend: .straight
+                fragment: "lyrics_sdf_fragment_blend",
+                blend: .none
             )
         )
     }

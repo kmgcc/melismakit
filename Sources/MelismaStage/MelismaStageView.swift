@@ -27,7 +27,6 @@ public final class MelismaStageView: NSView {
     public let lyricsView = LyricsView(frame: .zero)
 
     private var backdropPass: BackdropRenderPass?
-    private var stageLayer: CAMetalLayer?
     private var configurationState = MelismaStageConfiguration()
 
     public var artwork: CGImage? {
@@ -95,7 +94,6 @@ public final class MelismaStageView: NSView {
         layer.pixelFormat = melismaLyricsPixelFormat
         layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
         layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        stageLayer = layer
 
         lyricsView.autoresizingMask = [.width, .height]
         addSubview(lyricsView)
@@ -111,7 +109,7 @@ public final class MelismaStageView: NSView {
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
         backdropPass = pass
-        lyricsView.attachCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
+        lyricsView.attachCheckedCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
     }
@@ -119,18 +117,7 @@ public final class MelismaStageView: NSView {
     public override func layout() {
         super.layout()
         lyricsView.frame = bounds
-        if let stageLayer {
-            let scale = window?.backingScaleFactor ?? 2
-            stageLayer.contentsScale = scale
-            let size = CGSize(
-                width: max(1, (bounds.width * scale).rounded()),
-                height: max(1, (bounds.height * scale).rounded())
-            )
-            if stageLayer.drawableSize != size {
-                stageLayer.drawableSize = size
-            }
-        }
-        lyricsView.needsLayout = true
+        lyricsView.layoutSubtreeIfNeeded()
     }
 
     public override func viewDidMoveToWindow() {
@@ -242,7 +229,7 @@ public final class MelismaStageView: UIView {
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
         backdropPass = pass
-        lyricsView.attachCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
+        lyricsView.attachCheckedCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
     }
@@ -250,17 +237,6 @@ public final class MelismaStageView: UIView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         lyricsView.frame = bounds
-        if let layer = self.layer as? CAMetalLayer {
-            let scale = window?.screen.scale ?? traitCollection.displayScale
-            layer.contentsScale = scale
-            let size = CGSize(
-                width: max(1, (bounds.width * scale).rounded()),
-                height: max(1, (bounds.height * scale).rounded())
-            )
-            if layer.drawableSize != size {
-                layer.drawableSize = size
-            }
-        }
         lyricsView.setNeedsLayout()
     }
 

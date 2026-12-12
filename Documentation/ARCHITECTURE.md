@@ -24,7 +24,7 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 
 ## 2. 源码组织与数据流
 
-`Sources/MelismaKit/` 按职责分为 `Configuration/`、`Timeline/`、`Motion/`、`Layout/`、`Rendering/`、`View/`、`SwiftUI/` 与 `Shaders/`。渲染侧的核心文件是 `GlyphCache.swift`、`GlyphAtlas.swift`、`LyricsScene.swift`、`LyricsRenderSnapshot.swift`、`LyricsMetalRenderer.swift` 与 `MetalRenderQueue.swift`。
+`Sources/MelismaKit/` 按职责分为 `Configuration/`、`Timeline/`、`Motion/`、`Layout/`、`Rendering/`、`View/`、`SwiftUI/` 与 `Shaders/`。渲染侧的核心文件是 `GlyphCache.swift`、`GlyphAtlas.swift`、`LyricsScene.swift`、`LyricsRenderSnapshot.swift`、`LyricsMetalSurface.swift`、`RowBlurPool.swift`、`LyricsMetalRenderer.swift` 与 `MetalRenderQueue.swift`。
 
 ```text
 TTML Data
@@ -91,9 +91,9 @@ GroupNode
 
 | 渲染环节 | 实现 |
 |---|---|
-| 字形绘制 | Core Text 光栅化成 8 位单通道掩膜，Skyline 式装箱进 `.r8Unorm` 图集；实例化四边形一次画完可视区全部字形 |
+| 字形绘制 | Core Text 光栅化成 8 位单通道掩膜，按行装箱进 `.r8Unorm` 图集；按连续的图集页分批实例化绘制 |
 | 逐字扫亮与墨水 | 片元着色器按 `smoothstep`（平滑）或 `step`（离散）解析合成两层墨色，颜色在构建实例时从 sRGB / Display P3 转到线性扩展 sRGB |
-| 非焦点行景深模糊 | 全部模糊行画入半分辨率 `L0`，Dual Kawase 下采样出四级金字塔，按每行浮点半径在相邻两级间线性插值后叠回画布 |
+| 非焦点行景深模糊 | 逐行裁出字形和滤波边缘，复用稳定行结果，其他行做可分离高斯；半径大时降到 1/2 或 1/4 分辨率计算，合成时双线性放大，所有行在同一画布通道合成 |
 | 长音重音辉光 | 发光字形画入四分之一分辨率纹理，两级下采样后按半径混合，以加法混合叠到画布 |
 | 悬停底板与间奏三点 | 解析 SDF（圆角矩形、圆形），与歌词同一条命令流结束 |
 | 平台交互 | macOS：鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制；iOS：拖拽与惯性甩动、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
@@ -117,14 +117,16 @@ GroupNode
 - `LyricsView` 的全部访问在 `@MainActor`；文档、排版、弹簧与交互状态都在主线程，每帧只产出一份不可变快照。
 - `TTMLDecoder.decodeAsync` 在独立后台任务中解码，返回 `Sendable` 文档后回到主线程安装。
 - 字形光栅化在 `GlyphAtlas` 的串行队列上完成；主线程每帧最多用 1.5 ms 预算把排队任务拉回，保证新行首次出现时字形可用的同时不阻塞帧。
-- `MetalRenderQueue` 在独立串行队列上获取 `nextDrawable()`、上传图集、编码命令缓冲并提交，主线程不等待 GPU；GPU 落后时直接丢弃过时快照。
+- `MetalRenderQueue` 在独立串行队列上获取 `nextDrawable()`、上传图集、编码命令缓冲并提交，稳态只保留最新待提交快照。窗口变形时同步呈现，释放时等待 GPU 完成。
+- `LyricsMetalSurface` 负责图层绑定、截图与生命周期。图集重置会递增代次，旧快照和过期的光栅任务不能复用新页面。
+- `BackdropRenderPass` 将主线程提交的封面、配置和能量作为一份输入读取，串行更新状态和纹理。共享画布在自动配色且启用加亮混合时使用白色歌词，显式配色优先。
 
 ## 6. 核心渲染契约
 
 以下行为由回归测试持续保护，修改渲染器时需保持一致或同步更新测试：
 
 - **并行前景**：同组并行演唱的前景行在整组结束前保持清晰高亮，顺序行按焦点切换淡出。
-- **模糊过渡**：半径在 `motion.blurTransition` 内平滑过渡；悬停（macOS）与手动浏览解除模糊，恢复后平滑重回景深。
+- **模糊过渡**：半径在 `effects.blurTransition` 内平滑过渡；悬停（macOS）与手动浏览解除模糊，恢复后平滑重回景深。
 - **Seek 与级联**：`seek: true` 立即重算状态并取消旧弹簧；拖动进度条使用 `.immediate`，点击歌词行使用 `.cascade`。
 - **遮罩单调性**：空格归入词间隙，遮罩控制点严格维持文本空间顺序，时间微幅抖动不导致高亮回跳。
 - **伴唱展开**：高度与缩放由无过冲补间统一驱动，边缘贴合主行变换后的位置。
