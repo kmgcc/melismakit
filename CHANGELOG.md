@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 1.0 迁移要点
+
+- 破坏性变更：移除 `MelismaKitSwiftUI`。SwiftUI、AppKit、UIKit 共用 `MelismaKit`，原挂载层由 `LyricsPlayer` 和 `LyricsController` 替代。点击回调改用 `onLineTap`，长按事件使用 `group` 与 `seekTime`。
+- 文档采用可选 `sourceID`、结构化诊断及独立的音频时长，配置划分为八组。TTML 解码错误类型改为 `TTMLDecodingError`。完整字段对照及缓存升级见[迁移指南](MIGRATION.md)。
+- 公开库共六个：`MelismaKit`、`MelismaModel`、`MelismaFormats`、`MelismaBackground`、`MelismaControls` 和 `MelismaStage`。多格式管线提供解析、修复、清洗、合并与导出。`MelismaTTML` 为内部共享目标。
+- 倍速播放请在每次 `synchronize` 时提供 `rate:`。补全音频时长可用 `setMediaDuration(_:)`。控制器重新挂载时恢复最近状态；同时显示多个画面请分别持有控制器。
+- 修复副轨时间与声部保留、格式转换时缺失的损失提示、异步取消传递和 Stage 的无歌词背景更新。修复手动步进测试受系统“减少动态效果”设置影响的问题，并增加双端独立 Swift 6 客户端编译检查。
+
 ### 变更
 
 - 逐字上浮、强调和辉光随本行切换节奏调整。新增 `effects.groupsEmphasisByWord`，关闭后可按歌词原始时间片精确强调长音。
@@ -14,13 +22,12 @@
 - 强调辉光改用连续衰减曲线，保留发光强度和扩散两个参数，Playground 可实时预览曲线。共用画布上的亮色辉光按背景亮度减弱，再以 Plus Lighter 合成。
 
 - 提前切行时，上一行的逐字上浮、强调缩放和横向展开继续按原词时间播放，高亮和辉光独立淡出。
-- 合并歌词整体偏移和视觉提前量。旧 JSON 自动迁移，Swift 调用请改用 `trackOffset = 旧 trackOffset - 旧 visualAdvance`。
+- 合并歌词整体偏移和视觉提前量。0.5.2 调用请改用 `behavior.timing.trackOffset = 旧 trackOffset - 旧 globalAdvance`；开发中间版的 `visualAdvance` 在对应分组解码时折入偏移。
 - 回跳到已唱过的歌词时，目标行先向下移动，下方各行按 `motion.clickStagger` 依次跟随。
 - 逐字扫亮的渐变边缘对齐首字和末字，修正首字起亮偏迟的问题。新增 `behavior.timing.highlightAdvance`，默认 0 秒，仅调整连续扫亮的时间。
 
 - 高亮淡出和模糊随歌词退场开始。可分别用 `motion.exitFadeDelay` 和 `motion.exitBlurDelay` 推迟起点，默认分别为 `0.08 s` 和 `0.2 s`。
-- 尾奏退场改为跟随末行自身的结束：默认 `hideDelay` 由 `2.0` 调整为 `0`，末行高亮落定的这一帧即开始上移退场，`hideDelay` 保留为额外停留配置。
-- 退场位移改为独立的临界阻尼弹簧，时长由新增的 `LyricsMotionConfiguration.outroExitDuration` 控制（默认 `0.5 s`，钳制 `0.2...1.5`，按 `ω = 4.74 / 时长` 换算，先加速再减速、不过冲）；与 `outro.fadeDuration` 解耦，调大淡出时长不再把上移拖慢。不透明度在行程前半段保持 `1`，后半段随行程收束到 `0`。
+- 长尾奏默认阈值 `behavior.outro.minimumDuration = 8` 秒。末行结束后默认额外停留 `behavior.outro.hideDelay = 1.8` 秒；上移弹簧 `motion.outroExitDuration` 默认 `1.2` 秒，淡出 `behavior.outro.fadeDuration` 默认 `0.8` 秒。
 
 ### 新增
 
@@ -35,12 +42,12 @@
 - 非焦点行的景深模糊逐行独立计算：半径大时降到 1/2 或 1/4 分辨率做可分离高斯（1/4 路径按 1/2、1/4 逐级降采样），取样点钳制在该行已写区域内，宽半径不再出现条纹。
 - 新增 `effects.blurRowStep`（逐行模糊增量）、`effects.glowExposure`（发光强度）、`effects.glowRadiusScale`（扩散） 和 `effects.inactiveRowScale`（非焦点行缩小至焦点行的比例，`1.0` 时同高）；`maxBlurRadius` 上限提高到 64，`wordFadeWidth` 默认改为 `1.0`。
 - 表面混色在线性光之外另按显示空间求值，与 Core Animation 的图层混色同构。
-- 主线程每帧只推进时钟与弹簧并产出不可变快照；`nextDrawable()`、图集上传与命令编码都在独立渲染队列完成，GPU 落后时丢弃过时快照。
-- `LyricsView` 底层改为透明底 `CAMetalLayer`，公开属性、回调与手势保持不变；`snapshotImage(scale:)` 由渲染器离屏导出，包含真实模糊与辉光。
+- 主线程负责时钟、弹簧、增量排版和场景快照；`nextDrawable()`、图集上传与命令编码都在独立渲染队列完成，GPU 落后时丢弃过时快照。
+- `LyricsView` 底层改为透明底 `CAMetalLayer`，`snapshotImage(scale:)` 同步离屏导出歌词层与显式设置的底色，包含模糊与辉光，不含 Stage 背景。
 
 ### 移除
 
-- 旧的图层树渲染器、实时 `CIGaussianBlur`、静止行模糊烘焙、`shouldRasterize` 防抖与 iOS `vImage` 模糊阶梯。`effects.bakesSettledBlur` 保留为源码兼容，不再产生效果。
+- 旧的图层树渲染器、实时 `CIGaussianBlur`、静止行模糊烘焙、`shouldRasterize` 防抖与 iOS `vImage` 模糊阶梯。`effects.bakesSettledBlur` 现在控制 Metal 稳定行复用。
 
 ## [0.5.2] - 2026-12-06
 
@@ -174,7 +181,10 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v0.5.2...develop/1.0
+[0.5.2]: https://github.com/kmgcc/melismakit/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/kmgcc/melismakit/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/kmgcc/melismakit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kmgcc/melismakit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kmgcc/melismakit/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kmgcc/melismakit/compare/v0.2.1...v0.2.2

@@ -4,7 +4,7 @@
 >
 > 细腻流畅的逐字高亮、富有弹性的歌词滚动、随演唱起伏的重音动效，以及自然的景深模糊。丰富的外观与动画参数，让歌词自然融入你自己的应用设计。
 >
-> MelismaKit 基于 [AMLL](https://github.com/steve-xmh/applemusic-like-lyrics) 转写为 Swift，并针对 Apple 平台持续优化与扩展。采用 Core Text 与 Core Animation 原生渲染，无需 WebView，支持最高 120 Hz 刷新率，统一适用于 macOS、iOS 和 iPadOS。
+> MelismaKit 基于 [AMLL](https://github.com/steve-xmh/applemusic-like-lyrics) 转写为 Swift，并针对 Apple 平台持续优化与扩展。采用 Core Text 排版和 Metal 渲染，无需 WebView，可在支持的设备上请求最高 120 Hz 刷新率，统一适用于 macOS、iOS 和 iPadOS。
 
 <p align="center">
   <img src="Documentation/images/playback-preview.webp" width="688" alt="MelismaKit 歌词静态预览，展示逐字高亮、对唱分列、中文翻译与景深模糊">
@@ -26,11 +26,11 @@
 ## 功能特性
 
 - **逐字动画与重音表现**：支持平滑卡拉 OK 扫亮与离散高亮两种模式；长音节自动触发上浮、缩放与辉光，伴唱人声独立展开与收缩，长间隙显示三点呼吸间奏标记。
-- **弹簧运动与景深模糊**：按实际显示行数动态调节滚动弹簧时长，切行过渡紧致自然；非焦点行按距离施加景深模糊，点击跳转支持双向级联跟进，手动滚动时自动解除模糊并在停顿后回弹跟随。
+- **弹簧运动与景深模糊**：按相邻乐句节奏动态调节滚动弹簧时长，切行过渡紧致自然；非焦点行按距离施加景深模糊，点击跳转支持双向级联跟进，手动滚动时自动解除模糊并在停顿后回弹跟随。
 - **多语言与多声部排版**：拉丁与 CJK 字体、字重独立配置，原生处理 RTL 文本、Emoji 与组合字符；完整支持对唱左右分列、多语种翻译副行、日文 Ruby 注音及罗马音。
 - **纯原生高帧率渲染**：Core Text 排版后由单条 Metal 管线绘制。字形进 `.r8Unorm` 图集，逐字扫光在着色器里解析计算，重音辉光在局部多尺度纹理上重建反平方衰减，非焦点行的景深模糊逐行独立计算、半径大时降到 1/2 或 1/4 分辨率，支持 120 Hz ProMotion 刷新。
 - **跨平台统一接入与交互**：单一 Swift Package 同时支持 macOS、iOS 和 iPadOS，提供 SwiftUI、AppKit 与 UIKit 入口；内置点击跳转、手动浏览事件 `onUserScroll`、长按回调 `onLongPress` 以及可扩展的上下文菜单。
-- **独立或合体舞台**：`LyricsView` 输出透明底 Metal 画布，可任意叠在纯色、图片或毛玻璃上；需要背景与歌词共享一块显存时使用 `MelismaStage`，背景默认半速重绘、歌词跟随刷新率。
+- **独立或合体舞台**：`LyricsView` 输出透明底 Metal 画布，可任意叠在纯色、图片或毛玻璃上；需要背景与歌词共享同一个绘制目标时使用 `MelismaStage`，背景默认半速重绘、歌词跟随刷新率。
 
 ## 系统要求
 
@@ -40,13 +40,24 @@
 
 ## 安装
 
+此页对应 **1.0 开发分支，尚未发布正式标签**。使用旧版请查阅 [0.5.2 文档](https://github.com/kmgcc/melismakit/tree/v0.5.2)；升级前请阅读[迁移指南](MIGRATION.md)。歌词渲染需要 Metal，解析歌词无需 GPU。
+
+| 按需链接的库 | 用途 |
+|---|---|
+| `MelismaKit` | SwiftUI `LyricsPlayer`、原生 `LyricsView`、`LyricsController` 与 TTML 解码 |
+| `MelismaModel` | 只需要文档、行、词等值类型 |
+| `MelismaFormats` | 多格式解析、修复、清洗、合并与导出 |
+| `MelismaBackground` | 独立的流动背景 |
+| `MelismaControls` | 播放、暂停与切歌按钮 |
+| `MelismaStage` | 同一画布合成背景和歌词；使用 `LyricsController` 时显式链接并导入 `MelismaKit` |
+
 ### Swift Package Manager
 
 在 `Package.swift` 中添加依赖：
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.5.2")
+    .package(url: "https://github.com/kmgcc/melismakit.git", branch: "develop/1.0")
 ]
 ```
 
@@ -56,21 +67,37 @@ dependencies: [
 .target(
     name: "YourApp",
     dependencies: [
-        .product(name: "MelismaKit", package: "melismakit"),
-        .product(name: "MelismaKitSwiftUI", package: "melismakit")
+        .product(name: "MelismaKit", package: "melismakit")
     ]
 )
 ```
 
 ### Xcode
 
-选择 **File → Add Package Dependencies…**，输入仓库地址 `https://github.com/kmgcc/melismakit.git`，设定版本规则后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。若仅使用 AppKit 或 UIKit，只链接 `MelismaKit` 即可。
+选择 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit.git`，使用 Branch 规则 `develop/1.0`。SwiftUI、AppKit、UIKit 的基本接入都只需勾选 `MelismaKit`。正式标签发布后再切换版本规则，避免生产构建跟随开发分支。
 
 ## 快速接入
 
-`LyricsView` 统一提供 macOS（`NSView`）与 iOS / iPadOS（`UIView`）原生视图，SwiftUI 通过 `MelismaKitViewRepresentable` 挂载；宿主只需传入 TTML 数据与当前播放时间（秒），并响应 `onSeek`、`onUserScroll`、`onLongPress` 等交互回调。
+用 `let document = try await TTMLDecoder().decodeAsync(data)` 解析一次歌词。播放器以秒为单位提供进度，接收点击事件后自行跳转：
 
-完整的 SwiftUI / AppKit / UIKit 接入示例、播放时间同步、点击级联跳转、后台异步解码、生命周期管理及 iOS ProMotion 120 Hz 配置，请参阅 **[接入指南](Documentation/INTEGRATION.md)**。
+```swift
+import MelismaKit
+import SwiftUI
+
+struct LyricsPanel: View {
+    let document: LyricsDocument
+    let seconds: Double
+    let isPlaying: Bool
+    let seek: (Double) -> Void
+
+    var body: some View {
+        LyricsPlayer(document: document, time: seconds, isPlaying: isPlaying)
+            .onLineTap { seek($0.seekTime) }
+    }
+}
+```
+
+高频采样或倍速播放可用 `LyricsPlayer(controller:)`，通过 `LyricsController.synchronize` 直接更新时钟。AppKit 和 UIKit 使用 `LyricsView(frame:)`。参见[独立 Swift 6 客户端](Examples/ConsumerSmoke)和[接入指南](Documentation/INTEGRATION.md)。
 
 ## 自定义配置
 
@@ -84,7 +111,7 @@ dependencies: [
 
 - 默认按绝对媒体时间解析 `begin` / `end`；若输入为通用 W3C 父子相对时间文档，可初始化 `TTMLDecoder(profile: .w3cRelative)`。
 - 支持逐字 `span`、行级计时、对唱声部、伴唱、日文 Ruby 注音、翻译、罗马音、间奏标记及常见 iTunes / AMLL 元数据。
-- 对于 LRC、YRC、ASS 等其他歌词格式，可在宿主侧转换为 TTML，或直接构造 `LyricsDocument` 传入 `install(document:)`。
+- 另行链接 `MelismaFormats` 后，`try await LyricsPipeline(.playback).processAsync(data).document` 可处理 LRC、LRC A2、YRC、QRC、LYS、LYL、LQE 和 TTML。其他格式（如 ASS）请先转换或构造 `LyricsDocument`。
 
 ## Demo 与详细文档
 
@@ -112,7 +139,7 @@ swift run -c release MelismaKitBench --scale 120
 | [接入指南](Documentation/INTEGRATION.md) | 跨平台挂载、生命周期、时钟、Seek、交互回调与多视图管理 |
 | [配置参考](Documentation/CONFIGURATION.md) | 完整配置项、macOS / iOS 默认值、枚举与常用组合 |
 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、计时、排版、Metal 渲染管线与缓存设计 |
-| [性能与基准](Documentation/PERFORMANCE.md) | 实测数据、复现命令、iOS 渲染优化与 CI 性能门禁 |
+| [性能与基准](Documentation/PERFORMANCE.md) | 离屏 GPU、窗口呈现、历史 CPU 数据与本地回归检查 |
 | [测试指南](Documentation/TESTING.md) | macOS 与 iOS 单元测试、Demo、Probe、Bench 与像素一致性工具 |
 | [贡献指南](CONTRIBUTING.md) | 开发环境、测试检查、提交规范与发布流程 |
 | [变更记录](CHANGELOG.md) | 各版本更新说明 |

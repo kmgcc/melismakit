@@ -11,7 +11,7 @@
 | 歌词点击目标与长按/滚动事件 | 通过回调通知宿主 | 执行 Seek、分享或联动界面显隐 |
 | 媒体时钟的采样与插值 | 在两次采样之间预测 | 提供媒体时间（秒）与播放状态 |
 | 曲库、音频播放、封面、主题、持久化 | — | 负责 |
-| SwiftUI 视图生命周期 | 提供薄挂载层 `MelismaKitViewRepresentable` | 持有 `LyricsView` 实例 |
+| SwiftUI 视图生命周期 | `LyricsPlayer` 创建并维护原生视图 | 提供不可变文档与时钟，或长期持有控制器 |
 
 MelismaKit 的输入全部为值类型、配置对象与媒体时间；应用 Bundle、设置存储、主题管理与曲库状态由宿主维护。
 
@@ -19,7 +19,7 @@ MelismaKit 的输入全部为值类型、配置对象与媒体时间；应用 Bu
 
 ```text
 创建 LyricsView
-  └─ 设置 configuration / onSeek / onUserScroll / onLongPress / onFrame
+  └─ 设置 configuration / onLineTap / onUserScroll / onLongPress / onFrame
        └─ load(ttml:) 或 install(document:)
             └─ synchronize(time:playing:)  ← 播放、暂停、Seek、切歌
                  └─ clear() 或 releaseRenderingResources()  ← 移除或销毁
@@ -31,29 +31,49 @@ MelismaKit 的输入全部为值类型、配置对象与媒体时间；应用 Bu
 
 ### SwiftUI（macOS / iOS / iPadOS 通用）
 
+链接并导入 `MelismaKit`。简单绑定如下，切歌时替换文档，无歌词时传 `nil`。
+
 ```swift
 import MelismaKit
-import MelismaKitSwiftUI
 import SwiftUI
 
 struct LyricsPanel: View {
-    let lyrics: LyricsView
+    let document: LyricsDocument?
+    let seconds: Double
+    let isPlaying: Bool
+    let seek: (Double) -> Void
 
     var body: some View {
-        MelismaKitViewRepresentable(view: lyrics)
+        LyricsPlayer(document: document, time: seconds, isPlaying: isPlaying)
+            .onLineTap { seek($0.seekTime) }
             .frame(minHeight: 220)
     }
 }
 ```
 
-`MelismaKitViewRepresentable` 在 macOS 上实现 `NSViewRepresentable`，在 iOS / iPadOS 上实现 `UIViewRepresentable`，仅负责把宿主持有的 `LyricsView` 挂载进视图树。请把 `LyricsView` 保存在 `@StateObject` 控制器、`@State` 持有的引用对象或更上层的服务中：
+对于高频进度、倍速或自定义跳转，改用控制器。将它放在播放器会话或 SwiftUI `@State` 中，避免在 `body` 内创建。控制器不是 `ObservableObject`，可绕过父视图刷新。下例中的方法由宿主播放器在切歌和采样时调用：
 
 ```swift
-// 反例：SwiftUI 刷新视图时会反复创建新的渲染器并丢失状态
-var body: some View {
-    MelismaKitViewRepresentable(view: LyricsView(frame: .zero))
+@MainActor
+final class PlaybackSession {
+    let lyrics = LyricsController()
+
+    func show(_ document: LyricsDocument, duration: Double?, seconds: Double, playing: Bool) {
+        lyrics.install(document: document, mediaDuration: duration, time: seconds, playing: playing)
+    }
+
+    func sample(seconds: Double, playing: Bool, rate: Double, didSeek: Bool) {
+        lyrics.synchronize(time: seconds, playing: playing, rate: rate, seek: didSeek)
+    }
+}
+
+struct PlaybackPanel: View {
+    let session: PlaybackSession
+    var body: some View { LyricsPlayer(controller: session.lyrics) }
 }
 ```
+
+一个控制器同时只驱动一个画面，重新挂载会回放最近的状态。不要让同一控制器同时驱动窗口和全屏视图；应共享文档，分别采样。
 
 ### AppKit（macOS）
 
@@ -99,9 +119,11 @@ final class LyricsViewController: UIViewController {
 
 ### 背景与歌词合体（MelismaStage）
 
-`LyricsView` 默认输出透明底画布，背景由宿主自由安排。若需要流动背景与歌词共享一块显存，使用 `MelismaStage` 产物：它把背景与歌词编码进同一个 `CAMetalLayer` 与同一条命令流，背景默认按 1:2 重绘（歌词 60 fps 时背景 30 fps，歌词 120 fps 时背景 60 fps）。
+`LyricsView` 默认输出透明底画布，背景由宿主自由安排。若需要流动背景与歌词共享绘制目标，使用 `MelismaStage` 产物：它把背景与歌词编码进同一个 `CAMetalLayer` 与同一条命令流，背景默认按 1:2 重绘（歌词 60 fps 时背景 30 fps，歌词 120 fps 时背景 60 fps）。
 
 ```swift
+import MelismaKit
+import MelismaBackground
 import MelismaStage
 
 let stage = MelismaStage(
@@ -127,16 +149,23 @@ let stage = MelismaStage(
 try lyrics.load(ttml: data, time: mediaTime, playing: isPlaying)
 ```
 
-`load` 会先解码再替换当前文档。解码失败时抛出 `LyricsError.invalidTTML`，原有歌词画面保持不变。
+`load` 会先解码再替换当前文档。解码失败时抛出 `TTMLDecodingError`，原有歌词画面保持不变。
 
 ### 后台异步解码
 
 ```swift
 let document = try await TTMLDecoder().decodeAsync(data)
+try Task.checkCancellation()
 lyrics.install(document: document, time: mediaTime, playing: isPlaying)
 ```
 
 `TTMLDecoder` 与 `LyricsDocument` 均为 `Sendable` 值类型，可在后台任务中解码，再回到主线程安装。
+
+异步切歌时取消上一请求，并在安装前核对请求标识仍属于当前曲目；只比曲名不足以处理 A → B → A。若歌词来自多种格式，额外导入 `MelismaFormats`，使用 `try await LyricsPipeline(.playback).processAsync(data).document`。允许自由编辑或存档时不要覆盖原始输入，先检查解析和转换报告。
+
+### 音频总时长与尾奏
+
+`install(document:mediaDuration:time:playing:)` 中的总时长是整首音频的长度，不是末句结束时间。迟到的时长用 `setMediaDuration(_:)` 补充，传 `nil` 恢复文档提供的时长。只有能确定末句结束时间时才判断长尾奏；默认至少 8 秒，结束后额外停留 1.8 秒，上移弹簧时长 1.2 秒。监听 `onOutroStateChange` 可区分隐藏、淡出和用户手动查看。不要用末句时间推断媒体播放已停止。
 
 ### 清空与切歌缓存
 
@@ -151,13 +180,13 @@ lyrics.clear(time: mediaTime, playing: isPlaying)
 
 ### 单位与采样频率
 
-所有时间参数均为**媒体时间（秒）**。宿主无需高频推送时间：在播放、暂停、Seek、切歌、视图重新可见时调用 `synchronize(time:playing:)` 即可，`LyricsView` 会按 `hostTime` 在两次采样之间做连续预测；以 10–30 Hz 定期同步同样适用。
+`time` 与 `mediaDuration` 使用**媒体时间（秒）**，`hostTime` 使用单调时钟秒数。宿主无需高频推送时间：在播放、暂停、Seek、切歌、视图重新可见时调用 `synchronize(time:playing:)` 即可，`LyricsView` 会按 `hostTime` 在两次采样之间做连续预测；以 10–30 Hz 定期同步同样适用。
 
 ```swift
 lyrics.synchronize(time: player.currentTime, playing: player.isPlaying)
 ```
 
-`hostTime` 默认取 `CACurrentMediaTime()`。仅当宿主拥有同一单调时钟域的采样时间戳时显式传入。
+倍速播放请在**每次**同步（包括暂停、跳转）传入正且有限的 `rate:`，默认值为 1。暂停使用 `playing: false` 而非零速。小幅校时不一定导致跳转，精确定位即使只差几十毫秒也应传 `seek: true`。`hostTime` 默认取 `CACurrentMediaTime()`。仅当宿主拥有同一单调时钟域的采样时间戳时显式传入。
 
 ### Seek 与跳转动画
 
@@ -186,16 +215,16 @@ lyrics.synchronize(
 ### 点击跳转
 
 ```swift
-lyrics.onSeek = { mediaTime in
-    player.seek(to: mediaTime)
+lyrics.onLineTap = { event in
+    player.seek(to: event.seekTime)
 }
 ```
 
-`onSeek` 回传该行对应的源媒体时间（已包含 `configuration.timing.seekOffset`）。若宿主另有全局提前量，请只在展示路径应用，避免叠加进跳转时间。
+`onLineTap` 的 `event.seekTime` 是该行对应的目标时间（已包含 `configuration.behavior.timing.seekOffset`）。若宿主另有全局提前量，请只在展示路径应用，避免叠加进跳转时间。
 
 ### 手动浏览与 `onUserScroll`
 
-用户在歌词区域滚动（macOS 滚轮/触控板，iOS 拖拽与惯性甩动）时，视图会自动解除行模糊并暂停跟随；停止操作经过 `configuration.motion.browseResumeDelay` 秒（默认 `4.0` 秒，`.upstream` 模式下不自动恢复）后回到播放行，也可由宿主随时调用 `followCurrentLyrics()` 立即恢复。
+用户在歌词区域滚动（macOS 滚轮/触控板，iOS 拖拽与惯性甩动）时，视图会自动解除行模糊并暂停跟随；停止操作经过 `configuration.behavior.interaction.browseResumeDelay` 秒（默认 `4.0` 秒，`nil` 时不自动恢复）后回到播放行，也可由宿主随时调用 `followCurrentLyrics()` 立即恢复。
 
 若希望在手动滚动时联动隐藏或显示播放器底部控制栏，可监听 `onUserScroll`：
 
@@ -213,12 +242,12 @@ lyrics.onUserScroll = { event in
 
 ### 长按、上下文菜单与分享
 
-- **默认菜单**：macOS 右键点击、iOS 长按歌词行时，内置菜单提供复制该行歌词（标题可通过 `copyLyricsMenuTitle` 本地化）。可通过 `contextMenuItems` 追加自定义菜单项（返回 `[MelismaPlatformMenuItem]`，即 macOS `[NSMenuItem]` / iOS `[UIMenuElement]`）。
-- **接管长按（`onLongPress`）**：设置 `onLongPress` 后，长按歌词行会直接回调 `LyricsLongPressEvent(groupIndex:sourceTime:text:)`（适用于弹出歌词分享页等交互）。在 iOS 上，设置 `onLongPress` 会自动停用内置复制上下文菜单，避免手势冲突。
+- **默认菜单**：macOS 右键点击、iOS 长按歌词行时，内置菜单提供复制该行歌词（标题可通过 `copyLyricsMenuTitle` 本地化）。原生视图可通过 `contextMenuProvider`、SwiftUI 通过 `.contextMenuItems` 追加自定义菜单项（返回 `[MelismaPlatformMenuItem]`，即 macOS `[NSMenuItem]` / iOS `[UIMenuElement]`）。
+- **接管长按（`onLongPress`）**：设置 `onLongPress` 后，长按歌词行会直接回调 `LyricsLongPressEvent`（适用于弹出歌词分享页等交互）。在 iOS 上，设置 `onLongPress` 会自动停用内置复制上下文菜单，避免手势冲突。
 
 ```swift
 lyrics.onLongPress = { event in
-    presentLyricsShareSheet(text: event.text, at: event.sourceTime)
+    presentLyricsShareSheet(text: event.group.main.text, at: event.seekTime)
 }
 ```
 
@@ -228,9 +257,9 @@ lyrics.onLongPress = { event in
 |---|---|---|
 | 悬停去模糊 | 鼠标悬停清除模糊，移出后按 `pointerExitDelay` 恢复 | 无悬停；拖动浏览时清除模糊 |
 | 浮层指针抑制 | 浮层覆盖时调用 `setPointerInteractionSuppressed(true)` | 通常无需调用 |
-| 点击反馈 | `hoverBackground` / `tapHighlight`（默认关闭） | `tapHighlight`（默认开启圆角按压高亮） |
+| 点击反馈 | `showsHoverBackground` / `showsTapHighlight`（默认关闭） | `showsTapHighlight`（默认开启圆角按压高亮） |
 | 滚动浏览 | 滚轮 / 触控板滚动 | 拖拽平移与速度衰减惯性滚动 |
-| 上下文菜单 / 长按 | 右键菜单 + `contextMenuItems` | 长按菜单 + `contextMenuItems`，或通过 `onLongPress` 接管 |
+| 上下文菜单 / 长按 | 右键菜单 + `contextMenuProvider` | 长按菜单 + `contextMenuProvider`，或通过 `onLongPress` 接管 |
 
 在 macOS 上，如果歌词上方盖有浮层或全屏控制栏，调用：
 
@@ -251,7 +280,7 @@ if let index = lyrics.groupIndex(at: point),
 let image = lyrics.snapshotImage(scale: 2)
 ```
 
-`groupIndex(at:)` 接收视图坐标，`seekTime(forGroup:)` 返回源媒体时间；`snapshotImage(scale:)` 导出与屏幕一致的渲染快照（包含模糊与 `backdropColor`），可用于导出、测试或调试。
+`groupIndex(at:)` 接收视图坐标，`seekTime(forGroup:)` 返回源媒体时间；`snapshotImage(scale:)` 同步导出歌词层（含模糊、辉光与显式设置的 `appearance.backdropColor`），默认透明。**不包含 Stage 封面、背景或宿主混色**，也不是整个窗口截图。可能等待光栅和 GPU 完成，不要在逐帧回调中调用；不可用时返回 `nil`。
 
 ## 7. 生命周期、性能与 ProMotion
 
@@ -287,7 +316,7 @@ lyrics.releaseRenderingResources()
 <true/>
 ```
 
-组件内部已为 `CADisplayLink` 配置最高 120 Hz 的偏好帧率范围，受 `configuration.fpsCap` 约束（`0` 表示跟随设备原生刷新率）。
+组件内部已为 `CADisplayLink` 配置最高 120 Hz 的偏好帧率范围，受 `configuration.performance.fpsCap` 约束（`0` 表示跟随设备原生刷新率）。
 
 ## 8. 多视图与多 surface
 
@@ -305,19 +334,14 @@ fullscreenLyrics.install(document: document, time: t, playing: p)
 
 ## 9. 错误处理
 
-`TTMLDecoder.decode`、`decodeAsync` 与 `LyricsView.load` 失败时抛出 `LyricsError.invalidTTML(String)`，常见原因包括：
-
-- 根元素不是 TTML 命名空间下的 `<tt>`；
-- 文档包含被拒绝的外部实体或 `DOCTYPE`；
-- 时间属性格式无效；
-- 缺少可解析的 `<p>` / `<span>` 歌词节点。
+`TTMLDecoder.decode`、`decodeAsync` 与 `LyricsView.load` 解码失败时抛出 `TTMLDecodingError`，包括输入过大、嵌套过深、外部实体、无效 XML、错误根节点、缺失正文和无效时序。不要吞掉异步取消错误并显示为歌词损坏。解码成功仍可能得到空文档或诊断信息；检查 `document.isEmpty` 和 `document.diagnostics` 后决定空状态。
 
 ## 10. 接入检查清单
 
-- [ ] `LyricsView` 由控制器或模型持有，不在 SwiftUI `body` 内新建。
+- [ ] 原生 `LyricsView` 或命令式 `LyricsController` 长期持有，不在 SwiftUI `body` 内新建。
 - [ ] 传入的播放时间单位为秒，暂停时同步传入 `playing: false`。
-- [ ] 拖动进度条传 `seek: true, motion: .immediate`；响应 `onSeek` 传 `motion: .cascade`。
-- [ ] `timing.trackOffset` 与 `timing.seekOffset` 语义明确，不在宿主重复叠加偏移。
+- [ ] 拖动进度条传 `seek: true, motion: .immediate`；响应 `onLineTap` 传 `motion: .cascade`。
+- [ ] `behavior.timing.trackOffset` 与 `behavior.timing.seekOffset` 语义明确，不在宿主重复叠加偏移。
 - [ ] 页面不可见时将 `automaticDisplayUpdates` 设为 `false`；销毁前调用 `releaseRenderingResources()`。
 - [ ] 大文档通过 `TTMLDecoder().decodeAsync(_:)` 在后台解码。
 - [ ] iOS 宿主已在 `Info.plist` 中配置 `CADisableMinimumFrameDurationOnPhone`（若需 120 Hz）。
@@ -339,19 +363,19 @@ fullscreenLyrics.install(document: document, time: t, playing: p)
 | API | 说明 |
 |---|---|
 | `configuration` | 读写 `LyricsConfiguration` |
-| `onSeek` | 点击歌词行时回传源媒体时间（秒） |
+| `onLineTap` | 点击事件含 `group`、`groupIndex`、可选 `sourceID` 与 `seekTime`（秒） |
 | `onUserScroll` | 手动滚动浏览回调（`LyricsScrollEvent`） |
 | `onLongPress` | 长按歌词行回调（`LyricsLongPressEvent`）；iOS 上设置后接管默认长按菜单 |
 | `onFrame` | 每帧渲染完成后的轻量诊断快照（`LyricsFrame`） |
 | `copyLyricsMenuTitle` | 内置复制歌词菜单项标题 |
-| `contextMenuItems` | 追加到上下文菜单的自定义项闭包 |
+| `contextMenuProvider` | 追加到上下文菜单的自定义项闭包 |
 | `document` / `lastFrame` | 当前已安装文档与最近一帧快照（只读） |
 | `automaticDisplayUpdates` | 是否启用 `CADisplayLink` 自动刷新 |
 | `isDisplayUpdateRunning` / `isFollowing` | 当前刷新状态与自动跟随状态 |
-| `load(ttml:time:playing:hostTime:)` | 同步解码并安装 TTML |
-| `install(document:time:playing:hostTime:)` | 安装已解码的 `LyricsDocument` |
+| `load(ttml:mediaDuration:time:playing:hostTime:)` | 同步解码并安装 TTML |
+| `install(document:mediaDuration:time:playing:hostTime:)` | 安装已解码的 `LyricsDocument` |
 | `clear(time:playing:hostTime:)` | 清空当前歌词 |
-| `synchronize(time:playing:seek:motion:hostTime:)` | 提交媒体时间与播放状态 |
+| `synchronize(time:playing:rate:seek:motion:hostTime:)` | 提交媒体时间与播放状态 |
 | `followCurrentLyrics()` | 立即退出浏览模式并恢复自动跟随 |
 | `prepareWakeEntryAnimation()` | 重新显示时准备入场过渡 |
 | `releaseRenderingResources()` | 释放图层、字形缓存与 `CADisplayLink` |

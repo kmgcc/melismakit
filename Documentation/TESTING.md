@@ -1,6 +1,6 @@
 # 测试指南
 
-MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及烘焙模糊与实时模糊的像素一致性诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
+MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及稳定行缓存与重新滤波的像素一致性诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
 
 ## 1. 环境要求
 
@@ -8,9 +8,10 @@ MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：
 - Xcode（含 iOS 18+ Simulator 运行时与 Swift 6.1+ 工具链）
 
 ```sh
-git clone https://github.com/kmgcc/melismakit.git
+git clone --branch develop/1.0 https://github.com/kmgcc/melismakit.git
 cd melismakit
 swift package dump-package
+bash script/check-architecture.sh --strict
 ```
 
 ## 2. 常用命令
@@ -21,6 +22,9 @@ swift package dump-package
 # Debug / Release 严格编译
 swift build --configuration debug -Xswiftc -warnings-as-errors
 swift build --configuration release -Xswiftc -warnings-as-errors
+
+# 从独立的 Swift 6 包验证公开库，不使用 @testable import
+swift build --package-path Examples/ConsumerSmoke --configuration release
 
 # 运行 macOS 单元测试
 swift test --configuration debug
@@ -40,20 +44,20 @@ swift run --quiet MelismaKitBench --verify-fixtures
 ### iOS / iPadOS（xcodebuild）
 
 ```sh
-# iOS 真机目标严格编译（两个库产物）
-xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' \
-  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
-xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' \
-  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
+# 构建六个公开产物，不需要签名
+for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
+  xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet || exit 1
+done
+(cd Examples/ConsumerSmoke && xcodebuild build -scheme ConsumerSmoke -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet)
 
-# 在可用 iPhone 模拟器上运行完整 iOS 测试套件
-DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
-xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,name=$DEVICE"
+# 选择一个可用的 iOS 18+ iPhone 模拟器，把下方 UDID 替换为列表中的实际 ID
+xcrun simctl list devices available
+xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO
 ```
 
 ## 3. 测试套结构
 
-`Tests/MelismaKitTests/` 自动包含所有测试文件：
+Xcode 共享方案 `MelismaKitTests` 的 Build for Testing 与 Testables 都应包含 SwiftPM 下全部 7 个测试目标：Model、TTML、Formats、Kit、Background、Controls、Stage。新增测试目标时同步更新共享方案。以下列出部分测试：
 
 | 文件 | 平台 | 覆盖内容 |
 |---|---|---|
@@ -66,7 +70,7 @@ xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,nam
 | `BehaviorRegressionTests` | 双端 | 模糊过渡、双向点击级联、遮罩顺序、伴唱展开、重音清理、退出补齐与交互回调 |
 | `IncrementalInstallationTests` | 双端 | 切歌重装时的图层保留、增量布局与状态迁移 |
 | `SyntheticCorpusTests` | 双端 | `Fixtures/` 语料库字节级哈希与生成器一致性 |
-| `IOSRenderingTests` | iOS | 模糊半径上报、辉光字形计数、离线快照确定性与触控交互 |
+| `IOSRenderingTests` | 双端 | 模糊半径上报、辉光字形计数、离线快照确定性与触控交互 |
 | `ShowcaseCaptureTests` | iOS | iOS 展示帧截图捕获工具测试 |
 
 新增可观察能力时，请补充确定性单元测试；修改渲染状态机或双端特有管线时，优先在 `BehaviorRegressionTests`、`IncrementalInstallationTests` 或 `IOSRenderingTests` 中添加回归用例。
@@ -90,27 +94,26 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/duet-ruby.ttml /tmp/p
 
 `swift run -c release MelismaKitParity` 直接读取 Metal 截图，对比稳定行缓存开关两种状态。追加 `transition` 可逐帧比较跨焦点的 150 帧。空帧、未切换焦点或像素不一致会让相应测试失败。
 
-## 6. 人工视觉检查
+<a id="hardware"></a>
+## 6. 正式版硬件验收
 
-修改排版、动效、模糊或合成逻辑后，建议在 macOS Demo 与 iOS 宿主或模拟器中逐项确认：
+CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能力下通过了实际执行的检查。**模拟器、手动 1/120 秒步进或离屏 GPU 时间都不能证明真机能持续 120 Hz**。跳过的用例须在放行记录里列明原因和补测结果。每条记录附提交 SHA、设备/芯片、系统、刷新率、视口、构建模式与原始结果；不支持 120 Hz 的设备只能验收其支持的刷新率。
 
-- 透明窗口表面与实色/封面模糊全屏表面；
-- 播放、暂停、拖动 Seek、点击歌词双向级联 Seek 与切歌；
-- 窗口缩放、横竖屏切换与不同屏幕 backing scale；
-- macOS 指针悬停/滚轮/右键菜单，以及 iOS 拖拽惯性滚动、按压高亮、长按菜单或 `onLongPress`；
-- 长歌词折行、空歌词、对唱左右分列、伴唱展开、日文 Ruby 与多语种翻译；
-- 深色/浅色调色板、`renderScale < 1` 与 60 fps / 120 fps 观感。
+- [ ] **Mac 真机，Release**：运行 `swift run -c release MelismaKitParity transition`、`MelismaKitBench --gpu --scene stage --seconds 5` 与 `--present --seconds 10`。分别记录 CPU/GPU P95、实际呈现间隔、长间隔数与缓存峰值；目标窗口保持可见。检查独立歌词和 Stage、缩放、换屏、隐藏恢复、鼠标悬停、右键与滚动。
+- [ ] **iPhone / iPad 真机**：至少检查一台支持 ProMotion 的设备和一条 60 Hz 路径；必要时设置 `CADisableMinimumFrameDurationOnPhone`，关闭低电量模式，使用 Instruments 观察实际呈现与主线程停顿。验证触控惯性、按压、上下文菜单、自适应混色、横竖屏与窄屏换行。
+- [ ] **两端**：允许 / 减少动态效果各跑一轮。播放、暂停、变速、拖动和连续反向点跳，检查字形是否闪空、歌词是否跟随、末行是否正常退场。测试空歌词、长词、Ruby、多声部、翻译、切换字体字重、透明快照和 Stage 换封面。
+- [ ] **资源生命周期**：反复切歌、后台恢复、切换全屏和释放视图，检查暂停或不可见时是否仍持续提交、纹理及内存是否无界增长；若模拟器缺 Metal 或某种字体，不把该项记成通过。
 
 ## 7. GitHub Actions CI
 
 仓库在每次 `push` 与 `pull_request` 上并行运行两条轻量工作流，聚焦快速验证编译与测试；性能基准、严格警告检查与视觉验收建议在本地真机/本机环境完成：
 
-- **`.github/workflows/macos-ci.yml`**：`swift package dump-package`、Debug 构建、`swift test` 与 `MelismaKitBench --verify-fixtures`。
-- **`.github/workflows/ios-ci.yml`**：`swift package dump-package`、`MelismaKit` 与 `MelismaKitSwiftUI` 的 `generic/platform=iOS` 构建，以及 iOS 18+ Simulator `xcodebuild test`。
+- **`.github/workflows/macos-ci.yml`**：清单、Debug 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查和独立 Swift 6 客户端 Release 构建。
+- **`.github/workflows/ios-ci.yml`**：清单、六个公开库的通用 iOS 构建、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。
 
 ## 8. 编写测试的原则
 
 - 纯逻辑（解码、计时、布局、运动采样）优先脱离窗口独立测试。
-- 时间相关测试使用显式传入的 `hostTime` / 媒体时间采样，不依赖真实系统时钟等待。
+- 时间相关测试使用显式传入的 `hostTime` / 媒体时间采样，不依赖真实系统时钟等待。需要完整动画路径时用 `makeMotionTestView(frame:)`，另测 `reduceMotionOverride = true`。异步字形完成靠任务同步，不靠多跑固定帧数。
 - 渲染验证通过 `LyricsView.render(at:)` 与 `snapshotImage(scale:)` 驱动，避免绑定真实显示器刷新。
 - 新增测试夹具使用原创合成文本，不引入受版权保护的商业歌词。

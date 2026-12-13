@@ -1,309 +1,130 @@
-# 配置参考
+# 配置参考 · 1.0
 
-`LyricsConfiguration` 是 `Equatable, Sendable` 值类型。赋值给 `LyricsView.configuration` 后，视图会按变更内容最小化地决定是否需要重新排版；仅修改颜色、透明度、混合模式、模糊或帧率上限时直接沿用现有文本布局。
-
-## 1. 顶层配置
-
-### 文本与字体
-
-部分字体与交互默认值针对 macOS 和 iOS / iPadOS 做了平台适配，其余字段双端一致。使用 `LyricsConfiguration.systemFontName`（`"system-ui"`）可选用系统字体（SF Pro）。
-
-| 属性 | 类型 | macOS 默认值 | iOS / iPadOS 默认值 | 说明 |
-|---|---|---|---|---|
-| `fontName` | `String` | `"Helvetica Neue"` | `"system-ui"` | 拉丁主字体家族名 |
-| `fontNameCJK` | `String?` | `nil` | `"PingFang SC"` | 中日韩字体家族；`nil` 回退到系统字体 |
-| `fontSize` | `Double` | `38` | `38` | 主歌词字号（point） |
-| `fontWeight` | `Double` | `0.4` | `0.6` | 主歌词字重，范围 `-1...1`（映射到 CSS 权重 `fontWeight * 500 + 400`，`0.6` 为 Bold） |
-| `translationFontName` | `String` | `"Helvetica Neue"` | `"system-ui"` | 拉丁翻译字体家族；为 `"system-ui"` 时 CJK 翻译沿用 `fontNameCJK` |
-| `translationFontWeight` | `Double` | `0` | `0.2` | 翻译字重（`0.2` 为 Medium） |
-| `translationFontSize` | `Double?` | `nil` | `nil` | 翻译字号；`nil` 时按主字号的 `0.55` 倍推导 |
-
-### 内容与交互
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `showTranslation` | `Bool` | `true` | 显示翻译副行 |
-| `showRomanization` | `Bool` | `true` | 显示罗马音副行 |
-| `showRuby` | `Bool` | `true` | 显示日文 Ruby 注音 |
-| `translationLanguage` | `String` | `"zh-Hans"` | 优先选择的翻译语言 |
-| `romanizationLanguage` | `String` | `""` | 优先选择的罗马音语言；空字符串保留全部语言 |
-| `obscenity` | `ObscenityMode` | `.disabled` | 敏感词遮蔽模式 |
-| `maskCharacter` | `String` | `"*"` | 遮蔽使用的替换字符 |
-| `lineTimingOnly` | `Bool` | `false` | 强制按行级计时呈现（忽略离散逐字高亮） |
-| `preserveCompletedHighlight` | `Bool` | `true` | 并行前景行结束后保留高亮直至整组结束 |
-| `alwaysPostpositionBackground` | `Bool` | `false` | 伴唱行始终排在主行之后 |
-| `hoverBackground` | `Bool` | `false` | 鼠标悬停行显示背景高亮（macOS） |
-| `tapHighlight` | `Bool` | macOS `false` / iOS `true` | 按下/点击歌词行时显示半透明圆角背景反馈 |
-| `bottomText` | `String` | `""` | 歌词底部附加的单行文本；为空时隐藏 |
-
-### 布局
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `horizontalPadding` | `Double?` | `nil` | 左右水平内边距（point）；`nil` 时在宽度 `<= 500pt` 下使用 `20pt`，更宽时使用 `max(10, fontSize)` |
-| `lineWrapping` | `LyricsLineWrapping` | `.automatic` | 换行策略：`.automatic` 在紧凑宽度（`<= 500pt`）使用自然排版，在更宽画面使用均衡断行 |
-| `alignPosition` | `Double` | `0.35` | 焦点行在视图高度中的相对位置（参考线位置，`0` 为顶部，`1` 为底部） |
-| `alignOffset` | `Double` | `0` | 叠加在焦点几何后的固定偏移（point），不触发二次弹簧 |
-| `alignAnchor` | `LyricAlignment` | `.center` | 焦点行贴合参考线的垂直锚点（`.top` / `.center` / `.bottom`） |
-| `wordFadeWidth` | `Double` | `0.5` | 逐字扫亮边缘的柔化宽度 |
-| `overscan` | `Double` | `100` | 可见区域上、下各自提前准备歌词的距离（pt） |
-| `hidePassedLines` | `Bool` | `false` | 播放时隐藏已经过去的行 |
-| `interludeDotScale` | `Double` | `1.15` | 间奏三点指示器的相对直径倍率 |
-
-**如何选择 `alignAnchor`（与 `alignPosition` 配合）**
-
-`alignPosition` 决定视口中焦点参考线的高度，`alignAnchor` 决定焦点行的哪一条边贴在这条参考线上：
-
-- **`.top`（顶部对齐）**：焦点行的顶边固定在参考线上，多行折行、译文或背景歌词展开时统一向下延伸。适合**大字号全屏布局**或**参考线靠上**（如 `alignPosition = 0.18`–`0.25`）的页面，可保证顶部留白与首行基线始终齐整，长句也不会往上顶入顶部遮罩。
-- **`.center`（居中对齐，默认）**：焦点行的垂直中心对齐到参考线上，行高变化时向上下两侧均匀扩展。适合**窗口面板、移动播放页**或**参考线偏中**（如 `alignPosition = 0.28`–`0.45`）的布局，长短句都能落在视觉中央。
-- **`.bottom`（底部对齐）**：焦点行的底边固定在参考线上，行高增加时向上延伸。适合**底部字幕条**或焦点贴近下沿的布局。
-
-### 外观与动效开关
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `surface` | `LyricsSurfaceStyle` | `.window` | 表面合成风格 |
-| `palette` | `LyricsPalette` | 见第 2 节 | 语义色调色板 |
-| `backdropColor` | `LyricsColor?` | `nil` | 可选背景底色，合成在歌词通道之后 |
-| `blendOpacity` | `Double` | `1` | 歌词通道整体透明度倍率（不影响遮罩 alpha） |
-| `inactiveRowOpacity` | `Double` | `0.8` | 播放期间非焦点行的透明度倍率；使用 `.plusLighter` 等混合模式时可适当调低以拉出层次 |
-| `blendMode` | `LyricsBlendMode` | `.automatic` | 整体墨水混合模式 |
-| `channelBlend` | `LyricsChannelBlendConfiguration` | 全 `nil` | 按 `inactive` / `current` / `highlight` 通道单独覆盖混合模式 |
-| `highlightMode` | `HighlightMode` | `.smooth` | `.smooth` 平滑扫亮或 `.discrete` 离散逐字 |
-| `isEmphasisEnabled` | `Bool` | `true` | 长音节重音缩放与上浮 |
-| `groupsEmphasisByWord` | `Bool` | `true` | 按分词结果整词强调。关闭后独立判断原始时间片，持续至少 1 秒的字或字组才触发强调，不改变换行和扫色 |
-| `glow` | `Bool` | `true` | 长音节重音辉光 |
-| `glowExposure` | `Double` | `5.00` | 发光强度，范围 `0...6` |
-| `glowRadiusScale` | `Double` | `1.00` | 扩散，范围 `0...3`。向下收紧，向上柔化并延伸，0 关闭辉光。 |
-| `blur` | `Bool` | `true` | 非焦点行景深模糊 |
-| `effects.blurRowStep` | `Double` | `1.25` | 每远离焦点一行增加的模糊半径，单位 pt |
-| `bakesSettledBlur` | `Bool` | `true` | 稳定行复用已滤波的 GPU 纹理。关闭后每帧重算，便于对照画面和性能 |
-| `effects.isInactiveRowScaleEnabled` | `Bool` | `true` | 播放时缩小非焦点行，焦点行保持原始字号；只改变字号，不影响非焦点行的明暗 |
-| `effects.inactiveRowScale` | `Double` | `0.98` | 非焦点行相对焦点行的大小，范围 `0.80...1.0`；`1.0` 时两行同高 |
-| `spring` | `Bool` | `true` | 使用弹簧滚动；关闭时直接定位 |
-
-### 辉光曲线
-
-扩散联动光源半径、核心过渡、衰减指数和扩散距离。默认 1× 对应 0.50 pt、3.00、2.60 和 120 pt。旧版 JSON 按实际扩散距离换算，原先独立调节的曲线形状只做近似还原。Swift 调用统一使用 `effects.glowRadiusScale`。
-
-`configuration.glowIntensity(atDistance:)` 返回单个光源在指定距离（pt）的目标光强，供 Playground 绘制预览。渲染器拟合并归一化整条曲线。在支持读取背景的 Metal 共用画布上，亮色辉光先按背景亮度衰减，再以 Plus Lighter 合成，最后绘制歌词。透明图层由宿主混合，无法读取外部背景亮度。
-
-### 位置弹簧
-
-日常调优优先调节 `springDuration` 与 `springBounce`。当 `motion.dynamicSpringDuration` 为 `true`（默认）时，组件会根据主句间的停顿和前后切行间隔调整时长与阻尼。连续快句增加阻尼，时长最低为基准值的 82%，长停顿最高为 120%。仍受 0.2–1.5 秒范围约束。每行的缩放、焦点亮度和位移使用相同的起步时间和弹簧，清晰度从该行起步时开始恢复。需要完全控制物理参数时再设置 `customPositionSpring`。
-
-`behavior.timing.backgroundYieldsToNextLine` 默认开启。附属伴唱可以在主句结束后继续唱，最迟在下一句取得焦点时开始退场，包含提前切行的时间。末句伴唱可以唱完。设为 `false` 后，重叠伴唱可保留本组焦点。独立对唱仍可同时高亮。
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `springDuration` | `Double` | `0.50` | 位置弹簧基准时长（秒） |
-| `springBounce` | `Double` | `0.60` | 位置弹簧弹性系数 |
-| `customPositionSpring` | `SpringParameters?` | `nil` | 底层弹簧参数覆盖；非 `nil` 时优先于前两项且不参与动态时长缩放 |
-
-### 性能
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `cacheBudgetBytes` | `Int` | `6 * 1024 * 1024` | 字形缓存字节预算（默认 6 MB） |
-| `renderScale` | `Double` | `1` | 相对屏幕 backing scale 的渲染比例，建议范围 `0.35...1` |
-| `fpsCap` | `Int` | `0` | `CADisplayLink` 帧率上限；`0` 跟随设备原生刷新率 |
-
-### 封面模糊与全屏合成
-
-用于全屏封面模糊或双层歌词合成场景；常规窗口界面保持默认值即可。
-
-| 属性 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `coverBlurProfile` | `LyricsCoverBlurProfile` | `.lighter` | 封面模糊明暗通道 |
-| `coverBlurRenderLayer` | `LyricsRenderLayer` | `.full` | 单层完整输出或拆分为 `.base` / `.highlight` 两层 |
-| `coverBlurSuppressEmphasisGlow` | `Bool` | `false` | 封面模糊模式下关闭重音辉光 |
-| `coverBlurGenericMode` | `Bool` | `false` | 启用通用封面模糊合成路径 |
-| `fullscreenLyricDodgeMode` | `Bool` | `false` | 全屏避让实色合成模式 |
-| `fullscreenAppleStyleMode` | `Bool` | `false` | 早期全屏模式的兼容字段（当前由 `surface` 控制） |
-| `coverBlurThemeColor` | `LyricsColor?` | `nil` | 早期封面模糊的兼容字段（当前由 `surface` 与 `coverBlurProfile` 控制） |
-
-## 2. 调色板
-
-`LyricsPalette` 默认提供一套中性深色主题。颜色分量为 `0...1`，`LyricsColor` 支持 Display P3：
+`LyricsConfiguration` 是值类型。先创建默认值，只修改关心的字段，再传给 `LyricsPlayer`、`MelismaStage` 或赋给 `LyricsView.configuration`。以下是初始化默认值，时长单位为秒，布局单位为点。`nil` 表示交给组件解析，具体含义见各项。旧项目请先读[迁移表](../MIGRATION.md)。
 
 ```swift
-LyricsColor(0.95, 0.98, 1.0, alpha: 1, displayP3: true)
+import MelismaKit
+
+var style = LyricsConfiguration()
+style.typography.fontWeight = .semibold
+style.content.preferredTranslationLanguage = "zh-Hans"
+style.layout.focusPosition = 0.35
+style.behavior.interaction.browseResumeDelay = 3
+style.performance.fpsCap = 60
 ```
 
-| 属性 | 默认值 | 用途 |
+## 1. 字体 `typography`
+
+| 字段 | 默认值 | 行为 |
 |---|---|---|
-| `mainActive` | 白色 | 当前行与已点亮文字 |
-| `mainInactive` | `0.42, 0.44, 0.49` | 非活跃主歌词 |
-| `lineTimingInactive` | `0.42, 0.44, 0.49` | 行级计时文档中的非活跃文字 |
-| `translation` | `0.48, 0.50, 0.55` | 翻译副行 |
-| `lineTimingSubInactive` | `0.48, 0.50, 0.55` | 行级计时文档中的非活跃副行 |
-| `backgroundActive` | `0.84, 0.84, 0.84` | 活跃伴唱行 |
-| `backgroundInactive` | `0.38, 0.40, 0.44` | 非活跃伴唱行 |
-| `backgroundKaraoke` | `0.90, 0.91, 0.93` | 伴唱逐字扫亮颜色 |
-| `emphasisGlow` | 白色 | 重音辉光颜色 |
-| `backgroundBaseOpacity` | `0.38` | 伴唱基础透明度 |
-| `backgroundKaraokeOpacity` | `0.84` | 伴唱扫亮透明度 |
+| `fontFamily`、`cjkFontFamily` | `nil` | 主行字体与 CJK 回退字体；不开硬编码字体名单 |
+| `fontSize` | `nil` | 宽度 ≤ 500 时 30，500 < 宽度 < 900 时 36，其余 44；显式值限制在 10…160 |
+| `fontWeight` | `nil` | 解析为 `.semibold` |
+| `secondaryFontFamily`、`secondaryFontSize`、`secondaryFontWeight` | `nil` | 翻译与罗马音；字号默认 `max(8, 主字号 × 0.55)`，字重 `.regular` |
+| `backgroundFontFamily`、`backgroundFontSize`、`backgroundFontWeight` | `nil` | 伴唱；字号默认 `max(10, 主字号 × 0.7)`，字重跟随主行 |
 
-## 3. 动画配置（`LyricsMotionConfiguration`）
+`LyricsFontWeight` 支持 `.ultraLight` 至 `.black` 的语义字重和 `.css(100...900)` 范围内的数值，如 `.css(550)`。静态字体只能落在已有字重档位。
 
-通过 `configuration.motion` 访问：
+## 2. 排版 `layout`
 
-| 属性 | 默认值 | 说明 |
+| 字段 | 默认值 | 行为 |
 |---|---|---|
-| `blurRadius` | `1.25` | 邻近非焦点行的基础模糊半径 |
-| `maximumBlurRadius` | `4.5` | 远离焦点行的最大模糊半径上限 |
-| `blurTransition` | `0.42` | 模糊渐入/渐出过渡时长（秒） |
-| `pointerExitDelay` | `0.1` | 指针移出后恢复模糊的延迟（秒，macOS） |
-| `browseResumeDelay` | `4.0` | 手动滚动停止后恢复自动跟随与模糊的等待时长（秒） |
-| `dynamicSpringDuration` | `true` | 按停顿与前后切行间隔调节弹簧时长和阻尼 |
-| `focusInterludeSlot` | `true` | 间奏期间将已唱完的上一行向上推离焦点，让间奏点占据主焦点位（贴近 iOS Apple Music 风格） |
-| `clickStagger` | `0.04` | 点击跳转时逐行级联启动间隔（秒） |
-| `backgroundTransition` | `0.35` | 伴唱过渡基准（秒），展开用时 110% 并跟随较慢的主行弹簧，收拢用时 85%，淡出用时 60% |
-| `resizeSpring` | `SpringParameters(mass: 1, damping: 22, stiffness: 120, soft: true)` | 尺寸变化重排时使用的临界阻尼弹簧 |
-| `exitFade` | `0.15` | 行退场高亮淡出时长（秒） |
-| `exitFadeDelay` | `0.08` | 从歌词开始退场到高亮开始淡出的延迟（秒，`0...2`） |
-| `exitBlurDelay` | `0.2` | 从歌词开始退场到开始模糊的延迟（秒，`0...2`） |
-| `catchUpMinimum` | `0.12` | 行尾高亮补齐最短时长（秒） |
-| `catchUpMaximum` | `0.28` | 行尾高亮补齐最长时长（秒） |
+| `focusPosition` / `focusAnchor` / `focusOffset` | `nil` / `.top` / `64` | 相对位置默认 0.32，锚点支持 `.top`、`.center`、`.bottom`，偏移为点 |
+| `horizontalPadding` | `nil` | 宽度 ≤ 500 时 20，否则取主字号与 10 中较大值 |
+| `lineWrapping` | `.automatic` | 紧凑宽度按自然换行，宽屏按均衡换行；可选 `.natural` / `.balanced` |
+| `hidesPassedLines` | `false` | 播放时隐藏已过行 |
+| `alwaysPostpositionsBackground` | `true` | 伴唱置于主句之后 |
+| `interludeDotScale` | `1.5` | 间奏点缩放 |
 
-`SpringParameters` 支持自定义 `mass`、`damping`、`stiffness`、`soft`（抑制过冲），并提供 `.position`、`.scale`、`.background`、`.nonBouncyPosition(from:)` 与 `.position(duration:bounce:)` 辅助构造。
+## 3. 外观 `appearance`
 
-## 4. 计时配置（`LyricsConfiguration.TimingBehavior`）
-
-通过 `configuration.behavior.timing` 访问。以下时间均以秒计。
-
-| 属性 | 默认值 | 说明 |
+| 字段 | 默认值 | 行为 |
 |---|---|---|
-| `trackOffset` | `0` | 单曲校正。正值让行与词一起延后，负值提前 |
-| `highlightAdvance` | `0` | 只调整主唱和伴唱的连续扫亮，范围为 ±2 秒。正值提前，负值延后 |
-| `seekOffset` | `0` | 点击和长按回传原始行起点加此值，最早为 0 |
-| `isLeadInEnabled` | `true` | 启用提前切行，关闭后仍可桥接短间隙 |
-| `advanceStrategy` | `.adaptive` | 自适应模式会适度提前前两个词，保守模式只提前行 |
-| `leadIn` | `0.6` | 紧邻切行最大提前量 |
-| `nearSwitchGap` | `0.16` | 判定紧邻切行的间隙阈值 |
-| `bridgeShortGap` | `1.0` | 桥接短行间空隙的最大阈值 |
-| `highlightAnticipation` | `0.20` | 在词间空隙内适当推进，不整体移动扫亮时间 |
-| `preservesCompletedParallelHighlight` | `true` | 同时演唱的句子结束后保留高亮至整组结束 |
+| `palette` | `nil` | 自适应；可固定为 `LyricsPalette.dark` / `.light` 后调整 |
+| `backdropColor` | `nil` | 默认透明，非空时指定底色；不是 Stage 封面 |
+| `contentOpacity` / `inactiveRowOpacity` | `0.8` / `0.8` | 整体与非焦点行不透明度 |
+| `compositing.renderPass` | `.all` | `.base` / `.highlight` 用于分层；单视图保留 `.all` |
+| `compositing.isOpaqueSurface` | `false` | 不透明表面的合成偏好 |
+| `compositing.surfaceBlendMode` | `.plusLighter` | 表面混合；普通透明叠加可用 `.normal` |
+| `compositing.channelBlend` | 三通道均 `nil` | `inactive`、`current`、`highlight` 为独立通道设置。并非所有呈现路径都支持背景取样，不要用截图代替真机混合验证 |
 
-预处理先按 `trackOffset` 平移行与词，再计算切行。整体偏移不修改点击落点。旧版 JSON 预设会自动合并两个偏移值。迁移旧 Swift 调用时，使用 `trackOffset = 原整体偏移 - 原视觉提前量`。例如原来延后 0.30 秒并提前 0.10 秒，现在只需填 0.20 秒。
+`LyricsColor` 用 RGBA 分量创建，如 `LyricsColor(1, 0.9, 0.7, alpha: 0.8, displayP3: true)`。色板有 `mainActive`、`mainInactive`、`lineTimingInactive`、`secondary`、`lineTimingSecondary`、`backgroundActive`、`backgroundInactive`、`backgroundKaraoke`、`emphasisGlow`、`footer` 和 `backgroundBaseOpacity`、`backgroundKaraokeOpacity`。
 
-当行已经激活时，`highlightAdvance = 0.10` 让扫亮相对默认效果提前 100 毫秒，不改变切行、上浮、辉光、离散高亮或整行高亮。提前量过大会使首字在激活时已部分亮起。自适应切行时，延后的扫亮会在退场窗口内加速补完，不推迟下一行。
+## 4. 动画 `motion`
 
-开启自适应弹簧后，每行的逐字上浮、字母错峰与辉光起势采用切行时长变化量的一半，回落和辉光衰减采用完整变化量。换行后仍沿用各自的节奏。关闭弹簧、自适应或设置自定义位置弹簧时，逐字动画恢复原速。
-
-提前切行后，上一行的普通上浮和强调上浮继续按播放时间运动，到末词结束时再一起回落。强调缩放和横向展开也按原节奏完成，高亮和辉光仍按退场配置淡出。暂停会停住上浮，跳转会按新位置重新采样。
-
-## 5. 通道混合（`LyricsChannelBlendConfiguration`）
-
-```swift
-configuration.channelBlend = .init(
-    inactive: .normal,
-    current: .normal,
-    highlight: .plusLighter
-)
-```
-
-- 全部为 `nil` 时沿用 `surface` 预设。
-- 任一字段非 `nil` 时，其余 `nil` 通道使用 `.normal`。
-- `LyricsBlendMode` 可选：`.automatic`、`.normal`、`.plusLighter`、`.plusDarker`。
-
-## 6. 枚举与事件类型
-
-### `LyricsSurfaceStyle`
-
-| 值 | 说明 |
-|---|---|
-| `.window` | 默认透明表面，适合常规窗口与页面 |
-| `.artisticFullscreen` | 实色全屏表面 |
-| `.appleStyle` | Apple 风格全屏表面 |
-| `.coverBlurLight` / `.coverBlurDark` | 封面模糊亮色/暗色合成表面 |
-| `.coreReference` | 上游行为对照参考表面 |
-
-### `LyricsProfile`
-
-| 值 | 说明 |
-|---|---|
-| `.currentPlayer` | 默认预设：保留并行前景高亮、间奏前后过渡平滑、按 `browseResumeDelay` 自动恢复跟随 |
-| `.upstream` | 贴近上游 AMLL 行为的时间线清理与间奏节奏（手动浏览后不自动回弹） |
-
-### 其他常用枚举与事件结构体
-
-| 类型 | 值 / 字段 | 说明 |
+| 字段 | 默认值 | 行为 |
 |---|---|---|
-| `HighlightMode` | `.smooth` / `.discrete` | 平滑扫亮 / 离散逐字 |
-| `LyricAlignment` | `.top` / `.center` / `.bottom` | 焦点行垂直锚点 |
-| `LyricsLineWrapping` | `.automatic` / `.natural` / `.balanced` | 自动 / 自然换行 / 均衡断行 |
-| `ObscenityMode` | `.disabled` / `.full` / `.partial` | 原样显示 / 全遮蔽 / 部分遮蔽 |
-| `LyricsRenderLayer` | `.full` / `.base` / `.highlight` | 单层 / 双层封面模糊输出通道 |
-| `LyricsCoverBlurProfile` | `.lighter` / `.darker` | 封面模糊明暗通道 |
-| `TTMLTimingProfile` | `.amllAbsolute` / `.w3cRelative` | 媒体绝对时间 / W3C 父子相对时间 |
-| `LyricsSeekMotion` | `.immediate` / `.cascade` / `.preview` | 跳转后的图层运动模式 |
-| `LyricsScrollEvent` | `phase: LyricsScrollPhase`, `delta: Double`, `offset: Double` | `onUserScroll` 手动滚动事件（`.began` / `.changed` / `.ended`） |
-| `LyricsLongPressEvent` | `groupIndex: Int`, `sourceTime: Double`, `text: String` | `onLongPress` 长按歌词行事件 |
+| `isSpringEnabled` / `springDuration` / `springBounce` | `true` / `0.5` / `0.6` | 位置弹簧、基础时长和回弹 |
+| `dynamicSpringDuration` / `customPositionSpring` | `true` / `nil` | 按相邻乐句节奏调整；显式物理参数会接管 |
+| `resizeSpring` | 质量 1，阻尼 22，刚度 120，`isSoft: true` | 尺寸改变时的重排 |
+| `clickStagger` / `backgroundTransition` | `0.04` / `0.35` | 点击级联的逐行间隔与伴唱过渡 |
+| `focusesInterludeSlot` | `true` | 间奏点占据焦点位 |
+| `exitFade` / `exitFadeDelay` / `exitBlurDelay` | `0.15` / `0.08` / `0.2` | 单行退出时高亮淡出时长、淡出延迟与模糊延迟 |
+| `outroExitDuration` | `1.2` | 长尾奏整体上移的弹簧时长（0.2…1.5），不是末行的额外停留时间 |
+| `catchUpMinimum` / `catchUpMaximum` | `0.12` / `0.28` | 扫亮退场补齐的时长范围 |
 
-## 7. 常用配置组合
+原生 `LyricsView.reduceMotionOverride` 默认 `nil`，跟随系统“减少动态效果”。仅在宿主已解析无障碍偏好时才覆盖。不要为了还原演示效果在生产中强制关闭。
 
-### iOS 播放页（Apple Music 风格）
+## 5. 效果 `effects`
+
+| 字段 | 默认值 | 行为 |
+|---|---|---|
+| `highlightMode` / `wordFadeWidth` | `.smooth` / `1.0` | 连续扫亮或 `.discrete` 分段点亮；渐变宽度 0.05…2 |
+| `forcesLineTiming` | `false` | 忽略逐字时序，按行点亮 |
+| `isBlurEnabled` / `blurRadius` / `blurRowStep` | `true` / `1.25` / `1.25` | 开关、基础半径、逐行增量 |
+| `maxBlurRadius` / `blurTransition` | `4.5` / `0.42` | 最大半径（不低于基础值，上限 64）、过渡时长 |
+| `bakesSettledBlur` | `true` | 允许复用稳定行的 Metal 模糊结果，不再使用旧图层烘焙 |
+| `isInactiveRowScaleEnabled` / `inactiveRowScale` | `true` / `0.98` | 非焦点行比例 0.8…1 |
+| `isEmphasisEnabled` / `groupsEmphasisByWord` | `true` / `true` | 长音强调；关闭后者按独立时间片计算 |
+| `isGlowEnabled` / `glowRadiusScale` / `glowExposure` | `true` / `1` / `5` | 辉光开关、扩散、强度 |
+
+## 6. 内容 `content`
+
+| 字段 | 默认值 | 行为 |
+|---|---|---|
+| `showsTranslation` / `showsRomanization` / `showsRuby` | 均为 `true` | 翻译、罗马音和 Ruby 注音的独立开关 |
+| `preferredTranslationLanguage` / `preferredRomanizationLanguage` | 均为 `nil` | 优先语言，不会生成不存在的副行 |
+| `obscenityFilter` / `obscenityMaskCharacter` | `.disabled` / `"*"` | 对被标记的词可选 `.full` / `.partial` |
+| `footerText` | `nil` | 宿主提供的页脚 |
+
+若允许用户通过菜单切换副行，监听 `onRowVisibilityChange`，将结果写回宿主保存的配置，避免后续 SwiftUI 刷新覆盖选择。
+
+## 7. 行为 `behavior`
+
+| 字段 | 默认值 | 行为 |
+|---|---|---|
+| `timing.isLeadInEnabled` / `timing.advanceStrategy` | `true` / `.adaptive` | 预处理行首提前量；也可选 `.conservative` |
+| `timing.trackOffset` | `0` | 整体歌词偏移 ±20 秒；正数推迟，负数提前 |
+| `timing.highlightAdvance` | `0` | 只微调连续扫亮相位，正数提前，范围 ±2 秒；零表示采用内置校准，不是取消校准 |
+| `timing.seekOffset` | `0` | 只调整点击与长按事件的跳转时间，范围 ±20 秒 |
+| `timing.leadIn` / `timing.nearSwitchGap` | `0.6` / `0.16` | 提前量与近切换窗口 |
+| `timing.bridgeShortGap` | `1` | 短间隙桥接上限 3.5 秒，即使关闭行首提前也生效 |
+| `timing.backgroundYieldsToNextLine` / `timing.preservesCompletedParallelHighlight` | 均为 `true` | 伴唱给下一句让位，已唱完的并行前景保持高亮 |
+| `timing.highlightAnticipation` | `0.2` | 词间空隙的前向预测上限 |
+| `interaction.browseResumeDelay` | `4` | 手动浏览后的跟随恢复时间；`nil` 关闭自动回跟 |
+| `interaction.pointerExitDelay` | `0.1` | macOS 指针移出后恢复模糊的延迟 |
+| `interaction.showsHoverBackground` / `interaction.showsTapHighlight` | `false` / `nil` | 悬停背景与按压反馈；后者默认 iOS 开，macOS 关 |
+| `outro.autoHide` / `outro.minimumDuration` | `true` / `8` | 有可靠歌词结束时间且音频尾奏达到阈值时可自动退场 |
+| `outro.hideDelay` / `outro.fadeDuration` | `1.8` / `0.8` | 末行结束后额外停留与淡出时长，和 `motion.outroExitDuration` 分开调整 |
+
+## 8. 性能 `performance`
+
+| 字段 | 默认值 | 行为 |
+|---|---|---|
+| `cacheBudgetBytes` | `6 × 1024 × 1024` | CPU 字形缓存预算，不是 Metal 纹理或整进程内存上限 |
+| `overscan` | `100` | 视口外的额外准备范围 |
+| `renderScale` | `1` | 光栅倍率；降低后需检查小字清晰度 |
+| `fpsCap` | `0` | 跟随设备能力；可设为 `60` 等上限，不保证稳定达到指定帧率 |
+
+一次修改多个字段时建议先在本地副本完成，再统一赋值。字体、换行、语言等变化可能触发重新排版；正常播放只更新时钟，避免逐帧重装文档。
 
 ```swift
-var configuration = LyricsConfiguration()
-configuration.fontName = LyricsConfiguration.systemFontName
-configuration.fontNameCJK = "PingFang SC"
-configuration.fontSize = 32
-configuration.fontWeight = 0.6
-configuration.alignPosition = 0.28
-configuration.horizontalPadding = 24
-configuration.lineWrapping = .natural
-configuration.palette.mainActive = .white
-configuration.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-configuration.palette.translation = LyricsColor(1, 1, 1, alpha: 0.55)
-configuration.inactiveRowOpacity = 0.85
-configuration.motion.focusInterludeSlot = true
-configuration.behavior.timing.bridgeShortGap = 0.5
+var compact = LyricsConfiguration()
+compact.typography.fontSize = 24
+compact.layout.horizontalPadding = 16
+compact.content.showsRomanization = false
+compact.effects.isGlowEnabled = false
+compact.performance.fpsCap = 60
 ```
 
-### macOS 紧凑窗口面板
-
-```swift
-var configuration = LyricsConfiguration()
-configuration.fontSize = 26
-configuration.alignPosition = 0.30
-configuration.showRuby = false
-configuration.motion.blurRadius = 1.5
-configuration.motion.maximumBlurRadius = 3
-configuration.renderScale = 0.85
-configuration.fpsCap = 60
-```
-
-### 全屏封面模糊
-
-```swift
-var configuration = LyricsConfiguration()
-configuration.surface = .coverBlurDark
-configuration.coverBlurProfile = .darker
-configuration.coverBlurRenderLayer = .full
-configuration.blendMode = .automatic
-configuration.palette.mainActive = .white
-configuration.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.38)
-configuration.fontSize = 54
-configuration.alignPosition = 0.42
-```
-
-### 省电模式
-
-```swift
-var configuration = LyricsConfiguration()
-configuration.blur = false
-configuration.glow = false
-configuration.emphasis = false
-configuration.spring = false
-configuration.renderScale = 0.7
-configuration.fpsCap = 60
-configuration.cacheBudgetBytes = 3 * 1024 * 1024
-```
-
-## 8. 配置变更与重排
-
-- 修改字体、字号、字重、内容显隐开关、水平内边距、换行策略或 `wordFadeWidth` 会触发文本重排。
-- 修改颜色、透明度、混合模式、模糊、辉光、弹簧或帧率上限时直接沿用现有布局。
-- 需要同时修改多个字段时，先在局部 `var configuration = lyricsView.configuration` 上改完再一次性赋回，避免触发多次重排。
+完整类型及参数范围以[配置实现](../Sources/MelismaKit/Configuration/LyricsConfiguration.swift)和[色板](../Sources/MelismaKit/Configuration/LyricsPalette.swift)为准。

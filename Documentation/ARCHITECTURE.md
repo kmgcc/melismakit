@@ -7,11 +7,11 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 | Target / Product | 职责 |
 |---|---|
 | `MelismaModel` | TTML 对应的纯值模型（行、词、Ruby、翻译、罗马音、范围） |
-| `MelismaTTML` | TTML 解码 |
+| `MelismaTTML` | 内部目标，TTML 解码 |
 | `MelismaKit` | 计时预处理、时间线、Core Text 排版、字形图集、Metal 渲染、动效、交互与公共 API |
 | `MelismaBackground` | 独立的流动背景视图与可复用的 `BackdropRenderPass` |
 | `MelismaStage` | 背景与歌词共享一个 `CAMetalLayer` 与一条命令流的合体舞台 |
-| `MelismaFormats` | LRC / YRC / QRC / Lyrica 等格式的解析、清洗与导出 |
+| `MelismaFormats` | LRC / YRC / QRC / Lyricify 等格式的解析、清洗与导出 |
 | `MelismaControls` | 播放控制按钮 |
 | `MelismaKitDemo` | macOS AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱样本 |
 | `MelismaKitProbe` | 确定性渲染探针，输出帧耗时、缓存统计与离线截图 |
@@ -20,7 +20,13 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 | `MelismaKitParity` | 多轮渲染结果的像素一致性诊断工具 |
 | `MelismaKitTests` | 覆盖 macOS 与 iOS 的 XCTest 单元与回归测试 |
 
-`MelismaKit` 仅依赖系统框架（Core Text、Core Graphics、QuartzCore、Accelerate，以及各平台的 AppKit / Core Image 或 UIKit）；`MelismaKitSwiftUI` 仅依赖 `MelismaKit` 与 SwiftUI。
+依赖方向以 [Package.swift](../Package.swift) 为准。`MelismaKit`（含 SwiftUI）与 `MelismaFormats` 分别依赖 `MelismaModel` 和内部目标 `MelismaTTML`，二者互不依赖。`MelismaBackground` 与 `MelismaControls` 可独立使用。`MelismaStage` 只组合 `MelismaKit` 与 `MelismaBackground`。`script/check-architecture.sh --strict` 校验依赖、公开产物与测试入口。
+
+### 1.x 兼容边界
+
+- **面向应用的入口**：六个公开库中显式声明的 public API。常规接入使用文档值类型、解码与格式管线、`LyricsConfiguration`、`LyricsPlayer` / `LyricsController`、`LyricsView`、背景、Stage 与播控视图。兼容性以 Swift 源码接入为目标，不承诺二进制 ABI、像素逐帧不变、默认值永不调整或跨主版本的缓存格式。
+- **进阶与诊断**：`render(at:)`、`onFrame`、`LyricsFrame`、`snapshotImage(scale:)`、`BackdropRenderPass` 等公开接口也要做源码兼容审查。精确帧耗时、图集页数、绘制次数、GPU 完成时刻不是业务契约。避免用诊断字段驱动播放；不要依赖内部呈现顺序或 Metal 资源布局。
+- **不属于公开 API**：`package` / `internal` 符号、内部合成挂接点、`MelismaTTML` 目标名、Bench / Probe / Parity、Playground、测试夹具与 `specs/` 中尚未落地的草案。试验性接口不得因跨目标调用而直接提升为 public。修改前先在独立客户端检验；破坏公开源码兼容性需主版本升级及迁移说明。
 
 ## 2. 源码组织与数据流
 
@@ -61,16 +67,16 @@ TTML Data
 - 处理行首/词首提前量与相邻行近切换；
 - 修正异常重叠与时间倒流；
 - 计算并行前景与伴唱的有效时间区间及行尾补齐终点；
-- 在配置 `timing.bridgeShortGap` 时桥接短行间空隙（上限 3.5 秒，即使 `timing.enabled == false` 亦生效），避免相邻行间出现空焦点闪烁。
+- 在配置 `behavior.timing.bridgeShortGap` 时桥接短行间空隙（上限 3.5 秒，即使 `isLeadInEnabled == false` 亦生效），避免相邻行间出现空焦点闪烁。
 
-`LyricsTimeline` 基于预处理结果输出 `playing`、`highlighted`、`focus`、`interlude` 与 `endOfSong`。`LyricsClock` 在两次宿主采样间按单调 `hostTime` 插值预测，确保播放进度连续推进，同时在暂停与 Seek 时保持精确。
+`LyricsTimeline` 基于预处理结果输出 `playing`、`highlighted`、`focus`、`interlude` 与 `phase`。`LyricsClock` 在两次宿主采样间按单调 `hostTime` 插值预测，确保播放进度连续推进，同时在暂停与 Seek 时保持精确。
 
 ### Core Text 排版
 
 `TextLayoutEngine` 负责跨平台文本测量与换行：
 
 - 字体解析与字体度量按 key 缓存；
-- 独立解析拉丁与 CJK 字体和字重（支持 `LyricsConfiguration.systemFontName` 映射系统 SF Pro）；
+- 独立解析拉丁与 CJK 字体和字重（`typography.fontFamily` 为 `nil` 时按系统策略选择）；
 - 按 `lineWrapping`（`.automatic` / `.natural` / `.balanced`）与 `horizontalPadding` 进行换行，紧凑宽度优先自然排布，宽屏优先均衡断行；
 - 统一处理 Ruby 注音、翻译、罗马音、长词、RTL 与 Emoji / 组合字符；
 - 仅在视口与 `overscan` 范围内物化字形，尺寸变化时按帧预算增量重排。
@@ -94,7 +100,7 @@ GroupNode
 | 字形绘制 | Core Text 光栅化成 8 位单通道掩膜，按行装箱进 `.r8Unorm` 图集；按连续的图集页分批实例化绘制 |
 | 逐字扫亮与墨水 | 片元着色器按 `smoothstep`（平滑）或 `step`（离散）解析合成两层墨色，颜色在构建实例时从 sRGB / Display P3 转到线性扩展 sRGB |
 | 非焦点行景深模糊 | 逐行裁出字形和滤波边缘，复用稳定行结果，其他行做可分离高斯；半径大时降到 1/2 或 1/4 分辨率计算，合成时双线性放大，所有行在同一画布通道合成 |
-| 长音重音辉光 | 发光字形画入四分之一分辨率纹理，两级下采样后按半径混合，以加法混合叠到画布 |
+| 长音重音辉光 | 局部多尺度滤波重建光晕，随后合成到画布 |
 | 悬停底板与间奏三点 | 解析 SDF（圆角矩形、圆形），与歌词同一条命令流结束 |
 | 平台交互 | macOS：鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制；iOS：拖拽与惯性甩动、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
 
@@ -102,7 +108,7 @@ GroupNode
 
 - **滚动弹簧**：默认按 `springDuration`、`springBounce` 与相邻主句的停顿和切行间隔调节时长（`motion.dynamicSpringDuration`）。每行的缩放和焦点亮度跟随位移弹簧。可通过 `customPositionSpring` 接管物理参数。
 - **重音与辉光**：长音节按时间包络驱动上浮、缩放与辉光，退场时归零恢复恒等变换。
-- **间奏呼吸**：长间隙渲染三点呼吸指示器；开启 `motion.focusInterludeSlot` 时可将已唱完的上一行向上推离焦点，由间奏点占据主焦点位。
+- **间奏呼吸**：长间隙渲染三点呼吸指示器；开启 `motion.focusesInterludeSlot` 时可将已唱完的上一行向上推离焦点，由间奏点占据主焦点位。
 - **双向点击级联**：点击任意歌词行触发 `.cascade` 时，从首个可见行起按 `motion.clickStagger` 逐行跟进，向上跳转与向下跳转均保持连贯。
 
 ## 5. 线程模型与状态所有权
@@ -116,7 +122,7 @@ GroupNode
 
 - `LyricsView` 的全部访问在 `@MainActor`；文档、排版、弹簧与交互状态都在主线程，每帧只产出一份不可变快照。
 - `TTMLDecoder.decodeAsync` 在独立后台任务中解码，返回 `Sendable` 文档后回到主线程安装。
-- 字形光栅化在 `GlyphAtlas` 的串行队列上完成；主线程每帧最多用 1.5 ms 预算把排队任务拉回，保证新行首次出现时字形可用的同时不阻塞帧。
+- 自动播放时由 `GlyphAtlas` 后台任务处理缺失字形；手动步进可用每帧 1.5 ms 的软预算协助处理。单次字形任务不可抢占，这不是主线程硬上限，更不表示布局、纹理上传或 GPU 绘制能在这个时间内完成。
 - `MetalRenderQueue` 在独立串行队列上获取 `nextDrawable()`、上传图集、编码命令缓冲并提交，稳态只保留最新待提交快照。窗口变形时同步呈现，释放时等待 GPU 完成。
 - `LyricsMetalSurface` 负责图层绑定、截图与生命周期。图集重置会递增代次，旧快照和过期的光栅任务不能复用新页面。
 - `BackdropRenderPass` 将主线程提交的封面、配置和能量作为一份输入读取，串行更新状态和纹理。共享画布在自动配色且启用加亮混合时使用白色歌词，显式配色优先。
@@ -132,4 +138,4 @@ GroupNode
 - **伴唱展开**：高度与缩放由无过冲补间统一驱动，边缘贴合主行变换后的位置。
 - **退场补齐与离散模式**：平滑模式在 `catchUpMinimum...catchUpMaximum` 内按实际单词遮罩终点收尾；离散模式跳过补齐，保留退场时刻的点亮状态后淡出。
 
-上述契约由 `BehaviorRegressionTests`、`TimelineTests`、`MotionTests`、`LayoutTests`、`IncrementalInstallationTests`、`BlurApproximationTests` 与 `IOSRenderingTests` 共同验证。
+上述契约由 `BehaviorRegressionTests`、`TimelineTests`、`MotionTests`、`LayoutTests`、`IncrementalInstallationTests`、`OutroControllerTests` 与 `IOSRenderingTests` 共同验证。

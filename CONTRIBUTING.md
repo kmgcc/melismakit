@@ -10,7 +10,7 @@ MelismaKit 专注歌词解码、排版、动画与手势交互。以下能力由
 - 曲库扫描、元数据管理、歌词搜索与网络抓取；
 - 封面提取、主题持久化与应用级设置存储；
 - 特定播放器的窗口布局、全屏模式或皮肤框架；
-- LRC / YRC / ASS 等非 TTML 格式的解析与转换（可在宿主转为 TTML 或直接构建 `LyricsDocument`）。
+- 未支持的格式（如 ASS）及第三方服务专用的网络协议。LRC、YRC 等已支持格式请在 `MelismaFormats` 内维护。
 
 如果不确定改动是否落在边界内，建议先提交 Issue 讨论。
 
@@ -21,7 +21,7 @@ MelismaKit 专注歌词解码、排版、动画与手势交互。以下能力由
 - 仅依赖 Apple 系统框架，无需额外第三方包
 
 ```sh
-git clone https://github.com/kmgcc/melismakit.git
+git clone --branch develop/1.0 https://github.com/kmgcc/melismakit.git
 cd melismakit
 swift build
 swift test
@@ -33,14 +33,20 @@ swift run MelismaKitDemo
 ## 3. 仓库结构
 
 ```text
-Sources/MelismaKit/           核心解码、计时、排版、图层、动效、交互与跨平台 API
-Sources/MelismaKitSwiftUI/    跨平台 SwiftUI 挂载层（NSViewRepresentable / UIViewRepresentable）
+Sources/MelismaModel/         跨模块文档与歌词模型
+Sources/MelismaTTML/          共享解码器（内部目标）
+Sources/MelismaKit/           计时、排版、Metal、动效、交互、SwiftUI 与原生视图
+Sources/MelismaFormats/       格式处理与导出
+Sources/MelismaBackground/    独立背景
+Sources/MelismaControls/      播控按钮
+Sources/MelismaStage/         背景与歌词共享画布
+Examples/ConsumerSmoke/       独立 Swift 6 客户端（只使用公开 API）
 Sources/MelismaKitDemo/       macOS AppKit 示例应用
 Sources/MelismaKitProbe/      确定性渲染探针
 Sources/MelismaKitBench/      性能基准 CLI
 Sources/MelismaKitBenchCore/  测量与合成语料生成器
-Sources/MelismaKitParity/     macOS 烘焙与实时模糊像素一致性诊断工具
-Tests/MelismaKitTests/        macOS 与 iOS XCTest 测试套件
+Sources/MelismaKitParity/     macOS 稳定行缓存开关像素一致性诊断工具
+Tests/                        七个 XCTest 测试目标
 Fixtures/                     可复现的合成 TTML 语料库
 Documentation/                技术文档与预览素材
 script/                       性能门禁与辅助脚本
@@ -53,6 +59,8 @@ script/                       性能门禁与辅助脚本
 ```sh
 swift build --configuration debug -Xswiftc -warnings-as-errors
 swift test --configuration debug
+bash script/check-architecture.sh --strict
+swift build --package-path Examples/ConsumerSmoke -c release
 git diff --check
 ```
 
@@ -60,15 +68,7 @@ git diff --check
 
 修改涉及公共 API、排版、图层渲染、模糊、辉光或触控交互时，一并验证 iOS 构建与模拟器测试：
 
-```sh
-xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' \
-  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
-xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' \
-  OTHER_SWIFT_FLAGS='$(inherited) -warnings-as-errors' -quiet
-
-DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
-xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,name=$DEVICE"
-```
+[测试指南](Documentation/TESTING.md) 列出六个公开库、独立客户端与共享模拟器测试方案的命令。新增测试目标时同步维护 `.swiftpm/xcode/xcshareddata/xcschemes/MelismaKitTests.xcscheme`。
 
 ### 性能与视觉改动
 
@@ -100,7 +100,7 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 ### 性能约定
 
 - 修改性能敏感路径前先记录基线数字；纯性能优化与视觉行为改动尽量拆分为独立提交。
-- 解析可放后台线程，安装与图层提交留在主线程。
+- 解析可放后台线程，视图状态在主线程修改，Metal 编码与提交遵守渲染队列的所有权。
 - 新增缓存须带明确容量预算与清理路径（配合 `pruneTransientCaches()` / `releaseRenderingResources()`）。
 
 ### 许可证与归属
@@ -119,20 +119,12 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 
 发布由维护者执行：
 
-1. 确认 `main` 分支的 macOS 与 iOS CI 全部通过且工作树干净。
-2. 更新 `CHANGELOG.md`，列出用户可见变更、破坏性改动与迁移指引。
-3. 核对 `README.md` 中的安装版本示例与最低系统要求。
-4. 创建 annotated tag 并推送：
+1. 确认候选提交工作树干净，macOS / iOS 的 CI 与外部客户端编译均通过，检查跳过的用例并完成[真机验收](Documentation/TESTING.md#hardware)。
+2. 对照[兼容边界](Documentation/ARCHITECTURE.md)审查公开符号差异，核对迁移指南、默认值、系统要求、NOTICE 与安装示例。新主版本发布前，在迁移分支验证既有下游应用。
+3. 确定版本号与发布日期，整理 `CHANGELOG.md` 和 README 的版本规则；正式发布前不要宣称对应标签已存在。
+4. 将已验证的候选更改合入发布分支，复查最终提交的两端 CI，确认授权后才由维护者创建 `vX.Y.Z` annotated tag 并发布 Release。
 
-   ```sh
-   git tag -a v0.5.3 -m "MelismaKit v0.5.3"
-   git push origin main
-   git push origin v0.5.3
-   ```
-
-5. 在 GitHub 发布 Release，正文引用 `CHANGELOG.md` 对应版本条目。
-
-版本规则：`0.x` 阶段破坏性 API 变更提升次版本号，补丁版本保持源码兼容；标签统一采用 `vX.Y.Z` annotated tag。
+1.x 的兼容性以公开源码接入为准；破坏性改动需要新的主版本。内部目标与性能数字不属于稳定接入契约。
 
 ## 8. 文档入口
 

@@ -2,7 +2,7 @@
 
 ## Metal 实测（1.0 开发版）
 
-旧版 CPU 基准创建未挂窗的视图，只计主线程布局和场景快照。使用 Release 构建的 `--gpu` 测量命令缓冲，在 macOS 上用 `--present` 检查实际呈现。两个模式都输出 JSON。可省略 `--song` 使用合成语料，或传入含 `lyrics.ttml` 和可选 `cover.jpg` 的本地目录。
+普通 `--scale ... --json` CPU 基准创建未挂窗的视图，只计主线程布局和场景快照。使用 Release 构建的 `--gpu` 测量命令缓冲，在 macOS 上用 `--present` 检查实际呈现。两个模式都输出 JSON。可省略 `--song` 使用合成语料，或传入含 `lyrics.ttml` 和可选 `cover.jpg` 的本地目录。
 
 ```sh
 swift build -c release --product MelismaKitBench
@@ -29,6 +29,8 @@ swift run -c release MelismaKitParity transition
 同批样本的模糊池保留峰值分别为 16.3 和 23.0 MiB。一次真实 60 Hz 窗口测量在 10 秒内呈现 600 帧，另一次 15 秒可读性检查呈现 898 帧。不同负载和采样窗口会改变尾延迟。120 Hz 设备需要单独实测。
 
 ## 历史基线（v0.5.2）
+
+下列第 1–3 节是**旧版 CPU 路径**的历史记录，不是 1.0 Metal 的 GPU 耗时或实际显示帧率。不能据此推断 1.0 的加速倍数。对比候选版本请在同一硬件、同一系统与相同歌曲/视口下重新运行候选提交与基准提交，保留原始 JSON 和提交号。
 
 ## 1. 测量环境与口径
 
@@ -65,7 +67,7 @@ swift run -c release MelismaKitParity transition
 - 120 行与 400 行常规逐字、Ruby 注音、行级计时文档在 120 fps 下均实现零超预算帧（`>8.33 ms` 为 `0`），p50 低于 `0.3 ms`。
 - `longWord` 为每行包含超长单音节的极端压力语料，仅作为回归锚点保留。
 
-## 4. Metal 渲染策略
+## 4. 1.0 Metal 渲染策略
 
 - 每行仅处理字形包围盒加滤波边缘，按像素网格对齐。以目标像素计算的高斯 σ 超过 5、20 时分别降至 1/2、1/4 分辨率。相邻采样用线性插值合并，稀疏核保留原始间距。
 - `effects.bakesSettledBlur` 控制稳定行复用。字形、颜色、变换、图集代次、半径或内容透明度发生变化时重新滤波。行整体透明度在最终合成时应用。行池跨帧保留上限 48 MiB，关闭模糊后在下次渲染释放。
@@ -81,7 +83,7 @@ swift run -c release MelismaKitBench --scale 120 --mode ruby
 swift run -c release MelismaKitBench --scale 120 --mode line
 swift run -c release MelismaKitBench --scale 120 --mode longWord
 
-# 机器可读 JSON（CI 门禁输入）
+# 机器可读 JSON（本地 CPU 回归检查输入）
 swift run -c release MelismaKitBench --scale 120 --json
 
 # Probe 口径（--load-timing 输出 decode / install / 首帧）
@@ -106,12 +108,12 @@ swift run --quiet MelismaKitBench --verify-fixtures
 | `>8.33 ms` 帧数 | `900` |
 | `>16.67 ms` 帧数 | `300` |
 
-门禁阈值刻意留出跨云端 Runner 负载的余量，用于拦截数量级回退；日常性能优化应以第 2、3 节的本机实测为参照。
+这些上限只拦截数量级的 CPU 回退，不是 GPU 或 120 Hz 放行标准。候选版本需另跑 `--gpu`、`--present` 和真机交互，参见[硬件验收清单](TESTING.md#hardware)。
 
 ## 7. 调优建议
 
 - **大文档切歌**：使用 `TTMLDecoder().decodeAsync(_:)` 后台解码后再回到主线程 `install`。
-- **低功耗或全屏常驻**：结合 `renderScale`（如 `0.75`）、`fpsCap`（如 `60`）以及按需开关 `blur` / `glow` 控制 GPU 与能耗预算。
+- **低功耗或全屏常驻**：结合 `performance.renderScale`（如 `0.75`）、`performance.fpsCap`（如 `60`）以及按需开关 `effects.isBlurEnabled` / `effects.isGlowEnabled` 控制 GPU 与能耗预算。
 - **后台与不可见状态**：页面不可见时关闭 `automaticDisplayUpdates`，进入后台或收到内存压力时调用 `pruneTransientCaches()`。
 - **宿主侧 Profiling**：仓库提供 `script/summarize_profile.py` 辅助汇总 Xcode Instruments 导出结果；涉及真实窗口合成、透明背景或移动端热节流时请直接在宿主应用中测量。
 
