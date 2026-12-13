@@ -24,8 +24,8 @@ internal enum TTMLExporter {
         // 2. Collect feature flags & export loss diagnostics (if caller disabled optional sections).
         var hasRuby = false
         var hasWordAttributesForWordRoman = 0
-        var omittedTranslationCount = 0
-        var omittedRomanizationCount = 0
+        var affectedTranslationCount = 0
+        var affectedRomanizationCount = 0
         var anyWordTimed = false
 
         for group in closedGroups {
@@ -46,31 +46,27 @@ internal enum TTMLExporter {
                         hasWordAttributesForWordRoman += 1
                     }
                 }
-                if !options.includeTranslations {
-                    omittedTranslationCount += line.translations.filter {
-                        !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    }.count
-                }
-                if !options.includeRomanizations {
-                    omittedRomanizationCount += line.romanizations.filter {
-                        !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    }.count
-                }
+                affectedTranslationCount += line.translations.filter {
+                    sideLayerLosesInformation($0, included: options.includeTranslations)
+                }.count
+                affectedRomanizationCount += line.romanizations.filter {
+                    sideLayerLosesInformation($0, included: options.includeRomanizations)
+                }.count
             }
         }
 
-        if omittedTranslationCount > 0 {
+        if affectedTranslationCount > 0 {
             diagnostics.append(LyricsExportDiagnostic(
                 kind: .translations,
-                affectedCount: omittedTranslationCount,
-                message: "Translations were omitted by export options (\(omittedTranslationCount) layer(s))."
+                affectedCount: affectedTranslationCount,
+                message: "Translation content, timing or word attributes could not be preserved (\(affectedTranslationCount) layer(s))."
             ))
         }
-        if omittedRomanizationCount > 0 {
+        if affectedRomanizationCount > 0 {
             diagnostics.append(LyricsExportDiagnostic(
                 kind: .romanizations,
-                affectedCount: omittedRomanizationCount,
-                message: "Romanizations were omitted by export options (\(omittedRomanizationCount) layer(s))."
+                affectedCount: affectedRomanizationCount,
+                message: "Romanization content, timing or word attributes could not be preserved (\(affectedRomanizationCount) layer(s))."
             ))
         }
         if hasWordAttributesForWordRoman > 0 {
@@ -456,23 +452,45 @@ internal enum TTMLExporter {
         return xml
     }
 
+    private static func sideLayerLosesInformation(_ layer: LyricTextLayer, included: Bool) -> Bool {
+        guard included else { return !layer.text.isEmpty || layer.isWordTimed }
+        return layer.words.contains { word in
+            !word.range.isClosed || !word.ruby.isEmpty || word.isObscene
+                || word.emptyBeat != nil || !word.romanization.isEmpty
+                || !ExportFormatting.isRepresentable(word.range.start, precision: .milliseconds)
+                || !ExportFormatting.isRepresentable(word.range.end, precision: .milliseconds)
+        }
+    }
+
     private static func renderSideLayers(_ line: LyricLine, options: LyricsExportOptions) -> String {
         var xml = ""
+        func append(_ layer: LyricTextLayer, role: String, fallbackLanguage: String = "") {
+            guard !layer.text.isEmpty || layer.isWordTimed else { return }
+            let lang = layer.language.isEmpty ? fallbackLanguage : layer.language
+            let langAttr = lang.isEmpty ? "" : " xml:lang=\"\(ExportFormatting.escapeXML(lang))\""
+            xml += "<span ttm:role=\"\(role)\"\(langAttr) xml:space=\"preserve\">"
+            // Open or malformed timing has no faithful inline representation. Keep its
+            // text instead of inventing timestamps, and report the affected layer.
+            if case .timed(let words) = layer.content, words.allSatisfy({ $0.range.isClosed }) {
+                for word in words {
+                    let begin = ExportFormatting.ttmlTimestamp(word.range.start)
+                    let end = ExportFormatting.ttmlTimestamp(word.range.end ?? word.range.start)
+                    let key = word.sourceID.map { " itunes:key=\"\(ExportFormatting.escapeXML($0))\"" } ?? ""
+                    xml += "<span begin=\"\(begin)\" end=\"\(end)\"\(key)>\(ExportFormatting.escapeXML(word.text))</span>"
+                }
+            } else {
+                xml += ExportFormatting.escapeXML(layer.text)
+            }
+            xml += "</span>"
+        }
         if options.includeTranslations {
             for layer in line.translations {
-                let trimmed = layer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { continue }
-                let lang = !layer.language.isEmpty ? layer.language : options.defaultTranslationLanguage
-                let langAttr = lang.isEmpty ? "" : " xml:lang=\"\(ExportFormatting.escapeXML(lang))\""
-                xml += "<span ttm:role=\"x-translation\"\(langAttr)>\(ExportFormatting.escapeXML(trimmed))</span>"
+                append(layer, role: "x-translation", fallbackLanguage: options.defaultTranslationLanguage)
             }
         }
         if options.includeRomanizations {
             for layer in line.romanizations {
-                let trimmed = layer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { continue }
-                let langAttr = layer.language.isEmpty ? "" : " xml:lang=\"\(ExportFormatting.escapeXML(layer.language))\""
-                xml += "<span ttm:role=\"x-roman\"\(langAttr)>\(ExportFormatting.escapeXML(trimmed))</span>"
+                append(layer, role: "x-roman")
             }
         }
         return xml

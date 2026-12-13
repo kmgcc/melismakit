@@ -32,16 +32,30 @@ final class RobustnessAndPerformanceTests: XCTestCase {
         let pipelineResult = try await LyricsPipeline(.playback).processAsync(Data(lrc.utf8))
         XCTAssertEqual(pipelineResult.document.groups.count, 2)
 
-        let cancelledTask = Task {
-            try await LyricsParser().parseAsync(lrc)
+        // Self-cancel before invoking each API: this must not pass by racing its completion.
+        let operations: [@Sendable () async throws -> Void] = [
+            { _ = try await LyricsParser().parseAsync(lrc) },
+            { _ = try await LyricsParser().parseAsync(Data(lrc.utf8)) },
+            { _ = try await LyricsPipeline().processAsync(lrc) },
+            { _ = try await LyricsPipeline().processAsync(Data(lrc.utf8)) },
+        ]
+        for operation in operations {
+            let task = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await operation()
+            }
+            do {
+                try await task.value
+                XCTFail("A cancelled caller must not receive a successful result")
+            } catch is CancellationError {}
         }
-        cancelledTask.cancel()
-        do {
-            _ = try await cancelledTask.value
-            // Task might finish before cancellation is observed on fast inputs; both outcomes are valid.
-        } catch is CancellationError {
-            // Expected when cancellation fires before detached work begins.
-        }
+    }
+
+    func testLargeFiniteTimesDoNotOverflow() throws {
+        let yrc = "[\(Int.max),2000](\(Int.max),2000,0)Last"
+        let parsed = try LyricsPipeline().process(yrc)
+        XCTAssertEqual(parsed.document.groups.first?.main.text, "Last")
+        XCTAssertFalse(try LyricsExporter().export(parsed.document, as: .lrcA2).isLossless)
     }
 
     func testMetadataOnlyLRCThrowsEmptyLyrics() {

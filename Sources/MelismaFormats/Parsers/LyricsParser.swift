@@ -87,10 +87,11 @@ public struct LyricsParser: Sendable {
         _ data: Data,
         options: LyricsParseOptions = .init()
     ) async throws -> LyricsParseResult {
-        try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try LyricsParser().parse(data, options: options)
-        }.value
+        try Task.checkCancellation()
+        async let output = try parse(data, options: options)
+        let result = try await output
+        try Task.checkCancellation()
+        return result
     }
 
     /// Parses lyric text off the caller's executor while honoring structured concurrency cancellation.
@@ -98,10 +99,11 @@ public struct LyricsParser: Sendable {
         _ text: String,
         options: LyricsParseOptions = .init()
     ) async throws -> LyricsParseResult {
-        try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try LyricsParser().parse(text, options: options)
-        }.value
+        try Task.checkCancellation()
+        async let output = try parse(text, options: options)
+        let result = try await output
+        try Task.checkCancellation()
+        return result
     }
 
     private func parseNormalized(
@@ -112,6 +114,7 @@ public struct LyricsParser: Sendable {
             throw LyricsFormatError.emptyInput
         }
 
+        try Task.checkCancellation()
         let format: LyricsFormat
         if let explicit = options.format {
             format = explicit
@@ -123,6 +126,7 @@ public struct LyricsParser: Sendable {
             throw LyricsFormatError.missingTimeline
         }
 
+        try Task.checkCancellation()
         var document: LyricsDocument
         switch format {
         case .ttml:
@@ -136,19 +140,19 @@ public struct LyricsParser: Sendable {
                 throw LyricsFormatError.ttmlDecoding(error)
             }
         case .lrc:
-            document = LRCParser.parse(text)
+            document = try LRCParser.parse(text)
         case .lrcA2:
-            document = LRCA2Parser.parse(text)
+            document = try LRCA2Parser.parse(text)
         case .yrc:
-            document = YRCParser.parse(text)
+            document = try YRCParser.parse(text)
         case .qrc:
-            document = QRCParser.parse(text)
+            document = try QRCParser.parse(text)
         case .lys:
-            document = LYSParser.parse(text)
+            document = try LYSParser.parse(text)
         case .lyl:
-            document = LYLParser.parse(text)
+            document = try LYLParser.parse(text)
         case .lqe:
-            document = LQEParser.parse(text)
+            document = try LQEParser.parse(text)
         }
 
         if format != .ttml, document.isEmpty {

@@ -208,7 +208,7 @@ internal enum TrailingTimedWords {
                    let startMs = Int(groups[1]),
                    let durationMs = Int(groups[2]) {
                     let start = Double(startMs) / 1000.0
-                    let end = Double(startMs + durationMs) / 1000.0
+                    let end = (Double(startMs) + Double(durationMs)) / 1000.0
                     words.append(LyricWord(text: pendingText, range: LyricRange(start: start, end: end)))
                 }
                 pendingText = ""

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// Decodes raw lyric file bytes into normalized UTF-8 Swift strings.
 ///
@@ -35,6 +36,19 @@ public enum LyricsTextDecoder {
             if let text = String(data: data, encoding: encoding) {
                 return text
             }
+            #if os(Linux)
+            // swift-corelibs-foundation exposes these encodings but its String initializer
+            // doesn't implement every legacy code page. CoreFoundation uses ICU directly.
+            let codePage = CFStringConvertNSStringEncodingToEncoding(encoding.rawValue)
+            if encoding != .utf8, let value = data.withUnsafeBytes({ bytes in
+                CFStringCreateWithBytes(nil, bytes.bindMemory(to: UInt8.self).baseAddress,
+                                        bytes.count, codePage, false)
+            }) {
+                var units = [UInt16](repeating: 0, count: CFStringGetLength(value))
+                CFStringGetCharacters(value, CFRange(location: 0, length: units.count), &units)
+                return String(decoding: units, as: UTF16.self)
+            }
+            #endif
         }
         return nil
     }

@@ -16,12 +16,13 @@ internal enum QRCParser {
     private static let lineTag = LyricsPattern(#"^\[(\d+),(\d+)\]"#)
     private static let xmlLyricContent = LyricsPattern(#"(?s)LyricContent="(.*?)"\s*/?>"#)
 
-    internal static func parse(_ text: String) -> LyricsDocument {
+    internal static func parse(_ text: String) throws -> LyricsDocument {
         let content = unwrappedContent(of: text)
         var metadata: [String: [String]] = [:]
         var groups: [LyricGroup] = []
 
         for rawLine in content.components(separatedBy: .newlines) {
+            try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
 
@@ -56,7 +57,7 @@ internal enum QRCParser {
 
         let range = LyricRange(
             start: Double(startMs) / 1000.0,
-            end: Double(startMs + durationMs) / 1000.0
+            end: (Double(startMs) + Double(durationMs)) / 1000.0
         )
         var line = LyricLine(
             range: range,

@@ -7,6 +7,7 @@ on:
 jobs:
   package:
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -18,7 +19,9 @@ jobs:
             xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
           done
       - name: Run tests on the iOS simulator
+        timeout-minutes: 15
         run: |
+          set -euo pipefail
           UDID=$(python3 -c '
           import json, re, subprocess
           data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
@@ -37,7 +40,21 @@ jobs:
           assert cands, "No iOS 18+ iPhone simulator available"
           print(cands[0][2])
           ')
-          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" -quiet
+          echo "Booting simulator: $UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/MelismaKit.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/ios-tests.log"
+      - name: Preserve simulator diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/ios-tests.log
+            ${{ runner.temp }}/MelismaKit.xcresult
       - name: Compile a standalone Swift 6 consumer for iOS
         working-directory: Examples/ConsumerSmoke
         run: xcodebuild build -scheme ConsumerSmoke -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet

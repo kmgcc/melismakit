@@ -6,11 +6,12 @@ import MelismaModel
 internal enum LRCParser {
     private static let timeTag = LyricsPattern(#"\[("# + LyricsTimestamp.lrcTimePattern + #")\]"#)
 
-    internal static func parse(_ text: String) -> LyricsDocument {
+    internal static func parse(_ text: String) throws -> LyricsDocument {
         var metadata: [String: [String]] = [:]
         var groups: [LyricGroup] = []
 
         for rawLine in text.components(separatedBy: .newlines) {
+            try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
 

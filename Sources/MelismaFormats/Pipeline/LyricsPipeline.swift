@@ -130,11 +130,11 @@ public struct LyricsPipeline: Sendable {
         _ data: Data,
         sideTracks: [LyricsSideTrackInput] = []
     ) async throws -> LyricsPipelineResult {
-        let config = configuration
-        return try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try LyricsPipeline(config).process(data, sideTracks: sideTracks)
-        }.value
+        try Task.checkCancellation()
+        async let output = try process(data, sideTracks: sideTracks)
+        let result = try await output
+        try Task.checkCancellation()
+        return result
     }
 
     /// Processes lyric text off the caller's executor while honoring structured concurrency cancellation.
@@ -142,11 +142,11 @@ public struct LyricsPipeline: Sendable {
         _ text: String,
         sideTracks: [LyricsSideTrackInput] = []
     ) async throws -> LyricsPipelineResult {
-        let config = configuration
-        return try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try LyricsPipeline(config).process(text, sideTracks: sideTracks)
-        }.value
+        try Task.checkCancellation()
+        async let output = try process(text, sideTracks: sideTracks)
+        let result = try await output
+        try Task.checkCancellation()
+        return result
     }
 
     // MARK: - Canonical 7-Stage Execution
@@ -165,6 +165,7 @@ public struct LyricsPipeline: Sendable {
         var parsedSideTracks: [(document: LyricsDocument, mergeOptions: LyricsTrackMergeOptions)] = []
         parsedSideTracks.reserveCapacity(sideTracks.count)
         for side in sideTracks {
+            try Task.checkCancellation()
             let sideDoc: LyricsDocument
             switch side.source {
             case .text(let text, let parseOptions):
@@ -181,12 +182,15 @@ public struct LyricsPipeline: Sendable {
         var repairReport = LyricsRepairReport()
         var cleanReport = LyricsCleanReport()
 
+        try Task.checkCancellation()
         // Stage 2: Repair A (offset, bounds, whitespace, chronological sort) — preserves `isOpen`.
         repairer.repairPhaseA(&doc, options: configuration.repair, report: &repairReport)
 
+        try Task.checkCancellation()
         // Stage 3: Clean A (bilingual folding, credit stripping, instrumental detection, speaker duet).
         cleaner.cleanPhaseA(&doc, options: configuration.clean, report: &cleanReport)
 
+        try Task.checkCancellation()
         // Stage 4: Interlude truncation (while lines are still `isOpen`) -> close open lines -> fix overlaps -> attach backgrounds.
         if configuration.clean.truncateLongInterludes {
             cleaner.truncateLongInterludes(
@@ -197,6 +201,7 @@ public struct LyricsPipeline: Sendable {
         }
         repairer.repairPhaseB(&doc, options: configuration.repair, report: &repairReport)
 
+        try Task.checkCancellation()
         // Stage 5: Clean B (bracket-based background and duet inference).
         cleaner.cleanPhaseB(&doc, options: configuration.clean, report: &cleanReport)
 
@@ -204,11 +209,13 @@ public struct LyricsPipeline: Sendable {
         var mergeReports: [LyricsTrackMergeReport] = []
         mergeReports.reserveCapacity(parsedSideTracks.count)
         for (sideDoc, mergeOptions) in parsedSideTracks {
+            try Task.checkCancellation()
             let merged = merger.merge(sideDoc, into: doc, options: mergeOptions)
             doc = merged.document
             mergeReports.append(merged.report)
         }
 
+        try Task.checkCancellation()
         // Stage 7: Finalize document-level metrics.
         repairer.finalizeMetrics(&doc, options: configuration.repair)
 

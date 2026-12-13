@@ -399,4 +399,65 @@ final class RepairAndCleanPipelineTests: XCTestCase {
         XCTAssertEqual(playback.document.groups[0].main.translations.first?.text, "你好世界")
         XCTAssertLessThan(playback.document.groups[1].main.range.end ?? 999, 29.5)
     }
+
+    func testPlaybackPreservesAuthoredSimultaneousVoices() throws {
+        let xml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+          <body><div>
+            <p ttm:agent="v1" begin="10s" end="13s">A1</p>
+            <p ttm:agent="v2" begin="10s" end="14s">B1</p>
+            <p ttm:agent="v1" begin="20s" end="23s">A2</p>
+            <p ttm:agent="v2" begin="20s" end="24s">B2</p>
+          </div></body>
+        </tt>
+        """
+        let result = try LyricsPipeline().process(xml)
+        XCTAssertEqual(result.cleanReport.foldedBilingualLineCount, 0)
+        XCTAssertEqual(result.document.groups.map(\.main.text), ["A1", "B1", "A2", "B2"])
+        XCTAssertEqual(result.document.groups.map(\.main.isDuet), [false, true, false, true])
+
+        let prefixed = "[00:10]A: Hello\n[00:10]B: Hi\n[00:20]A: Again\n[00:20]B: Echo"
+        XCTAssertEqual(try LyricsPipeline().process(prefixed).document.groups.count, 4)
+    }
+
+    func testFoldingProtectsExistingLayersBackgroundAndTimedSecondary() throws {
+        let groups = (1...2).flatMap { i -> [LyricGroup] in
+            let range = LyricRange(Double(i), Double(i + 1))
+            return [LyricGroup(main: LyricLine(range: range, text: "Hello")),
+                    LyricGroup(main: LyricLine(range: range, text: "Echo"))]
+        }
+        for change in 0...4 {
+            var input = groups
+            for i in [1, 3] {
+                switch change {
+                case 0: input[i].main.isDuet = true
+                case 1: input[i].main.translations = [LyricTextLayer(text: "Existing")]
+                case 2: input[i].background = input[i].main
+                case 3: input[i].main.isWordTimed = true
+                default: input[i].main.romanizations = [LyricTextLayer(text: "Existing")]
+                }
+            }
+            let result = try LyricsPipeline().process(LyricsDocument(groups: input))
+            XCTAssertEqual(result.document.groups.count, 4)
+            XCTAssertEqual(result.cleanReport.foldedBilingualLineCount, 0)
+        }
+    }
+
+    func testOverlapRepairLooksAheadOnlyWithinSameVoice() throws {
+        func group(_ label: String, _ start: Double, _ end: Double, duet: Bool = false) -> LyricGroup {
+            let range = LyricRange(start, end)
+            return LyricGroup(main: LyricLine(
+                range: range, words: [LyricWord(text: "Singing", range: range)],
+                isWordTimed: true, isDuet: duet, agent: label
+            ))
+        }
+        let doc = LyricsDocument(groups: [
+            group("solo", 3, 6), group("guest", 4, 9), group("solo", 5, 8, duet: true),
+            group("guest", 7, 8), group("solo", 9, 10),
+        ])
+        let result = try LyricsPipeline().process(doc)
+        XCTAssertEqual(result.document.groups.map(\.main.range.end), [6, 7, 8, 8, 10])
+        XCTAssertEqual(result.document.groups.map { $0.main.words.first?.range.end }, [6, 7, 8, 8, 10])
+        XCTAssertEqual(result.repairReport.fixedOverlapCount, 1)
+    }
 }

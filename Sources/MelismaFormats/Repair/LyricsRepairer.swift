@@ -8,7 +8,7 @@ public struct LyricsRepairOptions: Equatable, Hashable, Sendable {
     public var applyOffsetMetadata: Bool
     /// Clamp non-finite/negative times to `0`, fix inverted ranges (`end < start`), and widen closed line bounds to cover non-whitespace words.
     public var sanitizeTimingBounds: Bool
-    /// Clip overlapping consecutive word ranges and word-timed last words extending past the next main line's start.
+    /// Clip overlapping consecutive word ranges and word-timed last words extending past the same voice’s next main line.
     public var fixOverlaps: Bool
     /// Close open ranges (`range.isOpen == true`, i.e. `end == nil`) and open last words in word-timed lines.
     ///
@@ -566,17 +566,26 @@ public struct LyricsRepairer: Sendable {
     }
 
     private func fixOverlaps(_ document: inout LyricsDocument, report: inout LyricsRepairReport) {
-        for i in document.groups.indices {
+        // A new singer entering is not a timing error. Keep one monotonic stack per
+        // voice so simultaneous starts and unsorted input also take linear time.
+        struct Voice: Hashable {
+            let agent: String
+            let isDuet: Bool
+        }
+        var upcoming: [Voice: [Double]] = [:]
+        for i in document.groups.indices.reversed() {
             fixWordOverlaps(&document.groups[i].main, report: &report)
 
-            // Clip last visible word of a word-timed main line if it extends past the next main line's start.
-            if !document.groups[i].main.isBackground,
-               document.groups[i].main.isWordTimed,
-               let nextStart = nextMainStart(
-                   after: i,
-                   in: document.groups,
-                   strictlyGreaterThan: document.groups[i].main.range.start
-               ),
+            let line = document.groups[i].main
+            let voice = Voice(agent: line.agent, isDuet: line.isDuet)
+            let start = line.range.start
+            if !line.isBackground, start.isFinite {
+                while let next = upcoming[voice]?.last, next <= start {
+                    upcoming[voice]?.removeLast()
+                }
+            }
+            if !line.isBackground, line.isWordTimed, start.isFinite,
+               let nextStart = upcoming[voice]?.last,
                let lastWordIdx = document.groups[i].main.words.lastIndex(where: { !$0.isWhitespaceOnly }),
                let lastEnd = document.groups[i].main.words[lastWordIdx].range.end,
                lastEnd > nextStart,
@@ -588,6 +597,9 @@ public struct LyricsRepairer: Sendable {
                 report.fixedOverlapCount += 1
             }
 
+            if !line.isBackground, start.isFinite {
+                upcoming[voice, default: []].append(start)
+            }
             if var bg = document.groups[i].background {
                 fixWordOverlaps(&bg, report: &report)
                 document.groups[i].background = bg

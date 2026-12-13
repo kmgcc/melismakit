@@ -52,6 +52,22 @@ final class PlaybackBindingRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testExplicitSeekAndPauseScrubRestartTheInterludeAtRequestedTime() throws {
+        let doc = LyricsDocument(groups: [LyricGroup(main: LyricLine(range: .init(8, 10), text: "First"))])
+        for playing in [true, false] {
+            let view = surface()
+            view.configuration.behavior.timing.isLeadInEnabled = false
+            view.install(document: doc, playing: true, hostTime: 0)
+            let progressed = try XCTUnwrap(view.render(at: 2).interlude)
+            XCTAssertEqual(progressed.opacity, 1, accuracy: 0.001)
+            // One explicit playing seek and one simultaneous pause + scrub.
+            view.synchronize(time: 0.75, playing: playing, seek: playing, hostTime: 2.1)
+            let restarted = try XCTUnwrap(view.render(at: 2.1).interlude)
+            XCTAssertEqual(restarted.opacity, 0.5, accuracy: 0.001)
+        }
+    }
+
+    @MainActor
     func testDeclarativePauseAndScrubInOneUpdate() {
         let view = surface()
         let coordinator = LyricsPlayerCoordinator()

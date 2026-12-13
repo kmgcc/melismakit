@@ -547,7 +547,10 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             force: seek || discontinuity
         )
         playbackRate = rate
-        if seek || discontinuity {
+        // An ordinary playing sample can rebase the clock backwards within
+        // the same gap. Keep its marker monotonic; updateDots detects a new
+        // gap by identity. Explicit seeks and paused/transition scrubs differ.
+        if seek || (discontinuity && (playbackTransition || !playing)) {
             gapIdentity = nil
             gapLastMedia = -Double.infinity
         }

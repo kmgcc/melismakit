@@ -91,7 +91,7 @@ public struct LyricsExportResult: Equatable, Hashable, Sendable {
     public var format: LyricsExportFormat
     public var diagnostics: [LyricsExportDiagnostic]
 
-    /// True when no document features were lost or altered during serialization.
+    /// True when no supported loss diagnostic was triggered; not a byte-for-byte equality check.
     public var isLossless: Bool {
         diagnostics.isEmpty
     }
@@ -130,37 +130,49 @@ public struct LyricsExporter: Sendable {
 // MARK: - Shared Formatting & Diagnostic Helpers
 
 internal enum ExportFormatting {
+    static func isRepresentable(_ time: Double?, precision: LRCTimestampPrecision) -> Bool {
+        guard let time else { return true }
+        let scale = precision == .milliseconds ? 1000.0 : 100.0
+        guard time >= 0, let ticks = Int(exactly: (time * scale).rounded()) else { return false }
+        return abs(time - Double(ticks) / scale) < 1e-9
+    }
+
+    private static func ticks(_ time: Double, scale: Double) -> Int {
+        // A finite model timestamp can still overflow after scaling.
+        Int(exactly: (time * scale).rounded()) ?? 0
+    }
+
     /// Formats seconds as `mm:ss.xx` or `mm:ss.xxx` with exact integer rounding (no `00:60.000` rollover bug).
     internal static func lrcTimestamp(_ seconds: Double, precision: LRCTimestampPrecision) -> String {
         let clamped = (seconds.isFinite && seconds > 0) ? seconds : 0
         switch precision {
         case .centiseconds:
-            let totalCs = Int((clamped * 100.0).rounded())
+            let totalCs = ticks(clamped, scale: 100)
             let minutes = totalCs / 6_000
             let secs = (totalCs % 6_000) / 100
             let cs = totalCs % 100
-            return String(format: "%02d:%02d.%02d", minutes, secs, cs)
+            return String(format: "%02lld:%02d.%02d", minutes, secs, cs)
         case .milliseconds:
-            let totalMs = Int((clamped * 1000.0).rounded())
+            let totalMs = ticks(clamped, scale: 1000)
             let minutes = totalMs / 60_000
             let secs = (totalMs % 60_000) / 1_000
             let ms = totalMs % 1_000
-            return String(format: "%02d:%02d.%03d", minutes, secs, ms)
+            return String(format: "%02lld:%02d.%03d", minutes, secs, ms)
         }
     }
 
     /// Formats seconds for TTML clock attributes (`mm:ss.mmm`, or `hh:mm:ss.mmm` when >= 1 hour).
     internal static func ttmlTimestamp(_ seconds: Double) -> String {
         let clamped = (seconds.isFinite && seconds > 0) ? seconds : 0
-        let totalMs = Int((clamped * 1000.0).rounded())
+        let totalMs = ticks(clamped, scale: 1000)
         let hours = totalMs / 3_600_000
         let minutes = (totalMs % 3_600_000) / 60_000
         let secs = (totalMs % 60_000) / 1_000
         let ms = totalMs % 1_000
         if hours > 0 {
-            return String(format: "%02d:%02d:%02d.%03d", hours, minutes, secs, ms)
+            return String(format: "%02lld:%02d:%02d.%03d", hours, minutes, secs, ms)
         }
-        return String(format: "%02d:%02d.%03d", minutes, secs, ms)
+        return String(format: "%02lld:%02d.%03d", minutes, secs, ms)
     }
 
     internal static func escapeXML(_ text: String) -> String {
@@ -236,14 +248,29 @@ internal enum ExportFormatting {
             let main = group.main
             let lineHasWordTiming = main.hasEffectiveWordTiming
 
-            if !preservesWordTiming && lineHasWordTiming {
+            let emitsWordTags = preservesWordTiming && (main.isWordTimed || lineHasWordTiming)
+            var endTimePreservedByFormat = false
+            if emitsWordTags {
+                // The A2 reader infers each visible word's end from the next tag.
+                // Gaps, overlaps and a final word ending before the line cannot round-trip.
+                let visible = main.words.filter { !$0.isWhitespaceOnly }
+                let trailingEnd = visible.last?.range.end ?? main.range.end
+                let precision = options.lrcTimestampPrecision
+                if visible.indices.contains(where: { i in
+                    let range = visible[i].range
+                    let inferredEnd = i + 1 < visible.count ? visible[i + 1].range.start : trailingEnd
+                    return range.end != inferredEnd || !isRepresentable(range.start, precision: precision)
+                        || !isRepresentable(range.end, precision: precision)
+                }) {
+                    wordTimedLineCount += 1
+                }
+                endTimePreservedByFormat = trailingEnd == main.range.end
+                    && isRepresentable(trailingEnd, precision: precision)
+                if main.range.end == nil, trailingEnd != nil { lostLineEndTimeCount += 1 }
+            } else if lineHasWordTiming {
                 wordTimedLineCount += 1
             }
 
-            // Line end time loss:
-            // - For LRC: any authored closed end time or non-contiguous interlude gap cannot be represented.
-            // - For LRC-A2: word-timed lines preserve their end time via trailing `<end>`; line-timed lines do not.
-            let endTimePreservedByFormat = preservesWordTiming && (main.isWordTimed || lineHasWordTiming)
             if !endTimePreservedByFormat, let end = main.range.end, end.isFinite {
                 if !main.isEndEstimated {
                     lostLineEndTimeCount += 1
@@ -292,7 +319,7 @@ internal enum ExportFormatting {
             } else {
                 // In sameTimestamp mode, background translations and language metadata cannot be preserved.
                 lostTranslationCount += nonEmptyBgTranslations.count
-                for layer in nonEmptyMainTranslations where !layer.language.isEmpty {
+                for layer in nonEmptyMainTranslations where !layer.language.isEmpty || layer.isWordTimed {
                     lostTranslationCount += 1
                 }
             }
@@ -326,7 +353,7 @@ internal enum ExportFormatting {
             diagnostics.append(LyricsExportDiagnostic(
                 kind: .wordTiming,
                 affectedCount: wordTimedLineCount,
-                message: "Line-timed LRC cannot represent per-word timestamps (\(wordTimedLineCount) line(s))."
+                message: "LRC cannot preserve all per-word timestamps (\(wordTimedLineCount) line(s))."
             ))
         }
         if lostLineEndTimeCount > 0 {
@@ -361,7 +388,7 @@ internal enum ExportFormatting {
             diagnostics.append(LyricsExportDiagnostic(
                 kind: .translations,
                 affectedCount: lostTranslationCount,
-                message: "Translation content or language tags were omitted or lost (\(lostTranslationCount) layer(s))."
+                message: "Translation content, timing or language tags were omitted or lost (\(lostTranslationCount) layer(s))."
             ))
         }
         if romanizationCount > 0 {

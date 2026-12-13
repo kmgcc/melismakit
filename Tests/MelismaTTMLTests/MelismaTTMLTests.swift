@@ -53,11 +53,10 @@ final class MelismaTTMLTests: XCTestCase {
 
     func testDecodeAsyncHonorsCancellation() async {
         let task = Task<LyricsDocument, Error> {
-            try await Task.sleep(nanoseconds: 50_000_000)
+            withUnsafeCurrentTask { $0?.cancel() }
             let xml = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><p begin=\"0s\" end=\"1s\">hi</p></body></tt>"
             return try await TTMLDecoder().decodeAsync(Data(xml.utf8))
         }
-        task.cancel()
         do {
             _ = try await task.value
             XCTFail("Expected cancellation error")
@@ -66,5 +65,31 @@ final class MelismaTTMLTests: XCTestCase {
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+
+    func testSidecarIndexRetainsPerKeyOrderAndBackgroundTranslations() throws {
+        let xml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+          <head><metadata><translations>
+            <translation xml:lang="de">
+              <text for="B">zwei</text><text for="A">eins<span ttm:role="x-bg">Echo</span></text>
+            </translation>
+            <translation xml:lang="en"><text for="missing">skip</text><text for="A">one</text></translation>
+          </translations></metadata></head>
+          <body>
+            <p xml:id="A" begin="1s" end="2s">First<span ttm:role="x-bg">echo</span></p>
+            <p xml:id="B" begin="2s" end="3s">Second</p>
+          </body>
+        </tt>
+        """
+        let groups = try TTMLDecoder().decode(xml).groups
+        XCTAssertEqual(groups.first?.main.translations.map(\.text), ["eins", "one"])
+        XCTAssertEqual(groups.first?.background?.translations.map(\.text), ["Echo"])
+        XCTAssertEqual(groups.last?.main.translations.map(\.text), ["zwei"])
+    }
+
+    func testEmptyFrameComponentThrowsInsteadOfIndexingMissingValue() {
+        let xml = #"<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="00:00:01:" end="2s">bad</p></body></tt>"#
+        XCTAssertThrowsError(try TTMLDecoder().decode(xml))
     }
 }

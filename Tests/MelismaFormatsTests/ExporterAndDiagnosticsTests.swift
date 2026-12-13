@@ -245,4 +245,51 @@ final class ExporterAndDiagnosticsTests: XCTestCase {
             metadata: ["customTag": ["value"]]
         )
     }
+
+    func testTTMLTimedSideLayersRoundTripIndependentlyOfForeground() throws {
+        let layer = LyricTextLayer(language: "en", words: [
+            LyricWord(sourceID: "part&1", text: "One  & ", range: LyricRange(1, 1.3)),
+            LyricWord(text: "two", range: LyricRange(2, 3)),
+        ])
+        let line = LyricLine(range: LyricRange(1, 3), text: "Hello",
+                             translations: [layer], romanizations: [layer])
+        let input = LyricsDocument(groups: [LyricGroup(main: line, background: line)])
+        for pretty in [false, true] {
+            let output = try exporter.export(input, as: .ttml, options: .init(prettyPrintXML: pretty))
+            XCTAssertTrue(output.isLossless, "\(output.diagnostics)")
+            let decoded = try XCTUnwrap(parser.parseDocument(output.text).groups.first)
+            XCTAssertFalse(decoded.main.isWordTimed)
+            XCTAssertEqual(decoded.main.translations, [layer])
+            XCTAssertEqual(decoded.main.romanizations, [layer])
+            XCTAssertEqual(decoded.background?.translations, [layer])
+            XCTAssertEqual(decoded.background?.romanizations, [layer])
+        }
+    }
+
+    func testTTMLReportsUnencodableSideTimingAndKeepsText() throws {
+        let layer = LyricTextLayer(words: [LyricWord(text: "Open", range: LyricRange(1))])
+        let line = LyricLine(range: LyricRange(1, 2), text: "Hello",
+                             translations: [layer], romanizations: [layer])
+        let input = LyricsDocument(groups: [LyricGroup(main: line)])
+        let output = try exporter.export(input, as: .ttml)
+        XCTAssertEqual(output.diagnostics.map(\.kind), [.translations, .romanizations])
+        XCTAssertEqual(try parser.parseDocument(output.text).groups.first?.main.translations.first?.text, "Open")
+        let lrc = try exporter.export(input, as: .lrcA2)
+        XCTAssertTrue(lrc.diagnostics.map(\.kind).contains(.translations))
+    }
+
+    func testA2ReportsNonContiguousRangesAndLineEndMismatch() throws {
+        for end in [1.3, 2.1] {
+            let line = LyricLine(range: LyricRange(1, 4), words: [
+                LyricWord(text: "A", range: LyricRange(1, end)),
+                LyricWord(text: "B", range: LyricRange(2, 3)),
+            ], isWordTimed: true)
+            let output = try exporter.export(LyricsDocument(groups: [LyricGroup(main: line)]), as: .lrcA2)
+            XCTAssertEqual(output.diagnostics.map(\.kind), [.wordTiming, .lineEndTime])
+            XCTAssertEqual(output.diagnostics.map(\.affectedCount), [1, 1])
+            let decoded = try XCTUnwrap(parser.parseDocument(output.text).groups.first)
+            XCTAssertEqual(decoded.main.words.first?.range.end, 2)
+            XCTAssertEqual(decoded.main.range.end, 3)
+        }
+    }
 }

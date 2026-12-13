@@ -27,6 +27,10 @@ internal enum RoleInference {
     internal static func applySpeakerDuet(
         to groups: [LyricGroup]
     ) -> (groups: [LyricGroup], removed: [LyricsRemovedLineRecord], inferredDuetCount: Int) {
+        // Don't overwrite authored agents or duet flags with labels inferred from punctuation.
+        guard !groups.contains(where: { !$0.main.agent.isEmpty || $0.main.isDuet }) else {
+            return (groups, [], 0)
+        }
         let matches = groups.map { parseSpeakerPrefix(from: $0.main) }
         let distinctKeys = Set(matches.compactMap { $0?.key })
         guard distinctKeys.count >= 2 else {
@@ -95,6 +99,10 @@ internal enum RoleInference {
             return (groups, [], 0)
         }
         return (output, removed, inferredDuetCount)
+    }
+
+    static func hasSpeakerPrefix(_ line: LyricLine) -> Bool {
+        parseSpeakerPrefix(from: line) != nil
     }
 
     private static func parseSpeakerPrefix(from line: LyricLine) -> SpeakerPrefixMatch? {
@@ -173,7 +181,7 @@ internal enum RoleInference {
 
             // 1. Whole-line round brackets -> duet (`isDuet = true`, `agent = "v2"`).
             if isWholeLineRoundBracketed(fullText) {
-                if inferDuet {
+                if inferDuet, group.main.agent.isEmpty, !group.main.isBackground {
                     let inner = String(fullText.dropFirst().dropLast())
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     if !inner.isEmpty,
@@ -206,6 +214,10 @@ internal enum RoleInference {
                 if !group.main.translations.isEmpty {
                     var updatedMainTranslations: [LyricTextLayer] = []
                     for layer in group.main.translations {
+                        guard !layer.isWordTimed else {
+                            updatedMainTranslations.append(layer)
+                            continue
+                        }
                         let parts = splitTrailingParenthetical(layer.text)
                         if !parts.main.isEmpty {
                             updatedMainTranslations.append(LyricTextLayer(language: layer.language, text: parts.main))

@@ -15,11 +15,12 @@ import MelismaModel
 internal enum LYSParser {
     private static let propertyTag = LyricsPattern(#"^\[(\d+)\]"#)
 
-    internal static func parse(_ text: String) -> LyricsDocument {
+    internal static func parse(_ text: String) throws -> LyricsDocument {
         var metadata: [String: [String]] = [:]
         var groups: [LyricGroup] = []
 
         for rawLine in text.components(separatedBy: .newlines) {
+            try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
 
@@ -78,11 +79,12 @@ internal enum LYSParser {
 internal enum LYLParser {
     private static let timedLine = LyricsPattern(#"^\[(\d+),(\d+)\](.*)$"#)
 
-    internal static func parse(_ text: String) -> LyricsDocument {
+    internal static func parse(_ text: String) throws -> LyricsDocument {
         var metadata: [String: [String]] = [:]
         var groups: [LyricGroup] = []
 
         for rawLine in text.components(separatedBy: .newlines) {
+            try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             if trimmed.hasPrefix("[type:") { continue }
@@ -145,8 +147,8 @@ internal enum LQEParser {
         var lines: [String]
     }
 
-    internal static func parse(_ text: String) -> LyricsDocument {
-        let sections = parseSections(in: text)
+    internal static func parse(_ text: String) throws -> LyricsDocument {
+        let sections = try parseSections(in: text)
         guard let lyricsSection = sections.first(where: { $0.name == "lyrics" }) else {
             return LyricsDocument(
                 groups: [],
@@ -157,9 +159,9 @@ internal enum LQEParser {
         let lyricsBody = lyricsSection.lines.joined(separator: "\n")
         var document: LyricsDocument
         if let hint = lyricsSection.formatHint?.lowercased(), hint == "lrc" {
-            document = LRCParser.parse(lyricsBody)
+            document = try LRCParser.parse(lyricsBody)
         } else {
-            document = LYSParser.parse(lyricsBody)
+            document = try LYSParser.parse(lyricsBody)
         }
 
         if !lyricsSection.language.isEmpty {
@@ -170,7 +172,7 @@ internal enum LQEParser {
 
         for section in sections where section.name == "translation" || section.name == "pronunciation" {
             let entries = LyricsTimestamp.lineTimedEntries(in: section.lines.joined(separator: "\n"))
-            attachSectionEntries(
+            try attachSectionEntries(
                 entries,
                 language: section.language,
                 isRomanization: section.name == "pronunciation",
@@ -182,11 +184,12 @@ internal enum LQEParser {
         return document
     }
 
-    private static func parseSections(in text: String) -> [Section] {
+    private static func parseSections(in text: String) throws -> [Section] {
         var sections: [Section] = []
         var currentIndex: Int?
 
         for rawLine in text.components(separatedBy: .newlines) {
+            try Task.checkCancellation()
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
             if line == "[Lyricify Quick Export]" { continue }
@@ -219,21 +222,24 @@ internal enum LQEParser {
         language: String,
         isRomanization: Bool,
         into groups: inout [LyricGroup]
-    ) {
+    ) throws {
         guard !entries.isEmpty, !groups.isEmpty else { return }
 
-        var remainingEntryIndices = Array(entries.indices)
+        // Reverse insertion keeps popLast() in source order for duplicate timestamps.
+        var byTime: [Double: [Int]] = [:]
+        for i in groups.indices.reversed() {
+            let ms = (groups[i].main.range.start * 1000).rounded()
+            if ms.isFinite { byTime[ms, default: []].append(i) }
+        }
         var usedGroupIndices = Set<Int>()
 
-        // Pass 1: exact millisecond match (`abs(t1 - t2) < 0.0005`).
+        // Pass 1: exact millisecond match.
         var unmatchedAfterExact: [Int] = []
-        for entryIndex in remainingEntryIndices {
+        for entryIndex in entries.indices {
+            try Task.checkCancellation()
             let entry = entries[entryIndex]
-            let entryMs = Int((entry.time * 1000.0).rounded())
-            if let groupIndex = groups.indices.first(where: { idx in
-                !usedGroupIndices.contains(idx)
-                    && Int((groups[idx].main.range.start * 1000.0).rounded()) == entryMs
-            }) {
+            let entryMs = (entry.time * 1000).rounded()
+            if let groupIndex = byTime[entryMs]?.popLast() {
                 usedGroupIndices.insert(groupIndex)
                 appendLayer(text: entry.text, language: language, isRomanization: isRomanization, to: &groups[groupIndex].main)
             } else {
@@ -242,8 +248,8 @@ internal enum LQEParser {
         }
 
         // Pass 2: 20 ms tolerance fallback.
-        remainingEntryIndices = unmatchedAfterExact
-        for entryIndex in remainingEntryIndices {
+        for entryIndex in unmatchedAfterExact {
+            try Task.checkCancellation()
             let entry = entries[entryIndex]
             var bestCandidate: (index: Int, distance: Double)?
             for groupIndex in groups.indices where !usedGroupIndices.contains(groupIndex) {

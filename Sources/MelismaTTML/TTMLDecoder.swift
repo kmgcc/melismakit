@@ -2,6 +2,9 @@
 // licensed AGPL-3.0-only, and adapted for native Apple platforms. See NOTICE.
 
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 import MelismaModel
 
 /// Decodes AMLL and W3C TTML lyric documents into `MelismaModel.LyricsDocument`.
@@ -18,24 +21,21 @@ public struct TTMLDecoder: Sendable {
         self.options = TTMLDecoderOptions(profile: profile)
     }
 
-    public func decode(_ data: Data) throws -> LyricsDocument {
-        try decodeInternal(data, checkCancellation: false)
-    }
-
     public func decode(_ string: String) throws -> LyricsDocument {
         try decode(Data(string.utf8))
     }
 
-    /// Decodes off the caller's executor while honoring Swift structured concurrency cancellation.
+    /// A structured child keeps XML work off the caller's executor and inherits cancellation.
     public func decodeAsync(_ data: Data) async throws -> LyricsDocument {
-        let options = options
-        return try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try TTMLDecoder(options: options).decodeInternal(data, checkCancellation: true)
-        }.value
+        try Task.checkCancellation()
+        async let output = try decode(data)
+        let result = try await output
+        try Task.checkCancellation()
+        return result
     }
 
-    private func decodeInternal(_ data: Data, checkCancellation: Bool) throws -> LyricsDocument {
+    public func decode(_ data: Data) throws -> LyricsDocument {
+        try Task.checkCancellation()
         if data.count > options.maximumInputBytes {
             throw TTMLDecodingError.inputTooLarge(byteCount: data.count, limit: options.maximumInputBytes)
         }
@@ -43,10 +43,7 @@ public struct TTMLDecoder: Sendable {
             throw TTMLDecodingError.externalEntitiesDisallowed
         }
 
-        let tree = XMLTree(
-            maximumDepth: options.maximumElementDepth,
-            checkCancellation: checkCancellation
-        )
+        let tree = XMLTree(maximumDepth: options.maximumElementDepth)
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
         parser.shouldReportNamespacePrefixes = true
@@ -54,7 +51,7 @@ public struct TTMLDecoder: Sendable {
         parser.delegate = tree
         let parsed = parser.parse()
 
-        if checkCancellation && (tree.wasCancelled || Task.isCancelled) {
+        if tree.wasCancelled || Task.isCancelled {
             throw CancellationError()
         }
         if tree.hasDoctype {
@@ -63,7 +60,7 @@ public struct TTMLDecoder: Sendable {
         if tree.exceededDepth {
             throw TTMLDecodingError.nestingTooDeep(limit: options.maximumElementDepth)
         }
-        guard parsed, let root = tree.root else {
+        guard parsed, parser.parserError == nil, tree.stack.isEmpty, let root = tree.root else {
             throw TTMLDecodingError.invalidXML(parser.parserError?.localizedDescription ?? "Invalid XML")
         }
 
@@ -72,11 +69,7 @@ public struct TTMLDecoder: Sendable {
             throw TTMLDecodingError.unexpectedRoot("Expected tt in the standard TTML namespace.")
         }
 
-        return try DocumentBuilder(
-            root,
-            profile: options.profile,
-            checkCancellation: checkCancellation
-        ).build()
+        return try DocumentBuilder(root, profile: options.profile).build()
     }
 
     private func containsDoctypeDeclaration(in data: Data) -> Bool {
@@ -184,7 +177,6 @@ private final class XMLNode {
 
 private final class XMLTree: NSObject, XMLParserDelegate {
     let maximumDepth: Int
-    let checkCancellation: Bool
     var root: XMLNode?
     var stack: [XMLNode] = []
     var namespaces = ["xml": TTMLNamespace.xml]
@@ -193,9 +185,8 @@ private final class XMLTree: NSObject, XMLParserDelegate {
     var wasCancelled = false
     private var elementCount = 0
 
-    init(maximumDepth: Int, checkCancellation: Bool) {
+    init(maximumDepth: Int) {
         self.maximumDepth = maximumDepth
-        self.checkCancellation = checkCancellation
     }
 
     func parser(_ parser: XMLParser, didStartMappingPrefix prefix: String, toURI namespaceURI: String) {
@@ -210,7 +201,7 @@ private final class XMLTree: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String]
     ) {
         elementCount += 1
-        if checkCancellation && (elementCount & 0x3F) == 0 && Task.isCancelled {
+        if (elementCount & 0x3F) == 0 && Task.isCancelled {
             wasCancelled = true
             parser.abortParsing()
             return
@@ -269,7 +260,6 @@ private final class XMLTree: NSObject, XMLParserDelegate {
 private final class DocumentBuilder {
     let root: XMLNode
     let profile: TTMLTimingProfile
-    let checkCancellation: Bool
     var frameRate = 30.0
     var subFrameRate = 1.0
     var tickRate = 1.0
@@ -283,10 +273,9 @@ private final class DocumentBuilder {
     private static let leadingSpacesRegex = try! NSRegularExpression(pattern: "^ +")
     private static let trailingSpacesRegex = try! NSRegularExpression(pattern: " +$")
 
-    init(_ root: XMLNode, profile: TTMLTimingProfile, checkCancellation: Bool) {
+    init(_ root: XMLNode, profile: TTMLTimingProfile) {
         self.root = root
         self.profile = profile
-        self.checkCancellation = checkCancellation
     }
 
     private let timedElementNames: Set<String> = ["body", "div", "p", "span", "br"]
@@ -325,8 +314,8 @@ private final class DocumentBuilder {
             throw TTMLDecodingError.invalidTiming("Invalid standard TTML clock: \(s)")
         }
         if p.count == 4 {
-            let f = p[3].split(separator: ".")
-            guard let frames = Double(f[0]), frames >= 0, frames < frameRate else {
+            let f = p[3].split(separator: ".", omittingEmptySubsequences: false)
+            guard (1...2).contains(f.count), let frames = Double(f[0]), frames >= 0, frames < frameRate else {
                 throw TTMLDecodingError.invalidTiming("Invalid frame time: \(s)")
             }
             result += frames / frameRate
@@ -426,7 +415,7 @@ private final class DocumentBuilder {
     }
 
     func build() throws -> LyricsDocument {
-        if checkCancellation { try Task.checkCancellation() }
+        try Task.checkCancellation()
 
         let timeBase = root.attr("timeBase", uri: TTMLNamespace.parameter) ?? "media"
         guard timeBase == "media" else {
@@ -490,24 +479,33 @@ private final class DocumentBuilder {
             return nil
         }()
 
+        try Task.checkCancellation()
         let metadata = collectMetadata(all)
         let declaredTimingMode = resolveDeclaredTimingMode()
         let effectiveParseMode = declaredTimingMode ?? inferTimingMode(body)
+        try Task.checkCancellation()
         try resolveTimes(body, parent: InternalTimeRange(start: 0, end: .infinity))
 
+        try Task.checkCancellation()
         let agents = Dictionary(
             all.filter { $0.name == "agent" && $0.uri == TTMLNamespace.metadata }
                 .map { ($0.key, $0.attr("type") ?? "person") },
             uniquingKeysWith: { _, b in b }
         )
+        // One ordered lookup per paragraph, including repeated languages and background parts.
+        var sidecars: [String: [XMLNode]] = [:]
+        for entry in all where entry.name == "text" {
+            guard let key = entry.attr("for"), !key.isEmpty,
+                  let container = entry.parent,
+                  container.name == "translation" || container.name == "transliteration" else { continue }
+            sidecars[key, default: []].append(entry)
+        }
         var lastAgent: String?
         var lastSide = false
         var groups: [LyricGroup] = []
 
-        for (pIndex, p) in body.descendants.enumerated() where p.name == "p" && isTTML(p) {
-            if checkCancellation && (pIndex & 0x1F) == 0 {
-                try Task.checkCancellation()
-            }
+        for p in body.descendants where p.name == "p" && isTTML(p) {
+            try Task.checkCancellation()
             let sourceID = p.key.isEmpty ? nil : p.key
             var main = try line(p, sourceID: sourceID, timingMode: effectiveParseMode)
             main.agent = p.inherited("agent", uri: TTMLNamespace.metadata)
@@ -548,7 +546,9 @@ private final class DocumentBuilder {
                     bg = bgl
                 }
             }
-            attachSidecars(all, key: p.key, main: &main, background: &bg)
+            if let sourceID, let entries = sidecars[sourceID] {
+                attachSidecars(entries, main: &main, background: &bg)
+            }
             groups.append(LyricGroup(main: main, background: bg))
 
             for (index, b) in backgrounds.dropFirst().enumerated() {
@@ -632,7 +632,12 @@ private final class DocumentBuilder {
     private func inferTimingMode(_ body: XMLNode) -> LyricsTimingMode {
         let hasTimedWordSpan = body.descendants.contains { node in
             guard node.name == "span", isTTML(node) else { return false }
-            guard node.role != "x-translation", node.role != "x-roman", node.role != "x-bg" else { return false }
+            guard node.role != "x-bg" else { return false }
+            var current: XMLNode? = node
+            while let candidate = current, candidate !== body {
+                if candidate.role == "x-translation" || candidate.role == "x-roman" { return false }
+                current = candidate.parent
+            }
             return node.attr("begin") != nil || node.attr("end") != nil || node.attr("dur") != nil
         }
         return hasTimedWordSpan ? .word : .line
@@ -699,10 +704,7 @@ private final class DocumentBuilder {
                 case .node(let child):
                     if child.role == "x-bg" { continue }
                     if child.role == "x-translation" || child.role == "x-roman" {
-                        let layer = LyricTextLayer(
-                            language: child.language,
-                            text: normalized(child.text, in: child).trimmingCharacters(in: .whitespacesAndNewlines)
-                        )
+                        let layer = inlineLayer(child)
                         if child.role == "x-translation" { translations.append(layer) } else { romans.append(layer) }
                         continue
                     }
@@ -775,10 +777,49 @@ private final class DocumentBuilder {
         )
     }
 
-    func attachSidecars(_ all: [XMLNode], key: String, main: inout LyricLine, background: inout LyricLine?) {
-        guard !key.isEmpty else { return }
-        for entry in all where entry.name == "text" && entry.attr("for") == key {
-            guard let container = entry.parent, ["translation", "transliteration"].contains(container.name) else { continue }
+    /// Inline translations and romanizations may have their own timing even if
+    /// the foreground is line-timed. Use resolved times (including relative TTML).
+    private func inlineLayer(_ node: XMLNode) -> LyricTextLayer {
+        var words: [LyricWord] = []
+        var pendingText = ""
+        for item in node.content {
+            switch item {
+            case .text(let text):
+                pendingText += normalized(text, in: node)
+            case .node(let span):
+                guard span.name == "span", isTTML(span),
+                      span.attr("begin") != nil || span.attr("end") != nil || span.attr("dur") != nil else {
+                    pendingText += normalized(span.text, in: span)
+                    continue
+                }
+                if !words.isEmpty {
+                    words[words.count - 1].text += pendingText
+                    pendingText = ""
+                }
+                words.append(LyricWord(
+                    sourceID: span.key.isEmpty ? nil : span.key,
+                    text: pendingText + normalized(span.text, in: span),
+                    range: span.time.asLyricRange
+                ))
+                pendingText = ""
+            }
+        }
+        guard !words.isEmpty else {
+            let text = node.preservesSpace ? pendingText : pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LyricTextLayer(language: node.language, text: text)
+        }
+        let last = words.count - 1
+        words[last].text += pendingText
+        if !node.preservesSpace {
+            words[0].text = replacing(Self.leadingSpacesRegex, in: words[0].text, with: "")
+            words[last].text = replacing(Self.trailingSpacesRegex, in: words[last].text, with: "")
+        }
+        return LyricTextLayer(language: node.language, words: words)
+    }
+
+    func attachSidecars(_ entries: [XMLNode], main: inout LyricLine, background: inout LyricLine?) {
+        for entry in entries {
+            guard let container = entry.parent else { continue }
             func layer(_ n: XMLNode) -> LyricTextLayer {
                 var timedWords: [LyricWord] = []
                 var hasAnyTimedChild = false

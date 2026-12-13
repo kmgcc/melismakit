@@ -155,11 +155,26 @@ final class LayoutTests: XCTestCase {
         XCTAssertNotEqual(try maskKey(700), regular)
     }
 
-    @MainActor func testWeightScrubKeepsCompleteGlyphsUntilReplacementIsReady() throws {
+    @MainActor func testWeightScrubKeepsCompleteGlyphsUntilReplacementIsReady() async throws {
         let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 500))
         try view.load(ttml: Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>Melisma 歌词</p></div></body></tt>".utf8),
                       time: 3, playing: false, hostTime: 0)
-        for i in 1...12 { view.render(at: 1 + Double(i) / 60) }
+        // Advancing simulated host time does not advance a background worker.
+        // Wait only in the settling windows, never between scrub samples.
+        @MainActor func settle(from start: Double) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            for i in 1...12 {
+                while view.hasPendingGlyphRasterization {
+                    guard ContinuousClock.now < deadline else {
+                        XCTFail("Glyph rasterization did not settle within five seconds")
+                        return
+                    }
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+                view.render(at: start + Double(i) / 60)
+            }
+        }
+        try await settle(from: 1)
         guard let initial = view.lastRenderSnapshot else { throw XCTSkip("Metal unavailable") }
         XCTAssertGreaterThan(initial.glyphCount, 0)
         for i in 0..<30 {
@@ -169,8 +184,11 @@ final class LayoutTests: XCTestCase {
             XCTAssertFalse(frame.hasPendingGlyphs)
             XCTAssertEqual(frame.glyphCount, initial.glyphCount)
         }
-        for i in 1...12 { view.render(at: 3 + Double(i) / 60) }
-        XCTAssertGreaterThan(try XCTUnwrap(view.lastRenderSnapshot).hostTime, 3)
+        try await settle(from: 3)
+        let final = try XCTUnwrap(view.lastRenderSnapshot)
+        XCTAssertGreaterThan(final.hostTime, 3)
+        XCTAssertFalse(final.hasPendingGlyphs)
+        XCTAssertEqual(final.glyphCount, initial.glyphCount)
     }
 
     func testIndependentFontWeightsResolveConcreteFamilyFaces() {

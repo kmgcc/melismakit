@@ -16,8 +16,11 @@ internal enum YRCParser {
     private static let wordTag = LyricsPattern(#"\((\d+),(\d+),\d+\)"#)
 
     /// Lines that do not start with `[start,duration]` (such as prepended JSON credit lines) are skipped.
-    internal static func parse(_ text: String) -> LyricsDocument {
-        let groups = text.components(separatedBy: .newlines).compactMap(parseLine).map { LyricGroup(main: $0) }
+    internal static func parse(_ text: String) throws -> LyricsDocument {
+        let groups = try text.components(separatedBy: .newlines).compactMap { rawLine -> LyricGroup? in
+            try Task.checkCancellation()
+            return parseLine(rawLine).map { LyricGroup(main: $0) }
+        }
         return LyricsDocument(
             groups: groups,
             title: nil,
@@ -43,7 +46,7 @@ internal enum YRCParser {
                 if let wordStartMs = Int(groups[1]), let wordDurationMs = Int(groups[2]) {
                     currentTiming = LyricRange(
                         start: Double(wordStartMs) / 1000.0,
-                        end: Double(wordStartMs + wordDurationMs) / 1000.0
+                        end: (Double(wordStartMs) + Double(wordDurationMs)) / 1000.0
                     )
                 } else {
                     currentTiming = nil
@@ -57,7 +60,7 @@ internal enum YRCParser {
 
         let lineRange = LyricRange(
             start: Double(startMs) / 1000.0,
-            end: Double(startMs + durationMs) / 1000.0
+            end: (Double(startMs) + Double(durationMs)) / 1000.0
         )
         var line = LyricLine(
             range: lineRange,
