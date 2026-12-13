@@ -222,6 +222,8 @@ lyrics.onLineTap = { event in
 
 `onLineTap` 的 `event.seekTime` 是该行对应的目标时间（已包含 `configuration.behavior.timing.seekOffset`）。若宿主另有全局提前量，请只在展示路径应用，避免叠加进跳转时间。
 
+**不要用 `event.groupIndex` 直接下标访问 `document.groups`。** 点击、长按及菜单事件中的行号按渲染时间线排列，乱序输入经整理后可能与原文档顺序不同。读取该行请用 `event.group`；需要回查来源可用 `sourceID` 配合时间与文本匹配，不能假定它存在或唯一。菜单点在空白处时 `group` 和 `groupIndex` 都可能为 `nil`。
+
 ### 手动浏览与 `onUserScroll`
 
 用户在歌词区域滚动（macOS 滚轮/触控板，iOS 拖拽与惯性甩动）时，视图会自动解除行模糊并暂停跟随；停止操作经过 `configuration.behavior.interaction.browseResumeDelay` 秒（默认 `4.0` 秒，`nil` 时不自动恢复）后回到播放行，也可由宿主随时调用 `followCurrentLyrics()` 立即恢复。

@@ -74,9 +74,10 @@ enum MetalBench {
 
     private static func stats(_ samples: [Double]) -> [String: Any] {
         let values = samples.sorted()
+        guard let maximum = values.last else { return ["count": 0] }
         func percentile(_ p: Double) -> Double { values[Int(ceil(p * Double(values.count))) - 1] }
         return ["count": values.count, "p50": percentile(0.5), "p95": percentile(0.95),
-                "p99": percentile(0.99), "max": values.last ?? 0,
+                "p99": percentile(0.99), "max": maximum,
                 "over120": values.filter { $0 > 1000.0 / 120 }.count,
                 "over60": values.filter { $0 > 1000.0 / 60 }.count]
     }
