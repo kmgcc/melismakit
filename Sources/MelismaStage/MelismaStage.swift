@@ -20,15 +20,7 @@ public struct MelismaStage: View {
     private let artwork: CGImage?
     private let audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
 
-    private var lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    private var longPressAction: ((LyricsLongPressEvent) -> Void)?
-    private var userScrollAction: ((LyricsScrollEvent) -> Void)?
-    private var outroStateAction: ((LyricsOutroState) -> Void)?
-    private var frameAction: ((LyricsFrame) -> Void)?
-    private var rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    private var copyMenuTitle: String?
-    private var translationMenuTitle: String?
-    private var romanizationMenuTitle: String?
+    private var bindings = LyricsSurfaceBindings()
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
@@ -48,37 +40,37 @@ public struct MelismaStage: View {
 
     public func onLineTap(_ action: @escaping (LyricsLineTapEvent) -> Void) -> Self {
         var copy = self
-        copy.lineTapAction = action
+        copy.bindings.lineTapAction = action
         return copy
     }
 
     public func onLongPress(_ action: @escaping (LyricsLongPressEvent) -> Void) -> Self {
         var copy = self
-        copy.longPressAction = action
+        copy.bindings.longPressAction = action
         return copy
     }
 
     public func onUserScroll(_ action: @escaping (LyricsScrollEvent) -> Void) -> Self {
         var copy = self
-        copy.userScrollAction = action
+        copy.bindings.userScrollAction = action
         return copy
     }
 
     public func onOutroStateChange(_ action: @escaping (LyricsOutroState) -> Void) -> Self {
         var copy = self
-        copy.outroStateAction = action
+        copy.bindings.outroStateAction = action
         return copy
     }
 
     public func onFrame(_ action: @escaping (LyricsFrame) -> Void) -> Self {
         var copy = self
-        copy.frameAction = action
+        copy.bindings.frameAction = action
         return copy
     }
 
     public func onRowVisibilityChange(_ action: @escaping (LyricsRowVisibility) -> Void) -> Self {
         var copy = self
-        copy.rowVisibilityAction = action
+        copy.bindings.rowVisibilityAction = action
         return copy
     }
 
@@ -87,215 +79,81 @@ public struct MelismaStage: View {
         _ provider: @escaping (LyricsMenuContext) -> [MelismaPlatformMenuItem]
     ) -> Self {
         var copy = self
-        copy.copyMenuTitle = copyTitle
+        copy.bindings.copyMenuTitle = copyTitle
+        copy.bindings.menuProvider = provider
         return copy
     }
 
     public func rowVisibilityMenu(translationTitle: String, romanizationTitle: String) -> Self {
         var copy = self
-        copy.translationMenuTitle = translationTitle
-        copy.romanizationMenuTitle = romanizationTitle
+        copy.bindings.translationMenuTitle = translationTitle
+        copy.bindings.romanizationMenuTitle = romanizationTitle
         return copy
     }
 
     public var body: some View {
         MelismaStageRepresentable(
-            controller: controller,
-            configuration: configuration,
-            stageConfiguration: stageConfiguration,
-            artwork: artwork,
-            audioEnergyProvider: audioEnergyProvider,
-            reduceMotion: accessibilityReduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle
+            stage: self,
+            reduceMotion: accessibilityReduceMotion
         )
+    }
+
+    func apply(to view: MelismaStageView, coordinator: LyricsPlayerCoordinator, reduceMotion: Bool) {
+        // The backdrop and lyrics are composited in one pass, not by SwiftUI.
+        coordinator.apply(
+            to: view.lyricsView,
+            source: .controller(controller),
+            configuration: configuration,
+            reduceMotion: reduceMotion,
+            bindings: bindings,
+            defersSurfaceBlendToHost: false
+        )
+        view.stageConfiguration = stageConfiguration
+        view.artwork = artwork
+        view.audioEnergyProvider = audioEnergyProvider
     }
 }
 
 @MainActor
-private final class MelismaStageCoordinator {
-    private var attachedController: LyricsController?
-    private var lastConfiguration: LyricsConfiguration?
+private struct MelismaStageRepresentable {
+    let stage: MelismaStage
+    let reduceMotion: Bool
 
-    func apply(
-        to stage: MelismaStageView,
-        controller: LyricsController,
-        configuration: LyricsConfiguration,
-        stageConfiguration: MelismaStageConfiguration,
-        artwork: CGImage?,
-        audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?,
-        reduceMotion: Bool,
-        lineTapAction: ((LyricsLineTapEvent) -> Void)?,
-        longPressAction: ((LyricsLongPressEvent) -> Void)?,
-        userScrollAction: ((LyricsScrollEvent) -> Void)?,
-        outroStateAction: ((LyricsOutroState) -> Void)?,
-        frameAction: ((LyricsFrame) -> Void)?,
-        rowVisibilityAction: ((LyricsRowVisibility) -> Void)?,
-        copyMenuTitle: String?,
-        translationMenuTitle: String?,
-        romanizationMenuTitle: String?,
-        menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
-    ) {
-        let view = stage.lyricsView
-        // The stage composites the lyrics additively itself, so the surface
-        // must not hand the blend back to the SwiftUI layer stack.
-        view.defersSurfaceBlendToHost = false
-        view.onLineTap = lineTapAction
-        view.onLongPress = longPressAction
-        view.onUserScroll = userScrollAction
-        view.onOutroStateChange = outroStateAction
-        view.onFrame = frameAction
-        view.onRowVisibilityChange = rowVisibilityAction
-        if let copyMenuTitle { view.copyLyricsMenuTitle = copyMenuTitle }
-        if let translationMenuTitle { view.translationMenuTitle = translationMenuTitle }
-        if let romanizationMenuTitle { view.romanizationMenuTitle = romanizationMenuTitle }
-        view.contextMenuProvider = menuProvider
-        view.reduceMotionOverride = reduceMotion ? true : nil
-
-        if lastConfiguration != configuration {
-            view.configuration = configuration
-            lastConfiguration = configuration
-        }
-
-        if attachedController !== controller {
-            if let attachedController {
-                view.detach(controller: attachedController)
-            }
-            attachedController = controller
-            view.attach(controller: controller)
-        }
-
-        stage.stageConfiguration = stageConfiguration
-        stage.artwork = artwork
-        stage.audioEnergyProvider = audioEnergyProvider
-    }
-
-    func dismantle(_ stage: MelismaStageView) {
-        if let attachedController {
-            stage.lyricsView.detach(controller: attachedController)
-        }
-        attachedController = nil
-        stage.releaseRenderingResources()
-    }
+    func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
 }
 
 #if os(macOS)
-private struct MelismaStageRepresentable: NSViewRepresentable {
-    let controller: LyricsController
-    let configuration: LyricsConfiguration
-    let stageConfiguration: MelismaStageConfiguration
-    let artwork: CGImage?
-    let audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
-    let reduceMotion: Bool
-    let lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    let longPressAction: ((LyricsLongPressEvent) -> Void)?
-    let userScrollAction: ((LyricsScrollEvent) -> Void)?
-    let outroStateAction: ((LyricsOutroState) -> Void)?
-    let frameAction: ((LyricsFrame) -> Void)?
-    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    let copyMenuTitle: String?
-    let translationMenuTitle: String?
-    let romanizationMenuTitle: String?
-
-    func makeCoordinator() -> MelismaStageCoordinator { MelismaStageCoordinator() }
-
+extension MelismaStageRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> MelismaStageView {
         let view = MelismaStageView(frame: .zero)
-        update(view, coordinator: context.coordinator)
+        stage.apply(to: view, coordinator: context.coordinator, reduceMotion: reduceMotion)
         return view
     }
 
-    func updateNSView(_ nsView: MelismaStageView, context: Context) {
-        update(nsView, coordinator: context.coordinator)
+    func updateNSView(_ view: MelismaStageView, context: Context) {
+        stage.apply(to: view, coordinator: context.coordinator, reduceMotion: reduceMotion)
     }
 
-    private func update(_ view: MelismaStageView, coordinator: MelismaStageCoordinator) {
-        coordinator.apply(
-            to: view,
-            controller: controller,
-            configuration: configuration,
-            stageConfiguration: stageConfiguration,
-            artwork: artwork,
-            audioEnergyProvider: audioEnergyProvider,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: nil
-        )
-    }
-
-    static func dismantleNSView(_ nsView: MelismaStageView, coordinator: MelismaStageCoordinator) {
-        coordinator.dismantle(nsView)
+    static func dismantleNSView(_ view: MelismaStageView, coordinator: LyricsPlayerCoordinator) {
+        coordinator.detach(view.lyricsView)
+        view.releaseRenderingResources()
     }
 }
 #elseif os(iOS)
-private struct MelismaStageRepresentable: UIViewRepresentable {
-    let controller: LyricsController
-    let configuration: LyricsConfiguration
-    let stageConfiguration: MelismaStageConfiguration
-    let artwork: CGImage?
-    let audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
-    let reduceMotion: Bool
-    let lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    let longPressAction: ((LyricsLongPressEvent) -> Void)?
-    let userScrollAction: ((LyricsScrollEvent) -> Void)?
-    let outroStateAction: ((LyricsOutroState) -> Void)?
-    let frameAction: ((LyricsFrame) -> Void)?
-    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    let copyMenuTitle: String?
-    let translationMenuTitle: String?
-    let romanizationMenuTitle: String?
-
-    func makeCoordinator() -> MelismaStageCoordinator { MelismaStageCoordinator() }
-
+extension MelismaStageRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> MelismaStageView {
         let view = MelismaStageView(frame: .zero)
-        update(view, coordinator: context.coordinator)
+        stage.apply(to: view, coordinator: context.coordinator, reduceMotion: reduceMotion)
         return view
     }
 
-    func updateUIView(_ uiView: MelismaStageView, context: Context) {
-        update(uiView, coordinator: context.coordinator)
+    func updateUIView(_ view: MelismaStageView, context: Context) {
+        stage.apply(to: view, coordinator: context.coordinator, reduceMotion: reduceMotion)
     }
 
-    private func update(_ view: MelismaStageView, coordinator: MelismaStageCoordinator) {
-        coordinator.apply(
-            to: view,
-            controller: controller,
-            configuration: configuration,
-            stageConfiguration: stageConfiguration,
-            artwork: artwork,
-            audioEnergyProvider: audioEnergyProvider,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: nil
-        )
-    }
-
-    static func dismantleUIView(_ uiView: MelismaStageView, coordinator: MelismaStageCoordinator) {
-        coordinator.dismantle(uiView)
+    static func dismantleUIView(_ view: MelismaStageView, coordinator: LyricsPlayerCoordinator) {
+        coordinator.detach(view.lyricsView)
+        view.releaseRenderingResources()
     }
 }
 #endif

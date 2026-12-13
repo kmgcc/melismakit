@@ -38,3 +38,6 @@ jobs:
           print(cands[0][2])
           ')
           xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" -quiet
+      - name: Compile a standalone Swift 6 consumer for iOS
+        working-directory: Examples/ConsumerSmoke
+        run: xcodebuild build -scheme ConsumerSmoke -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet

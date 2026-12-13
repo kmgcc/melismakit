@@ -20,6 +20,7 @@ import ImageIO
 final class GlyphCache: @unchecked Sendable {
     struct Entry {
         let image: CGImage
+        let scale: Double
         /// Logical (point) size of the padded mask box.
         let size: CGSize
         /// Transparent margin between the box edge and the glyph ink origin.
@@ -31,6 +32,7 @@ final class GlyphCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
     private var stamp: UInt64 = 0
+    private var generation: UInt64 = 0
     private var storedBytes = 0
     private var storedMisses = 0
     private var storedBudget = 6 * 1024 * 1024
@@ -55,34 +57,41 @@ final class GlyphCache: @unchecked Sendable {
         set {
             lock.lock()
             storedBudget = newValue
-            pruneToBudgetLocked()
+            pruneLocked(to: storedBudget)
             lock.unlock()
         }
     }
 
-    func hasGlyph(_ placement: GlyphPlacement, scale: Double) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return entries[key(placement, scale: scale)] != nil
-    }
-
-    /// Returns the cached mask, rasterising it on the calling thread when needed.
-    func glyph(_ placement: GlyphPlacement, scale: Double) -> Entry? {
-        lock.lock(); defer { lock.unlock() }
-        let lookup = key(placement, scale: scale)
-        stamp &+= 1
-        if var entry = entries[lookup] {
-            entry.stamp = stamp
-            entries[lookup] = entry
-            return entry
-        }
+    /// Keep an entire shaped run together. Long translations may exceed a
+    /// page at Retina scale; only the mask resolution changes, never layout
+    /// or sweep coordinates. Compute the limit before allocating any bitmap.
+    func glyph(_ placement: GlyphPlacement, scale requestedScale: Double,
+               maxPixelDimension: Int = 16383) -> Entry? {
+        guard requestedScale.isFinite, requestedScale > 0, maxPixelDimension > 0,
+              placement.width.isFinite, placement.width >= 0 else { return nil }
         let font = placement.font
         let size = CTFontGetSize(font)
         let padding = max(2, size * 0.12)
         let height = max(size * 1.2, CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font))
         let logical = CGSize(width: ceil(placement.width + padding * 2), height: ceil(height + padding * 2))
+        let limit = Double(min(16383, maxPixelDimension))
+        let extent = Double(max(logical.width, logical.height))
+        guard extent.isFinite, extent > 0 else { return nil }
+        let scale = extent * requestedScale <= limit ? requestedScale : (limit - 0.5) / extent
+        let lookup = key(placement, scale: scale)
+        lock.lock()
+        if let entry = hitLocked(lookup) {
+            lock.unlock()
+            return entry
+        }
+        let epoch = generation
+        lock.unlock()
+
+        // Never hold the lock across CoreText shaping or bitmap allocation.
+        // Live frames also read the counters under this lock.
         let width = max(1, Int(ceil(logical.width * scale)))
         let pixels = max(1, Int(ceil(logical.height * scale)))
-        guard width < 16384, pixels < 16384,
+        guard width <= maxPixelDimension, pixels <= maxPixelDimension,
               let context = CGContext(
                 data: nil,
                 width: width,
@@ -99,21 +108,31 @@ final class GlyphCache: @unchecked Sendable {
         context.textPosition = CGPoint(x: padding, y: logical.height - padding - CTFontGetAscent(font))
         CTLineDraw(TextLayoutEngine.shape(placement.text, font: font), context)
         guard let image = context.makeImage() else { return nil }
-        let entry = Entry(image: image, size: logical, padding: padding, bytes: width * pixels, stamp: stamp)
-        while storedBytes + entry.bytes > storedBudget, let oldest = entries.min(by: { $0.value.stamp < $1.value.stamp }) {
-            storedBytes -= oldest.value.bytes
-            entries.removeValue(forKey: oldest.key)
-        }
-        if entry.bytes <= storedBudget {
-            entries[lookup] = entry
-            storedBytes += entry.bytes
-        }
+        lock.lock(); defer { lock.unlock() }
+        if let entry = hitLocked(lookup) { return entry }
+        stamp &+= 1
+        let entry = Entry(image: image, scale: scale, size: logical, padding: padding,
+                          bytes: width * pixels, stamp: stamp)
+        guard epoch == generation else { return entry }
         storedMisses += 1
+        guard entry.bytes <= storedBudget else { return entry }
+        pruneLocked(to: storedBudget - entry.bytes)
+        entries[lookup] = entry
+        storedBytes += entry.bytes
+        return entry
+    }
+
+    private func hitLocked(_ lookup: String) -> Entry? {
+        guard var entry = entries[lookup] else { return nil }
+        stamp &+= 1
+        entry.stamp = stamp
+        entries[lookup] = entry
         return entry
     }
 
     func removeAll() {
         lock.lock()
+        generation &+= 1
         entries.removeAll(keepingCapacity: false)
         storedBytes = 0
         lock.unlock()
@@ -121,17 +140,23 @@ final class GlyphCache: @unchecked Sendable {
 
     func prune(targetBytes: Int) {
         lock.lock()
-        while storedBytes > targetBytes, let oldest = entries.min(by: { $0.value.stamp < $1.value.stamp }) {
-            storedBytes -= oldest.value.bytes
-            entries.removeValue(forKey: oldest.key)
-        }
+        pruneLocked(to: targetBytes)
         lock.unlock()
     }
 
-    private func pruneToBudgetLocked() {
-        while storedBytes > storedBudget, let oldest = entries.min(by: { $0.value.stamp < $1.value.stamp }) {
-            storedBytes -= oldest.value.bytes
+    private func pruneLocked(to target: Int) {
+        guard storedBytes > target else { return }
+        // One scan for a typical replacement; sort only when a larger mask
+        // requires multiple victims, avoiding quadratic work on budget cuts.
+        if let oldest = entries.min(by: { $0.value.stamp < $1.value.stamp }) {
             entries.removeValue(forKey: oldest.key)
+            storedBytes -= oldest.value.bytes
+        }
+        guard storedBytes > target else { return }
+        for victim in entries.sorted(by: { $0.value.stamp < $1.value.stamp }) {
+            entries.removeValue(forKey: victim.key)
+            storedBytes -= victim.value.bytes
+            if storedBytes <= target { break }
         }
     }
 

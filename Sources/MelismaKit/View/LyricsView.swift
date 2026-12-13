@@ -40,8 +40,12 @@ private enum LyricsEntryAnimation: Equatable {
 /// Line-timed documents and multi-word single-span lines stay on whole-line
 /// highlighting instead of synthesizing pseudo word-by-word sweep.
 func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
+    usesVisualWordTiming(line, mode: document.effectiveTimingMode)
+}
+
+private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> Bool {
     if line.hasEffectiveWordTiming { return true }
-    guard document.effectiveTimingMode == .word,
+    guard mode == .word,
           line.isWordTimed,
           line.words.count == 1,
           let raw = line.words.first?.text else { return false }
@@ -212,6 +216,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     // MARK: Private State
 
+    weak var boundController: LyricsController?
+    // These derived facts scan the document. Resolve once per install, not
+    // once per reflowed row (quadratic for line-only, non-duet documents).
+    private var documentTimingMode: LyricsTimingMode = .line
+    private var documentHasDuet = false
     private var hostMediaDuration: Double?
     private var outroController = OutroController()
     private var prepared: [PreparedGroup] = []
@@ -420,21 +429,23 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         waitingForVisibleGlyphs = false
         layoutEngine.beginInstall()
         self.document = document
+        documentTimingMode = document.effectiveTimingMode
+        documentHasDuet = document.hasDuet
         self.hostMediaDuration = sanitizeMediaDuration(mediaDuration)
         outroController.reset()
         recomputeOutroQualification()
         groups.removeAll()
         rebuildTimeline()
-        interaction.resume()
+        resetDocumentInteraction()
         gapIdentity = nil; gapLastMedia = -Double.infinity
         lastFocus = -1; lastFocusedInterlude = false
         pendingEntryAnimation = effectiveReduceMotion ? nil : .load
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
-        pressedIndex = nil; tapFlashIndex = nil
-        clock.synchronize(time: time, playing: playing, host: hostTime, force: true)
-        previousHost = nil; layoutDirty = true; seekPending = true
-        if bounds.width > 0 && bounds.height > 0 { render(at: hostTime) }
+        let sample = LyricsClock.initialSample(time: time, playing: playing, host: hostTime)
+        clock.synchronize(time: sample.time, playing: sample.playing, host: sample.host, force: true)
+        previousHost = nil; layoutDirty = true; seekPending = true; lastFrame = nil
+        if bounds.width > 0 && bounds.height > 0 { render(at: sample.host) }
         wake()
     }
 
@@ -461,8 +472,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         setDotsVisible(false)
         footerPlacement = nil
         footerKey = nil
-        clock.synchronize(time: time, playing: playing, host: hostTime, force: true)
-        interaction.resume()
+        let sample = LyricsClock.initialSample(time: time, playing: playing, host: hostTime)
+        clock.synchronize(time: sample.time, playing: sample.playing, host: sample.host, force: true)
+        resetDocumentInteraction()
         gapIdentity = nil; gapLastMedia = -Double.infinity
         lastFocus = -1; lastFocusedInterlude = false
         pendingEntryAnimation = nil
@@ -470,18 +482,39 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         entryAnimationHandoffUntil = 0
         previousHost = nil; layoutDirty = true; seekPending = true; lastFrame = nil
         pendingReflowIndices.removeAll(); pendingReflowCursor = 0; reflowInProgress = false
-        stopDisplayLink()
         submitEmptySnapshot()
+        if isComposingIntoExternalSurface { wake() } else { stopDisplayLink() }
         if outroController.state != previousOutro {
             onOutroStateChange?(outroController.state)
         }
     }
 
-    /// Supplies or updates the real media duration asynchronously without reloading the document or invalidating layout.
+    /// Updates the real media duration without reloading the document. Only
+    /// rows whose inferred timing changed need new word placements.
     public func setMediaDuration(_ duration: Double?) {
         let sanitized = sanitizeMediaDuration(duration)
         guard sanitized != hostMediaDuration else { return }
+        let oldDuration = mediaDuration
         hostMediaDuration = sanitized
+        if oldDuration != mediaDuration, let last = prepared.last, last.source.main.range.end == nil {
+            // An open trailing line is closed against the next cue, the media
+            // duration, or a five-second fallback, in that order. Run the same
+            // policy as install (including overlap repair and backing voices).
+            let old = prepared
+            rebuildTimeline(invalidateLayout: false)
+            // Word placements include timing and emphasis envelopes. Rebuild
+            // just the affected rows, preserving any outstanding reflow work.
+            if !layoutDirty {
+                var pending = Set(pendingReflowIndices.dropFirst(pendingReflowCursor))
+                for index in prepared.indices where old[index].main != prepared[index].main
+                    || old[index].background != prepared[index].background {
+                    pending.insert(index)
+                }
+                pendingReflowIndices = pending.sorted()
+                pendingReflowCursor = 0
+                reflowInProgress = !pending.isEmpty
+            }
+        }
         recomputeOutroQualification()
         wake()
     }
@@ -501,13 +534,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     @discardableResult
     public func synchronize(time: Double, playing: Bool, rate: Double = 1, seek: Bool = false, motion: LyricsSeekMotion = .immediate, hostTime: Double = CACurrentMediaTime()) -> Double {
-        guard time.isFinite else { return clock.time(at: hostTime) }
         let predicted = clock.time(at: hostTime)
+        guard time.isFinite, hostTime.isFinite, rate.isFinite, rate > 0 else { return predicted }
+        let requested = max(0, time)
         let playbackTransition = clock.isPlaying != playing
-        let discontinuity = !playbackTransition && (
-            abs(time - predicted) > 0.5
-                || (clock.isPlaying && playing && time < predicted - LyricsClock.backwardsJitterTolerance)
-        )
+        let discontinuity = abs(requested - predicted) > (playbackTransition ? LyricsClock.backwardsJitterTolerance : 0.5)
+            || (clock.isPlaying && playing && requested < predicted - LyricsClock.backwardsJitterTolerance)
         clock.synchronize(
             time: time,
             playing: playing,
@@ -515,13 +547,13 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             force: seek || discontinuity
         )
         playbackRate = rate
-        if seek {
+        if seek || discontinuity {
             gapIdentity = nil
             gapLastMedia = -Double.infinity
         }
-        let activeSeekCascade = !seek && discontinuity && hostTime < cascadeUntil
+        let activeSeekCascade = !seek && !playbackTransition && discontinuity && hostTime < cascadeUntil
         if seek || (discontinuity && !activeSeekCascade) {
-            seekPending = true; pendingSeekMotion = motion; interaction.resume()
+            seekPending = true; pendingSeekMotion = motion; resumeFollowing()
             outroController.clearUserReveal()
             let isLoadEntryActive = pendingEntryAnimation == .load
                 || runningEntryAnimation == .load
@@ -535,9 +567,27 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         return clock.time(at: hostTime)
     }
 
+    private func resumeFollowing() {
+        #if os(iOS)
+        stopFling()
+        #endif
+        interaction.resume()
+    }
+
+    private func resetDocumentInteraction() {
+        resumeFollowing()
+        interaction = LyricsInteraction()
+        pendingSeekMotion = .immediate
+        cascadeUntil = 0
+        followPending = false
+        pressedIndex = nil
+        tapFlashIndex = nil
+        hoveredIndex = nil
+    }
+
     public func followCurrentLyrics() {
         followPending = interaction.suspended
-        interaction.resume()
+        resumeFollowing()
         outroController.clearUserReveal()
         wake()
     }
@@ -548,7 +598,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
               pendingEntryAnimation == nil, runningEntryAnimation == nil,
               CACurrentMediaTime() >= entryAnimationHandoffUntil
         else { return }
-        interaction.resume()
+        resumeFollowing()
         pendingEntryAnimation = .wake
         wake()
     }
@@ -574,7 +624,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
     }
 
-    private func rebuildTimeline() {
+    private func rebuildTimeline(invalidateLayout: Bool = true) {
         guard let document else { return }
         prepared = TimingPolicy.prepare(document, configuration, mediaDurationOverride: hostMediaDuration)
         preparedIsDuet = prepared.map(\.main.isDuet)
@@ -584,7 +634,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             advanceStrategy: configuration.behavior.timing.advanceStrategy,
             preserveParallelHighlight: configuration.behavior.timing.preservesCompletedParallelHighlight
         )
-        seekPending = true; layoutDirty = true
+        seekPending = true
+        if invalidateLayout { layoutDirty = true }
     }
 
     // MARK: - Platform lifecycle
@@ -646,7 +697,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
     private func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
     private func wake() {
-        guard automaticDisplayUpdates, document != nil, let window, !isHiddenOrHasHiddenAncestor, !window.isMiniaturized, window.occlusionState.contains(.visible) else { stopDisplayLink(); return }
+        guard automaticDisplayUpdates, canDriveDisplay, let window, !isHiddenOrHasHiddenAncestor, !window.isMiniaturized, window.occlusionState.contains(.visible) else { stopDisplayLink(); return }
         renderQueue?.resume()
         if let link = displayLink {
             configureDisplayLink(link)
@@ -666,28 +717,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
         }
     }
-    fileprivate func displayTick() {
-        let now = CACurrentMediaTime()
-        let wasSeeking = seekPending
-        render(at: now)
-        if !clock.isPlaying
-            && !interaction.suspended
-            && !layoutDirty
-            && !reflowInProgress
-            && !outroController.isAnimating
-            && runningEntryAnimation == nil
-            && now >= entryAnimationHandoffUntil
-            && now >= pointerExitClearUntil
-            && !wasSeeking
-            && pressedIndex == nil && tapFlashIndex == nil
-            && !waitingForVisibleGlyphs
-            && !hasPendingGlyphRasterization
-            && groups.allSatisfy({ $0.settled(now) })
-        {
-            stopDisplayLink()
-        }
-    }
-
     private var platformBackingScale: Double {
         Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
     }
@@ -766,7 +795,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
     private func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
     private func wake() {
-        guard automaticDisplayUpdates, document != nil, !bounds.isEmpty, let window, !isHiddenOrHasHiddenAncestor,
+        guard automaticDisplayUpdates, canDriveDisplay, let window, !isHiddenOrHasHiddenAncestor,
               window.windowScene?.activationState != .background else { stopDisplayLink(); return }
         renderQueue?.resume()
         if let link = displayLink {
@@ -787,12 +816,50 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
         }
     }
+    private var platformBackingScale: Double {
+        return Double(window?.screen.scale ?? traitCollection.displayScale)
+    }
+    private var platformInLiveResize: Bool {
+        return false
+    }
+    #endif
+
+    private var compositeDemand: (() -> Bool)?
+    private var backdropNeedsFrame: Bool { compositeDemand?() == true }
+
+    private var canDriveDisplay: Bool {
+        if !bounds.isEmpty && document != nil { return true }
+        let canvas = compositeCanvasSize ?? bounds.size
+        return isComposingIntoExternalSurface && canvas.width > 0 && canvas.height > 0
+    }
+
+    /// A change may need a single refresh even when both clocks are paused.
+    package func requestCompositeFrame() {
+        guard isComposingIntoExternalSurface else { return }
+        wake()
+    }
+
     fileprivate func displayTick() {
         let now = CACurrentMediaTime()
+        guard canDriveDisplay else { stopDisplayLink(); return }
+        #if os(iOS)
+        guard !isHiddenOrHasHiddenAncestor else { stopDisplayLink(); return }
+        #endif
+        guard document != nil, !bounds.isEmpty else {
+            // No timeline or layout work for instrumental tracks. The stage
+            // still samples its audio provider and uses the same drawable.
+            willRenderFrame?()
+            submitEmptySnapshot(at: now)
+            if !backdropNeedsFrame { stopDisplayLink() }
+            return
+        }
         let wasSeeking = seekPending
+        #if os(iOS)
         advanceFling(now)
+        #endif
         render(at: now)
-        if !clock.isPlaying
+        if !backdropNeedsFrame
+            && !clock.isPlaying
             && !interaction.suspended
             && !layoutDirty
             && !reflowInProgress
@@ -809,14 +876,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             stopDisplayLink()
         }
     }
-
-    private var platformBackingScale: Double {
-        return Double(window?.screen.scale ?? traitCollection.displayScale)
-    }
-    private var platformInLiveResize: Bool {
-        return false
-    }
-    #endif
 
     /// A stage may reserve only part of its drawable for this view. Keep
     /// layout, interaction, and local captures in the view's own coordinates.
@@ -869,9 +928,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let overscan = configuration.resolvedOverscan
         let footerText = configuration.resolvedFooterText
 
-        // Fold queued glyph rasterisation onto this thread within a small
-        // budget so a newly focused row resolves its masks without a hitch.
-        glyphAtlas?.drain(budget: 0.0015)
+        // Live playback leaves CoreText rasterization to the worker. Manual
+        // replay can advance faster than wall time, so help it once per frame.
+        if !automaticDisplayUpdates { glyphAtlas?.drain(budget: 0.0015) }
 
         let resumeDelay = configuration.resolvedBrowseResumeDelay
         if interaction.update(now: now, allowAutoResume: !hoverInside, resumeDelay: resumeDelay) {
@@ -1553,11 +1612,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
 
     /// Clears the surface after `clear()` so stale pixels cannot linger.
-    private func submitEmptySnapshot() {
-        guard bounds.width > 0, bounds.height > 0 else { return }
+    private func submitEmptySnapshot(at now: Double = CACurrentMediaTime()) {
+        let size = bounds.isEmpty ? (compositeCanvasSize ?? .zero) : bounds.size
+        guard size.width > 0, size.height > 0 else { return }
         let description = LyricsSceneDescription(
             cacheBlur: configuration.effects.bakesSettledBlur,
-            size: bounds.size,
+            size: size,
             drawableScale: CGFloat(platformBackingScale),
             contentOffset: .zero,
             contentOpacity: 0,
@@ -1571,12 +1631,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             glowTransition: configuration.resolvedGlowTransition,
             glowFalloff: configuration.resolvedGlowFalloff,
             glowExposure: Float(configuration.resolvedGlowExposure),
-            hostTime: CACurrentMediaTime(),
+            hostTime: now,
             hoverCornerRadius: Self.hoverCornerRadius,
             additiveSurfaceBlend: false,
             surfaceBlend: .normal
         )
-        submit(LyricsSceneComposer.snapshot(groups: [], description: description, atlas: nil))
+        let snapshot = LyricsSceneComposer.snapshot(groups: [], description: description, atlas: nil)
+        surface?.remember(description, snapshot: snapshot)
+        submit(snapshot)
     }
 
     private func makeFooterPlacement(text: String, fontSize: Double) -> GlyphPlacement? {
@@ -1664,7 +1726,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         if let background = groups[index].layout.background {
             glyphAtlas?.prefetch(background.words.flatMap(\.pieces) + background.sublines, scale: scale)
         }
-        glyphAtlas?.drain(budget: 0.002)
     }
 
     private func prewarmUpcomingContent(focus: Int, origin: Double, offsets: [Double], now: Double, scale: Double) {
@@ -1682,7 +1743,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             if let background = group.layout.background {
                 glyphAtlas?.prefetch(background.words.flatMap(\.pieces) + background.sublines, scale: scale)
             }
-            glyphAtlas?.drain(budget: 0.001)
             return
         }
     }
@@ -1718,7 +1778,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     @discardableResult
     private func processIncrementalReflow(now: Double, scale: Double, initial: Bool = false, budgetScale: Double = 1) -> Bool {
-        guard reflowInProgress, let document else { return false }
+        guard reflowInProgress, document != nil else { return false }
         cache.budget = configuration.resolvedCacheBudgetBytes
         let started = CACurrentMediaTime()
         var processed = 0
@@ -1729,7 +1789,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             if processed > 0 && CACurrentMediaTime() - started >= budget { break }
             let index = pendingReflowIndices[pendingReflowCursor]
             pendingReflowCursor += 1
-            reflowGroup(at: index, now: now, document: document)
+            reflowGroup(at: index, now: now)
             processed += 1
         }
         if pendingReflowCursor >= pendingReflowIndices.count {
@@ -1740,16 +1800,16 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         return processed > 0
     }
 
-    private func reflowGroup(at index: Int, now: Double, document: LyricsDocument) {
+    private func reflowGroup(at index: Int, now: Double) {
         guard prepared.indices.contains(index) else { return }
-        let dynamic = usesVisualWordTiming(prepared[index].main, document: document)
-            || prepared[index].background.map { usesVisualWordTiming($0, document: document) } == true
+        let dynamic = usesVisualWordTiming(prepared[index].main, mode: documentTimingMode)
+            || prepared[index].background.map { usesVisualWordTiming($0, mode: documentTimingMode) } == true
         let layout = layoutEngine.group(
             prepared[index],
             width: max(1, bounds.width),
             config: configuration,
             dynamic: dynamic,
-            hasDuet: document.hasDuet
+            hasDuet: documentHasDuet
         )
         if index < groups.count {
             groups[index].reflow(layout, config: configuration, now: now, preserveWordMotion: reflowAnimatesContent)
@@ -2036,32 +2096,31 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// content underneath these lyrics (`MelismaStage`).
     public var isComposingIntoExternalSurface: Bool { surface?.isExternal == true }
 
-    /// Hands the drawable to a host view so the backdrop and the lyrics can be
-    /// encoded into one command buffer. The host closure runs on the render
-    /// queue, before the lyrics passes.
-    public func attachCompositeTarget(
-        layer: CAMetalLayer,
-        encodeBackdrop: @escaping (MTLCommandBuffer, MTLTexture, Double) -> Void
-    ) {
-        attachCheckedCompositeTarget(layer: layer) { buffer, target, time in
-            encodeBackdrop(buffer, target, time)
-            return true
-        }
-    }
+    package var compositeDevice: MTLDevice? { surface?.device }
 
+    /// Only MelismaStage supplies a backdrop pass. The encoder must return
+    /// true only if it actually initialized the full target for a load pass.
     package func attachCheckedCompositeTarget(
         layer: CAMetalLayer,
+        needsFrame: @escaping () -> Bool,
         encodeBackdrop: @escaping (MTLCommandBuffer, MTLTexture, Double) -> Bool
     ) {
-        surface?.attach(layer: layer, encode: encodeBackdrop)
+        guard let surface, layer.device?.registryID == surface.device.registryID,
+              layer.pixelFormat == LyricsMetalRenderer.colorPixelFormat else { return }
+        compositeDemand = needsFrame
+        surface.attach(layer: layer, encode: encodeBackdrop)
+        requestCompositeFrame()
     }
 
-    /// Restores this view's own layer as the drawable provider.
-    public func detachCompositeTarget() {
+    package func detachCompositeTarget() {
+        compositeDemand = nil
         surface?.detach()
+        if document == nil { stopDisplayLink() }
     }
 
     /// Controller bridge for hosts in another module (`MelismaStage`).
+    /// Replaces the current source. A controller drives one surface at a
+    /// time; moving it here clears the surface it previously drove.
     public func attach(controller: LyricsController) {
         controller.attach(self)
     }
@@ -2072,7 +2131,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     // MARK: - Metal capture
 
-    /// Exports the current frame, including real blur and glow, at `scale`.
+    /// Synchronously captures this view's local lyrics, blur, glow and
+    /// configured backdrop color. A nil color leaves a transparent background.
+    /// Does not capture Stage artwork or blending applied by a host view.
+    /// Waits for pending glyphs and GPU readback; avoid calling per frame.
     public func snapshotImage(scale: Double = 2) -> CGImage? {
         surface?.capture(groups: groups, scale: scale)
     }
@@ -2380,12 +2442,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             onUserScroll?(LyricsScrollEvent(phase: .changed, delta: delta, offset: interaction.offset))
         case .ended, .cancelled, .failed:
             let velocity = -recognizer.velocity(in: self).y
-            onUserScroll?(LyricsScrollEvent(phase: .ended, delta: 0, offset: interaction.offset))
-            if recognizer.state == .ended, abs(velocity) > 60 {
-                flingVelocity = velocity; flingLastHost = now; wake()
-            } else {
-                setPointerInsideInternal(false, hostTime: now)
-            }
+            finishPan(velocity: recognizer.state == .ended ? velocity : 0, at: now)
         default: break
         }
     }
@@ -2400,7 +2457,18 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
     }
 
-    fileprivate func advanceFling(_ now: Double) {
+    func finishPan(velocity: Double, at now: Double) {
+        // Arm inertia before notifying the host: a seek or follow from the
+        // ended callback must be able to cancel it synchronously.
+        if interaction.suspended, velocity.isFinite, abs(velocity) > 60 {
+            flingVelocity = velocity; flingLastHost = now; wake()
+        } else {
+            setPointerInsideInternal(false, hostTime: now)
+        }
+        onUserScroll?(LyricsScrollEvent(phase: .ended, delta: 0, offset: interaction.offset))
+    }
+
+    func advanceFling(_ now: Double) {
         guard flingVelocity != 0, let last = flingLastHost else { return }
         let dt = min(0.05, max(0, now - last))
         flingLastHost = now

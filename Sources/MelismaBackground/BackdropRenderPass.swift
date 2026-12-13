@@ -31,6 +31,7 @@ public final class BackdropRenderPass {
     private var cacheTexture: MTLTexture?
     private var cacheSize = CGSize.zero
     private var presentPipeline: MTLRenderPipelineState?
+    private var presentFormat: MTLPixelFormat?
     private var frameCounter = 0
     private var lastHostTime: Double?
     private var forceRedraw = true
@@ -50,19 +51,45 @@ public final class BackdropRenderPass {
     private var inputs = Inputs()
     private var applied = Inputs()
 
+    // The display link reads demand without waiting for a GPU encode. An
+    // input published during encode must survive that frame's completion.
+    private var inputsDirty = true
+    private var animating = false
+    package var needsFrame: Bool {
+        inputLock.withLock { inputsDirty || animating }
+    }
+
     public var configuration: Configuration {
         get { inputLock.withLock { inputs.configuration } }
-        set { inputLock.withLock { inputs.configuration = newValue } }
+        set {
+            inputLock.withLock {
+                if inputs.configuration == newValue { return }
+                inputs.configuration = newValue
+                inputsDirty = true
+            }
+        }
     }
 
     public var artwork: CGImage? {
         get { inputLock.withLock { inputs.artwork } }
-        set { inputLock.withLock { inputs.artwork = newValue } }
+        set {
+            inputLock.withLock {
+                if inputs.artwork === newValue { return }
+                inputs.artwork = newValue
+                inputsDirty = true
+            }
+        }
     }
 
     public var isPlaying: Bool {
         get { inputLock.withLock { inputs.playing } }
-        set { inputLock.withLock { inputs.playing = newValue } }
+        set {
+            inputLock.withLock {
+                if inputs.playing == newValue { return }
+                inputs.playing = newValue
+                inputsDirty = true
+            }
+        }
     }
 
     public var audioEnergy: BackdropAudioEnergy {
@@ -72,11 +99,23 @@ public final class BackdropRenderPass {
 
     public var frameStride: Int {
         get { configuration.frameStride }
-        set { inputLock.withLock { inputs.configuration.frameStride = max(1, newValue) } }
+        set {
+            inputLock.withLock {
+                let stride = max(1, newValue)
+                guard inputs.configuration.frameStride != stride else { return }
+                inputs.configuration.frameStride = stride
+                inputsDirty = true
+            }
+        }
     }
 
     private func applyInputs() {
-        let next = inputLock.withLock { inputs }
+        let next = inputLock.withLock {
+            // Keep the clock alive while the render queue consumes a change.
+            if inputsDirty { animating = true }
+            inputsDirty = false
+            return inputs
+        }
         if next.configuration != applied.configuration { forceRedraw = true }
         if next.artwork !== applied.artwork {
             renderer.updateArtwork(next.artwork, animated: artworkInstalled)
@@ -103,7 +142,10 @@ public final class BackdropRenderPass {
     /// final fullscreen pass.
     @discardableResult
     public func encode(into target: MTLTexture, commandBuffer: MTLCommandBuffer, hostTime: Double) -> Bool {
-        guard target.width > 0, target.height > 0 else { return false }
+        guard target.width > 0, target.height > 0,
+              target.device.registryID == device.registryID,
+              commandBuffer.device.registryID == device.registryID,
+              target.sampleCount == 1 else { return false }
         renderLock.lock()
         defer { renderLock.unlock() }
         applyInputs()
@@ -116,7 +158,9 @@ public final class BackdropRenderPass {
         }
         lastHostTime = hostTime
 
+        let wasSettled = state.hasRenderedSettledFrame
         let keepRunning = state.step(deltaTime: dt, configuration: configuration.backdrop)
+        defer { inputLock.withLock { animating = keepRunning } }
         let size = CGSize(width: target.width, height: target.height)
 
         frameCounter += 1
@@ -124,6 +168,8 @@ public final class BackdropRenderPass {
         let needsRedraw = forceRedraw
             || cacheTexture == nil
             || cacheSize != size
+            // Do not leave a half-faded cover in the cache at a large stride.
+            || (!keepRunning && !wasSettled)
             || (keepRunning && (stride == 1 || frameCounter % stride == 0))
         let meshChanged = state.activeMeshVariant != lastRenderedMeshVariant
         let shouldRender = needsRedraw || meshChanged
@@ -158,6 +204,7 @@ public final class BackdropRenderPass {
         cacheSize = .zero
         forceRedraw = true
         renderer.releaseIntermediateTextures()
+        inputLock.withLock { inputsDirty = true }
     }
 
     // MARK: - Private
@@ -183,8 +230,9 @@ public final class BackdropRenderPass {
 
     private func present(into target: MTLTexture, commandBuffer: MTLCommandBuffer) -> Bool {
         guard let cacheTexture else { return false }
-        if presentPipeline == nil {
+        if presentPipeline == nil || presentFormat != target.pixelFormat {
             presentPipeline = makePresentPipeline(format: target.pixelFormat)
+            presentFormat = target.pixelFormat
         }
         guard let pipeline = presentPipeline else { return false }
         let descriptor = MTLRenderPassDescriptor()

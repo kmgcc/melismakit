@@ -15,12 +15,23 @@ public struct LyricsClock: Sendable {
     private var anchorHost = 0.0
     private var hasAnchor = false
     public private(set) var isPlaying = false
-    public var rate: Double = 1
+    public var rate: Double = 1 {
+        didSet { if !rate.isFinite || rate <= 0 { rate = 1 } }
+    }
 
     public init() {}
 
+    /// Even an invalid first sample must not carry the previous song's
+    /// running clock into a newly installed (or cleared) document.
+    static func initialSample(time: Double, playing: Bool, host: Double) -> (time: Double, playing: Bool, host: Double) {
+        guard time.isFinite, host.isFinite else { return (0, false, host.isFinite ? host : 0) }
+        return (max(0, time), playing, host)
+    }
+
     public func time(at host: Double) -> Double {
-        max(0, anchorMedia + (isPlaying ? max(0, host - anchorHost) * rate : 0))
+        guard host.isFinite, isPlaying else { return anchorMedia }
+        let media = anchorMedia + max(0, host - anchorHost) * rate
+        return media.isFinite ? media : anchorMedia
     }
 
     public mutating func synchronize(time: Double, playing: Bool, host: Double, force: Bool = false) {
@@ -30,10 +41,12 @@ public struct LyricsClock: Sendable {
         let playbackTransition = hasAnchor && isPlaying != playing
         let staleBacktrack = !playbackTransition && isPlaying && playing && requested < predicted
             && predicted - requested <= Self.backwardsJitterTolerance
-        let staleResume = playbackTransition && playing
+        // Freeze/resume at the predicted time only for nearby, low-cadence
+        // samples. A simultaneous pause and scrub must land at the new time.
+        let staleTransition = playbackTransition
             && abs(requested - predicted) <= Self.backwardsJitterTolerance
 
-        anchorMedia = force || (!staleBacktrack && !staleResume && !(playbackTransition && !playing))
+        anchorMedia = force || (!staleBacktrack && !staleTransition)
             ? requested
             : predicted
         anchorHost = host

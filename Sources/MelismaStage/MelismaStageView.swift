@@ -35,12 +35,14 @@ public final class MelismaStageView: NSView {
         didSet {
             guard artwork !== oldValue else { return }
             backdropPass?.artwork = artwork
+            lyricsView.requestCompositeFrame()
         }
     }
 
     public var stageConfiguration: MelismaStageConfiguration {
         get { configurationState }
         set {
+            guard configurationState != newValue else { return }
             if configurationState.lyricsFrame != newValue.lyricsFrame { needsLayout = true }
             configurationState = newValue
             backdropPass?.configuration = .init(
@@ -48,14 +50,17 @@ public final class MelismaStageView: NSView {
                 backdrop: newValue.backdrop
             )
             backdropPass?.isPlaying = newValue.isPlaying
+            lyricsView.requestCompositeFrame()
         }
     }
 
     public var isPlaying: Bool {
         get { configurationState.isPlaying }
         set {
+            guard configurationState.isPlaying != newValue else { return }
             configurationState.isPlaying = newValue
             backdropPass?.isPlaying = newValue
+            lyricsView.requestCompositeFrame()
         }
     }
 
@@ -101,7 +106,7 @@ public final class MelismaStageView: NSView {
         lyricsView.autoresizingMask = [.width, .height]
         addSubview(lyricsView)
 
-        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        guard let device = lyricsView.compositeDevice else { return }
         layer.device = device
         guard let pass = try? BackdropRenderPass(device: device) else { return }
         pass.artwork = artwork
@@ -112,15 +117,20 @@ public final class MelismaStageView: NSView {
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
         backdropPass = pass
-        lyricsView.attachCheckedCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
+        lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
     }
 
     public override func layout() {
         super.layout()
+        let previousCanvas = lyricsView.compositeCanvasSize
+        let previousFrame = lyricsView.frame
         lyricsView.compositeCanvasSize = configurationState.lyricsFrame == nil ? nil : bounds.size
         lyricsView.frame = configurationState.lyricsFrame ?? bounds
+        if previousCanvas != lyricsView.compositeCanvasSize || previousFrame != lyricsView.frame {
+            lyricsView.requestCompositeFrame()
+        }
         lyricsView.layoutSubtreeIfNeeded()
     }
 
@@ -156,12 +166,14 @@ public final class MelismaStageView: UIView {
         didSet {
             guard artwork !== oldValue else { return }
             backdropPass?.artwork = artwork
+            lyricsView.requestCompositeFrame()
         }
     }
 
     public var stageConfiguration: MelismaStageConfiguration {
         get { configurationState }
         set {
+            guard configurationState != newValue else { return }
             if configurationState.lyricsFrame != newValue.lyricsFrame { setNeedsLayout() }
             configurationState = newValue
             backdropPass?.configuration = .init(
@@ -169,14 +181,17 @@ public final class MelismaStageView: UIView {
                 backdrop: newValue.backdrop
             )
             backdropPass?.isPlaying = newValue.isPlaying
+            lyricsView.requestCompositeFrame()
         }
     }
 
     public var isPlaying: Bool {
         get { configurationState.isPlaying }
         set {
+            guard configurationState.isPlaying != newValue else { return }
             configurationState.isPlaying = newValue
             backdropPass?.isPlaying = newValue
+            lyricsView.requestCompositeFrame()
         }
     }
 
@@ -223,7 +238,7 @@ public final class MelismaStageView: UIView {
         lyricsView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(lyricsView)
 
-        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        guard let device = lyricsView.compositeDevice else { return }
         layer.device = device
         guard let pass = try? BackdropRenderPass(device: device) else { return }
         pass.artwork = artwork
@@ -234,15 +249,20 @@ public final class MelismaStageView: UIView {
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
         backdropPass = pass
-        lyricsView.attachCheckedCompositeTarget(layer: layer) { commandBuffer, texture, hostTime in
+        lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
+        let previousCanvas = lyricsView.compositeCanvasSize
+        let previousFrame = lyricsView.frame
         lyricsView.compositeCanvasSize = configurationState.lyricsFrame == nil ? nil : bounds.size
         lyricsView.frame = configurationState.lyricsFrame ?? bounds
+        if previousCanvas != lyricsView.compositeCanvasSize || previousFrame != lyricsView.frame {
+            lyricsView.requestCompositeFrame()
+        }
         lyricsView.setNeedsLayout()
     }
 
@@ -253,6 +273,12 @@ public final class MelismaStageView: UIView {
             return
         }
         setNeedsLayout()
+    }
+
+    public override var isHidden: Bool {
+        didSet {
+            if oldValue != isHidden { lyricsView.requestCompositeFrame() }
+        }
     }
 
     /// Stops rendering and releases GPU resources. Call from `dismantleUIView`.
@@ -266,7 +292,7 @@ public final class MelismaStageView: UIView {
 #endif
 
 /// Backdrop options for a shared stage.
-public struct MelismaStageConfiguration {
+public struct MelismaStageConfiguration: Equatable {
     public var backdrop: BackdropConfiguration
     /// Re-render the backdrop every `n`-th frame. `2` pairs 60 fps lyrics with a
     /// 30 fps backdrop, and 120 fps lyrics with a 60 fps backdrop.

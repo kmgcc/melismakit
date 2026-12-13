@@ -84,10 +84,12 @@ struct LyricsTimeline {
             snapshot.highlighted = preserveParallelHighlight ? foregroundSpan(for: hot) : hot
             if advanceStrategy == .conservative {
                 if let anchor = bounds.indices.last(where: { bounds[$0].start <= time && bounds[$0].resolvedDuration > 0 }) {
-                    snapshot.highlighted = Set((0...anchor).filter {
-                        bounds[$0].resolvedDuration > 0 && bounds[$0].resolvedEnd > bounds[anchor].start
-                    })
-                    snapshot.focus = snapshot.highlighted.min() ?? 0
+                    if preserveParallelHighlight {
+                        snapshot.highlighted = Set((0...anchor).filter {
+                            bounds[$0].resolvedDuration > 0 && bounds[$0].resolvedEnd > bounds[anchor].start
+                        })
+                    }
+                    snapshot.focus = snapshot.highlighted.min() ?? anchor
                 } else {
                     snapshot.focus = 0
                 }

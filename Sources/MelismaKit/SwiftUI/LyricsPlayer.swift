@@ -14,23 +14,14 @@ import SwiftUI
 ///   where playback ticks flow directly through `LyricsController.synchronize(...)`.
 @MainActor
 public struct LyricsPlayer: View {
-    enum Source {
+    package enum Source {
         case declarative(document: LyricsDocument?, time: Double, isPlaying: Bool, mediaDuration: Double?)
         case controller(LyricsController)
     }
 
     private let source: Source
     private let configuration: LyricsConfiguration
-    private var lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    private var longPressAction: ((LyricsLongPressEvent) -> Void)?
-    private var userScrollAction: ((LyricsScrollEvent) -> Void)?
-    private var outroStateAction: ((LyricsOutroState) -> Void)?
-    private var frameAction: ((LyricsFrame) -> Void)?
-    private var rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    private var copyMenuTitle: String?
-    private var translationMenuTitle: String?
-    private var romanizationMenuTitle: String?
-    private var menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
+    private var bindings = LyricsSurfaceBindings()
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
@@ -58,32 +49,32 @@ public struct LyricsPlayer: View {
 
     public func onLineTap(_ action: @escaping (LyricsLineTapEvent) -> Void) -> Self {
         var copy = self
-        copy.lineTapAction = action
+        copy.bindings.lineTapAction = action
         return copy
     }
 
     public func onLongPress(_ action: @escaping (LyricsLongPressEvent) -> Void) -> Self {
         var copy = self
-        copy.longPressAction = action
+        copy.bindings.longPressAction = action
         return copy
     }
 
     public func onUserScroll(_ action: @escaping (LyricsScrollEvent) -> Void) -> Self {
         var copy = self
-        copy.userScrollAction = action
+        copy.bindings.userScrollAction = action
         return copy
     }
 
     public func onOutroStateChange(_ action: @escaping (LyricsOutroState) -> Void) -> Self {
         var copy = self
-        copy.outroStateAction = action
+        copy.bindings.outroStateAction = action
         return copy
     }
 
     /// Receives the per-frame presentation snapshot (render cost, cache telemetry, row frames).
     public func onFrame(_ action: @escaping (LyricsFrame) -> Void) -> Self {
         var copy = self
-        copy.frameAction = action
+        copy.bindings.frameAction = action
         return copy
     }
 
@@ -91,7 +82,7 @@ public struct LyricsPlayer: View {
     /// Mirror it into the host's `configuration.content` to keep both sides in sync.
     public func onRowVisibilityChange(_ action: @escaping (LyricsRowVisibility) -> Void) -> Self {
         var copy = self
-        copy.rowVisibilityAction = action
+        copy.bindings.rowVisibilityAction = action
         return copy
     }
 
@@ -100,16 +91,16 @@ public struct LyricsPlayer: View {
         _ provider: @escaping (LyricsMenuContext) -> [MelismaPlatformMenuItem]
     ) -> Self {
         var copy = self
-        copy.copyMenuTitle = copyTitle
-        copy.menuProvider = provider
+        copy.bindings.copyMenuTitle = copyTitle
+        copy.bindings.menuProvider = provider
         return copy
     }
 
     /// Titles of the built-in translation / romanization row toggles in the row context menu.
     public func rowVisibilityMenu(translationTitle: String, romanizationTitle: String) -> Self {
         var copy = self
-        copy.translationMenuTitle = translationTitle
-        copy.romanizationMenuTitle = romanizationTitle
+        copy.bindings.translationMenuTitle = translationTitle
+        copy.bindings.romanizationMenuTitle = romanizationTitle
         return copy
     }
 
@@ -136,19 +127,27 @@ public struct LyricsPlayer: View {
             source: source,
             configuration: configuration,
             reduceMotion: accessibilityReduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: menuProvider
+            bindings: bindings
         )
         .blendMode(surfaceBlendMode)
     }
+}
+
+// Both SwiftUI surfaces share the same event, menu and source lifecycle.
+// This stays package-only so the public entry points remain fluent modifiers.
+package struct LyricsSurfaceBindings {
+    package init() {}
+
+    package var lineTapAction: ((LyricsLineTapEvent) -> Void)?
+    package var longPressAction: ((LyricsLongPressEvent) -> Void)?
+    package var userScrollAction: ((LyricsScrollEvent) -> Void)?
+    package var outroStateAction: ((LyricsOutroState) -> Void)?
+    package var frameAction: ((LyricsFrame) -> Void)?
+    package var rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
+    package var copyMenuTitle: String?
+    package var translationMenuTitle: String?
+    package var romanizationMenuTitle: String?
+    package var menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
 }
 
 // MARK: - O(1) Document Identity Fast-Path
@@ -158,6 +157,9 @@ struct LyricsDocumentFastKey: Equatable {
     let groupCount: Int
     let title: String?
     let mediaDuration: Double?
+    let declaredTimingMode: LyricsTimingMode?
+    let metadata: [String: [String]]
+    let diagnostics: [LyricsDiagnostic]
 
     init(_ document: LyricsDocument) {
         let addr: UInt = document.groups.withUnsafeBufferPointer { ptr in
@@ -167,13 +169,18 @@ struct LyricsDocumentFastKey: Equatable {
         self.groupCount = document.groups.count
         self.title = document.title
         self.mediaDuration = document.mediaDuration
+        self.declaredTimingMode = document.declaredTimingMode
+        self.metadata = document.metadata
+        self.diagnostics = document.diagnostics
     }
 }
 
 // MARK: - Platform Representable Bridge
 
 @MainActor
-private final class LyricsPlayerCoordinator {
+package final class LyricsPlayerCoordinator {
+    package init() {}
+
     var attachedController: LyricsController?
     var lastConfiguration: LyricsConfiguration?
     var lastFastKey: LyricsDocumentFastKey?
@@ -183,39 +190,25 @@ private final class LyricsPlayerCoordinator {
     var lastTime: Double?
     var lastPlaying: Bool?
 
-    func apply(
+    package func apply(
         to view: LyricsView,
         source: LyricsPlayer.Source,
         configuration: LyricsConfiguration,
         reduceMotion: Bool,
-        lineTapAction: ((LyricsLineTapEvent) -> Void)?,
-        longPressAction: ((LyricsLongPressEvent) -> Void)?,
-        userScrollAction: ((LyricsScrollEvent) -> Void)?,
-        outroStateAction: ((LyricsOutroState) -> Void)?,
-        frameAction: ((LyricsFrame) -> Void)?,
-        rowVisibilityAction: ((LyricsRowVisibility) -> Void)?,
-        copyMenuTitle: String?,
-        translationMenuTitle: String?,
-        romanizationMenuTitle: String?,
-        menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
+        bindings: LyricsSurfaceBindings,
+        defersSurfaceBlendToHost: Bool = true
     ) {
-        view.defersSurfaceBlendToHost = true
-        view.onLineTap = lineTapAction
-        view.onLongPress = longPressAction
-        view.onUserScroll = userScrollAction
-        view.onOutroStateChange = outroStateAction
-        view.onFrame = frameAction
-        view.onRowVisibilityChange = rowVisibilityAction
-        if let copyMenuTitle {
-            view.copyLyricsMenuTitle = copyMenuTitle
-        }
-        if let translationMenuTitle {
-            view.translationMenuTitle = translationMenuTitle
-        }
-        if let romanizationMenuTitle {
-            view.romanizationMenuTitle = romanizationMenuTitle
-        }
-        view.contextMenuProvider = menuProvider
+        view.defersSurfaceBlendToHost = defersSurfaceBlendToHost
+        view.onLineTap = bindings.lineTapAction
+        view.onLongPress = bindings.longPressAction
+        view.onUserScroll = bindings.userScrollAction
+        view.onOutroStateChange = bindings.outroStateAction
+        view.onFrame = bindings.frameAction
+        view.onRowVisibilityChange = bindings.rowVisibilityAction
+        view.copyLyricsMenuTitle = bindings.copyMenuTitle ?? "Copy lyrics"
+        view.translationMenuTitle = bindings.translationMenuTitle ?? "Translation"
+        view.romanizationMenuTitle = bindings.romanizationMenuTitle ?? "Romanization"
+        view.contextMenuProvider = bindings.menuProvider
         view.reduceMotionOverride = reduceMotion ? true : nil
 
         if lastConfiguration != configuration {
@@ -226,7 +219,7 @@ private final class LyricsPlayerCoordinator {
         switch source {
         case .controller(let controller):
             if attachedController !== controller {
-                attachedController?.detach(view)
+                detach(view)
                 attachedController = controller
                 controller.attach(view)
             }
@@ -234,6 +227,7 @@ private final class LyricsPlayerCoordinator {
             if let old = attachedController {
                 old.detach(view)
                 attachedController = nil
+                view.playbackRate = 1
             }
             let docChanged: Bool
             if let document {
@@ -241,6 +235,8 @@ private final class LyricsPlayerCoordinator {
                 if hasAppliedDocument, let lastFastKey, key == lastFastKey {
                     docChanged = false
                 } else if hasAppliedDocument, lastDocument == document {
+                    // Retain the exact storage whose address the fast key uses.
+                    self.lastDocument = document
                     self.lastFastKey = key
                     docChanged = false
                 } else {
@@ -278,135 +274,71 @@ private final class LyricsPlayerCoordinator {
         }
     }
 
-    func dismantle(_ view: LyricsView) {
+    package func detach(_ view: LyricsView) {
         attachedController?.detach(view)
         attachedController = nil
-        view.releaseRenderingResources()
+        hasAppliedDocument = false
+        lastFastKey = nil
+        lastDocument = nil
+        lastMediaDuration = nil
+        lastTime = nil
+        lastPlaying = nil
+        lastConfiguration = nil
+    }
+}
+
+@MainActor
+private struct LyricsPlayerRepresentable {
+    let source: LyricsPlayer.Source
+    let configuration: LyricsConfiguration
+    let reduceMotion: Bool
+    let bindings: LyricsSurfaceBindings
+
+    func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
+
+    private func update(_ view: LyricsView, coordinator: LyricsPlayerCoordinator) {
+        coordinator.apply(
+            to: view,
+            source: source,
+            configuration: configuration,
+            reduceMotion: reduceMotion,
+            bindings: bindings
+        )
     }
 }
 
 #if os(macOS)
-private struct LyricsPlayerRepresentable: NSViewRepresentable {
-    let source: LyricsPlayer.Source
-    let configuration: LyricsConfiguration
-    let reduceMotion: Bool
-    let lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    let longPressAction: ((LyricsLongPressEvent) -> Void)?
-    let userScrollAction: ((LyricsScrollEvent) -> Void)?
-    let outroStateAction: ((LyricsOutroState) -> Void)?
-    let frameAction: ((LyricsFrame) -> Void)?
-    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    let copyMenuTitle: String?
-    let translationMenuTitle: String?
-    let romanizationMenuTitle: String?
-    let menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
-
-    func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
-
+extension LyricsPlayerRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> LyricsView {
         let view = LyricsView(frame: .zero)
-        context.coordinator.apply(
-            to: view,
-            source: source,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: menuProvider
-        )
+        update(view, coordinator: context.coordinator)
         return view
     }
 
-    func updateNSView(_ nsView: LyricsView, context: Context) {
-        context.coordinator.apply(
-            to: nsView,
-            source: source,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: menuProvider
-        )
+    func updateNSView(_ view: LyricsView, context: Context) {
+        update(view, coordinator: context.coordinator)
     }
 
-    static func dismantleNSView(_ nsView: LyricsView, coordinator: LyricsPlayerCoordinator) {
-        coordinator.dismantle(nsView)
+    static func dismantleNSView(_ view: LyricsView, coordinator: LyricsPlayerCoordinator) {
+        coordinator.detach(view)
+        view.releaseRenderingResources()
     }
 }
 #elseif os(iOS)
-private struct LyricsPlayerRepresentable: UIViewRepresentable {
-    let source: LyricsPlayer.Source
-    let configuration: LyricsConfiguration
-    let reduceMotion: Bool
-    let lineTapAction: ((LyricsLineTapEvent) -> Void)?
-    let longPressAction: ((LyricsLongPressEvent) -> Void)?
-    let userScrollAction: ((LyricsScrollEvent) -> Void)?
-    let outroStateAction: ((LyricsOutroState) -> Void)?
-    let frameAction: ((LyricsFrame) -> Void)?
-    let rowVisibilityAction: ((LyricsRowVisibility) -> Void)?
-    let copyMenuTitle: String?
-    let translationMenuTitle: String?
-    let romanizationMenuTitle: String?
-    let menuProvider: ((LyricsMenuContext) -> [MelismaPlatformMenuItem])?
-
-    func makeCoordinator() -> LyricsPlayerCoordinator { LyricsPlayerCoordinator() }
-
+extension LyricsPlayerRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> LyricsView {
         let view = LyricsView(frame: .zero)
-        context.coordinator.apply(
-            to: view,
-            source: source,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: menuProvider
-        )
+        update(view, coordinator: context.coordinator)
         return view
     }
 
-    func updateUIView(_ uiView: LyricsView, context: Context) {
-        context.coordinator.apply(
-            to: uiView,
-            source: source,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            lineTapAction: lineTapAction,
-            longPressAction: longPressAction,
-            userScrollAction: userScrollAction,
-            outroStateAction: outroStateAction,
-            frameAction: frameAction,
-            rowVisibilityAction: rowVisibilityAction,
-            copyMenuTitle: copyMenuTitle,
-            translationMenuTitle: translationMenuTitle,
-            romanizationMenuTitle: romanizationMenuTitle,
-            menuProvider: menuProvider
-        )
+    func updateUIView(_ view: LyricsView, context: Context) {
+        update(view, coordinator: context.coordinator)
     }
 
-    static func dismantleUIView(_ uiView: LyricsView, coordinator: LyricsPlayerCoordinator) {
-        coordinator.dismantle(uiView)
+    static func dismantleUIView(_ view: LyricsView, coordinator: LyricsPlayerCoordinator) {
+        coordinator.detach(view)
+        view.releaseRenderingResources()
     }
 }
 #endif

@@ -11,17 +11,18 @@ import QuartzCore
 /// Deliberately does not conform to `ObservableObject` or `@Observable` so
 /// high-frequency `synchronize(time:playing:)` updates flow directly into the
 /// underlying `LyricsView` without triggering SwiftUI view tree invalidation.
+///
+/// Use one controller per simultaneously visible surface. Attaching to a new
+/// surface transfers playback and clears the previous one. Attaching a fresh
+/// controller replaces any previous document with an empty surface.
 @MainActor
 public final class LyricsController {
     private weak var view: LyricsView?
 
     private var pendingDocument: LyricsDocument?
     private var pendingMediaDuration: Double?
-    private var pendingTime: Double = 0
-    private var pendingPlaying: Bool = false
-    private var pendingRate: Double = 1
-    private var pendingHostTime: Double = 0
-    private var hasPendingState = false
+    private var pendingClock = LyricsClock()
+    private var pendingHostTime: Double?
     private var lastKnownOutroState = LyricsOutroState()
 
     public var document: LyricsDocument? {
@@ -44,31 +45,35 @@ public final class LyricsController {
 
     func attach(_ lyricsView: LyricsView) {
         if view === lyricsView { return }
-        view = lyricsView
-        if hasPendingState {
-            lyricsView.playbackRate = pendingRate
-            if let doc = pendingDocument {
-                lyricsView.install(
-                    document: doc,
-                    mediaDuration: pendingMediaDuration,
-                    time: pendingTime,
-                    playing: pendingPlaying,
-                    hostTime: pendingHostTime > 0 ? pendingHostTime : CACurrentMediaTime()
-                )
-            } else {
-                lyricsView.clear(
-                    time: pendingTime,
-                    playing: pendingPlaying,
-                    hostTime: pendingHostTime > 0 ? pendingHostTime : CACurrentMediaTime()
-                )
-            }
-            lastKnownOutroState = lyricsView.outroState
+        if let previous = view {
+            detach(previous)
+            previous.clear()
         }
+        lyricsView.boundController?.detach(lyricsView)
+        lyricsView.boundController = self
+        view = lyricsView
+        let host = pendingHostTime ?? CACurrentMediaTime()
+        let time = pendingClock.time(at: host)
+        lyricsView.playbackRate = pendingClock.rate
+        if let document = pendingDocument {
+            lyricsView.install(
+                document: document,
+                mediaDuration: pendingMediaDuration,
+                time: time,
+                playing: pendingClock.isPlaying,
+                hostTime: host
+            )
+        } else {
+            lyricsView.clear(time: time, playing: pendingClock.isPlaying, hostTime: host)
+            lyricsView.setMediaDuration(pendingMediaDuration)
+        }
+        lastKnownOutroState = lyricsView.outroState
     }
 
     func detach(_ lyricsView: LyricsView) {
         guard view === lyricsView else { return }
         lastKnownOutroState = lyricsView.outroState
+        lyricsView.boundController = nil
         view = nil
     }
 
@@ -93,13 +98,14 @@ public final class LyricsController {
     ) {
         pendingDocument = document
         pendingMediaDuration = mediaDuration
-        pendingTime = time
-        pendingPlaying = playing
-        pendingHostTime = hostTime
-        hasPendingState = true
+        let sample = LyricsClock.initialSample(time: time, playing: playing, host: hostTime)
+        pendingHostTime = sample.host
+        pendingClock.synchronize(time: sample.time, playing: sample.playing, host: sample.host, force: true)
         if let view {
-            view.install(document: document, mediaDuration: mediaDuration, time: time, playing: playing, hostTime: hostTime)
+            view.install(document: document, mediaDuration: mediaDuration, time: sample.time, playing: sample.playing, hostTime: sample.host)
             lastKnownOutroState = view.outroState
+        } else {
+            lastKnownOutroState = LyricsOutroState()
         }
     }
 
@@ -110,12 +116,11 @@ public final class LyricsController {
     ) {
         pendingDocument = nil
         pendingMediaDuration = nil
-        pendingTime = time
-        pendingPlaying = playing
-        pendingHostTime = hostTime
-        hasPendingState = true
+        let sample = LyricsClock.initialSample(time: time, playing: playing, host: hostTime)
+        pendingHostTime = sample.host
+        pendingClock.synchronize(time: sample.time, playing: sample.playing, host: sample.host, force: true)
         if let view {
-            view.clear(time: time, playing: playing, hostTime: hostTime)
+            view.clear(time: sample.time, playing: sample.playing, hostTime: sample.host)
             lastKnownOutroState = view.outroState
         } else {
             lastKnownOutroState = LyricsOutroState()
@@ -139,15 +144,20 @@ public final class LyricsController {
         motion: LyricsSeekMotion = .immediate,
         hostTime: Double = CACurrentMediaTime()
     ) -> Double {
-        pendingTime = time
-        pendingPlaying = playing
-        pendingRate = rate
-        pendingHostTime = hostTime
-        hasPendingState = true
-        if let view {
-            return view.synchronize(time: time, playing: playing, rate: rate, seek: seek, motion: motion, hostTime: hostTime)
+        guard time.isFinite, hostTime.isFinite, rate.isFinite, rate > 0 else {
+            return pendingClock.time(at: hostTime)
         }
-        return time.isFinite ? max(0, time) : 0
+        // Buffer the accepted anchor, not the raw sample. Reattaching must
+        // not reintroduce a rejected jitter sample or undo a pause.
+        if let view {
+            let accepted = view.synchronize(time: time, playing: playing, rate: rate, seek: seek, motion: motion, hostTime: hostTime)
+            pendingClock.synchronize(time: accepted, playing: playing, host: hostTime, force: true)
+        } else {
+            pendingClock.synchronize(time: time, playing: playing, host: hostTime, force: seek)
+        }
+        pendingHostTime = hostTime
+        pendingClock.rate = rate
+        return pendingClock.time(at: hostTime)
     }
 
     public func followCurrentLyrics() {

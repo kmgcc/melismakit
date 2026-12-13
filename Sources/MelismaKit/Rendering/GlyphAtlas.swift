@@ -155,10 +155,9 @@ final class GlyphAtlas: @unchecked Sendable {
 
     /// Rasterises queued masks on the calling thread until `budget` seconds elapse.
     func drain(budget: Double) {
-        let deadline = CFAbsoluteTimeGetCurrent() + max(0, budget)
-        while true {
+        let deadline = ProcessInfo.processInfo.systemUptime + max(0, budget)
+        while ProcessInfo.processInfo.systemUptime < deadline {
             guard processOneJob() else { return }
-            if CFAbsoluteTimeGetCurrent() >= deadline { return }
         }
     }
 
@@ -232,7 +231,7 @@ final class GlyphAtlas: @unchecked Sendable {
         }
         processing += 1
         lock.unlock()
-        let entry = cache.glyph(job.placement, scale: job.scale)
+        let entry = cache.glyph(job.placement, scale: job.scale, maxPixelDimension: pageSize - gutter)
         lock.lock()
         defer {
             processing -= 1
@@ -241,12 +240,13 @@ final class GlyphAtlas: @unchecked Sendable {
         }
         guard job.generation == epoch else { return true }
         pendingKeys.remove(job.key)
-        guard let image = entry?.image,
-              let slot = allocateLocked(width: image.width, height: image.height, scale: job.scale)
+        guard let entry,
+              let slot = allocateLocked(width: entry.image.width, height: entry.image.height, scale: entry.scale)
         else {
             failedKeys.insert(job.key)
             return true
         }
+        let image = entry.image
         writePixels(image: image, into: pages[slot.page], slot: slot)
         uploads.append(Upload(page: slot.page, x: slot.originX, y: slot.originY,
                               width: image.width, height: image.height))

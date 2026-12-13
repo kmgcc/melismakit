@@ -148,7 +148,10 @@ final class IOSRenderingTests: XCTestCase {
         view.overrideUserInterfaceStyle = .light
         #endif
         XCTAssertEqual(view.resolvedPalette, .light)
-        view.attachCompositeTarget(layer: CAMetalLayer()) { _, _, _ in }
+        let layer = CAMetalLayer()
+        layer.device = view.compositeDevice
+        layer.pixelFormat = melismaLyricsPixelFormat
+        view.attachCheckedCompositeTarget(layer: layer, needsFrame: { false }) { _, _, _ in false }
         XCTAssertEqual(view.resolvedPalette, .dark)
         view.configuration.appearance.palette = .light
         XCTAssertEqual(view.resolvedPalette, .light)

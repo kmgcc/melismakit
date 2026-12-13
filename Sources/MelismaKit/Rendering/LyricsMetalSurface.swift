@@ -8,6 +8,7 @@ final class LyricsMetalSurface {
     let atlas: GlyphAtlas
     let queue: MetalRenderQueue
     private let renderer: LyricsMetalRenderer
+    var device: MTLDevice { renderer.device }
     private let ownLayer: CAMetalLayer
     private var externalLayer: CAMetalLayer?
     private var presentedSize = CGSize.zero
@@ -75,8 +76,7 @@ final class LyricsMetalSurface {
     }
 
     private func captureSnapshot(groups: [GroupNode]) -> LyricsRenderSnapshot? {
-        guard var scene = description else { return nil }
-        if scene.backdrop == nil { scene.backdrop = LyricsColor(0.055, 0.075, 0.12) }
+        guard let scene = description else { return nil }
         // Reserve missing masks, including the footer, before freezing the frame.
         _ = LyricsSceneComposer.snapshot(groups: groups, description: scene, atlas: atlas)
         atlas.flush()
