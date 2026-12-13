@@ -156,8 +156,7 @@ final class LayoutTests: XCTestCase {
     }
 
     @MainActor func testWeightScrubKeepsCompleteGlyphsUntilReplacementIsReady() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 500))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 500))
         try view.load(ttml: Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>Melisma 歌词</p></div></body></tt>".utf8),
                       time: 3, playing: false, hostTime: 0)
         for i in 1...12 { view.render(at: 1 + Double(i) / 60) }
@@ -307,7 +306,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(path.position(at:2),50); XCTAssertEqual(path.position(at:3),50); XCTAssertEqual(path.position(at:5),105)
     }
     @MainActor func testResizeDoesNotResetTimelineOrJumpGroupPosition() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='5s'>Watch </span><span begin='5s' end='12s'>the stars moving across the sky</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
         for i in 0...600 { view.render(at:Double(i)/120) }
         let before = view.render(at:5)
@@ -319,7 +318,7 @@ final class LayoutTests: XCTestCase {
         let steady = view.render(at:5.1); XCTAssertEqual(steady.layoutCount,after.layoutCount)
     }
     @MainActor func testResizeUsesGentleReflowForWrappedLine() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='12s'>Watch the stars moving across the sky tonight</span></p><p begin='12s' end='20s'>Next line</p></div></body></tt>".utf8),playing:true,hostTime:0)
         for i in 0...600 { _ = view.render(at:Double(i)/120) }
         let before = view.render(at:5)
@@ -340,7 +339,7 @@ final class LayoutTests: XCTestCase {
         }
     }
     @MainActor func testInvalidReloadPreservesSurface() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         let valid = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Keep me</p></div></body></tt>".utf8)
         try view.load(ttml:valid,hostTime:0)
         let before = view.document
@@ -348,8 +347,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(view.document,before)
     }
     @MainActor func testClearRemovesDocumentAndStopsAutomaticUpdates() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Clear me</p></div></body></tt>".utf8),playing:true,hostTime:0)
         XCTAssertNotNil(view.document)
         view.clear(time:2,playing:true,hostTime:10)
@@ -359,8 +357,7 @@ final class LayoutTests: XCTestCase {
     }
     @MainActor func testInterludeDotLayersReappearAfterClearAndReload() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml: data, playing: true, hostTime: 0)
         let intro = view.render(at: 2)
@@ -374,8 +371,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(view.areInterludeDotLayersVisible)
     }
     @MainActor func testPlayingViewAdvancesFromHostClockAndPauseFreezes() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(
             ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'><span begin='0s' end='5s'>Moving </span><span begin='5s' end='10s'>on</span></p></div></body></tt>".utf8),
             time:1,
@@ -399,7 +395,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(resumed.timeline.time,5,accuracy:0.0001)
     }
     @MainActor func testClickUsesSourceNotTrackOffset() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.trackOffset = 0.5
         view.configuration.behavior.timing.seekOffset = 0.5
         view.configuration.behavior.timing.highlightAdvance = 0.2
@@ -446,7 +442,7 @@ final class LayoutTests: XCTestCase {
     }
 
     @MainActor func testNoPerFrameTextLayoutAndBoundedGlyphCache() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.performance.cacheBudgetBytes = 1024 * 1024
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='8s'><span begin='1s' end='8s'>天空 👩🏽‍🚀 é ffi</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
         let count = view.lastFrame!.layoutCount

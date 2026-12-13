@@ -85,7 +85,7 @@ final class BehaviorRegressionTests: XCTestCase {
     private let fixture = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'><span begin='0s' end='1.5s'>First </span><span begin='1.5s' end='3s'>line</span></p><p begin='3s' end='6s'><span begin='3s' end='4.5s'>Second </span><span begin='4.5s' end='6s'>line</span></p><p begin='6s' end='9s'><span begin='6s' end='7.5s'>Third </span><span begin='7.5s' end='9s'>line</span></p><p begin='9s' end='12s'><span begin='9s' end='10.5s'>Fourth </span><span begin='10.5s' end='12s'>line</span></p></div></body></tt>".utf8)
 
     @MainActor func testHoverKeepsViewportSharpAndOutsideMotionDoesNotRestartExitDelay() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.exitBlurDelay = 0
         try view.load(ttml:fixture,playing:true,hostTime:0)
@@ -120,7 +120,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testBlurredGroupIndicesTrackFrameBlur() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         _ = view.render(at:2.9)
@@ -131,7 +131,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testRepeatedRenderAtOneHostTimeKeepsBlurStable() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         _ = view.render(at:2)
@@ -144,7 +144,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testAllParallelRowsStaySharpWhenTTMLRangesOverlap() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'><span begin='0s' end='4s'>Main</span></p><p begin='2s' end='6s'><span begin='2s' end='6s'>Background</span></p><p begin='4.5s' end='7.5s'><span begin='4.5s' end='7.5s'>Next</span></p></div></body></tt>".utf8)
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.exitBlurDelay = 0
         try view.load(ttml:data,playing:true,hostTime:0)
@@ -181,7 +181,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testExpiredFocusBlursDuringAnInterlude() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='2s'><span begin='0s' end='2s'>First</span></p><p begin='4s' end='6s'><span begin='4s' end='6s'>Second</span></p></div></body></tt>".utf8)
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
         view.render(at:1)
@@ -194,8 +194,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testInterludeKeepsPreviousRowInPlaceAndCentersDots() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='2s'>阖上眼我就是自由灵魂</p><p begin='8s' end='10s'>就闭上眼 当我</p></div></body></tt>".utf8)
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
@@ -233,8 +232,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testInterludeEntranceDoesNotRestartAfterBackwardPlaybackSample() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
@@ -258,8 +256,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testIntroInterludeUsesFixedMarkerGapAndPushesFirstRowDown() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.focusesInterludeSlot = false
@@ -292,8 +289,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testIntroInterludeMarkerUsesTheFocusedRowCenterForEveryAnchor() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
         for anchor in [LyricsFocusAnchor.top, .center, .bottom] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.motion.isSpringEnabled = false
             view.configuration.motion.focusesInterludeSlot = false
@@ -325,8 +321,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let rows = (0..<6).map { "<p begin='\(8 + $0 * 3)s' end='\(11 + $0 * 3)s'>Row \($0)</p>" }.joined()
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div>\(rows)</div></body></tt>".utf8)
         for slot in [true, false] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.motion.focusesInterludeSlot = slot
             try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
@@ -353,8 +348,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let rows = (0..<10).map { "<p begin='\($0 * 4)s' end='\(($0 + 1) * 4)s'>Row \($0)</p>" }.joined()
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div>\(rows)</div></body></tt>".utf8)
         func makeView(time: Double) throws -> LyricsView {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.effects.isBlurEnabled = false
             try view.load(ttml: data, time: time, playing: true, hostTime: 0)
@@ -390,8 +384,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testLoadEntryContinuesIndependentlyWhenIntroInterludeIsVisible() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
@@ -408,8 +401,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testLoadAndWakeEntryAnimationsUseSeparateStates() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p><p begin='40s' end='60s'>Third</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.isBlurEnabled = false
         try view.load(ttml: data, time: 0, playing: true, hostTime: 0)
@@ -434,8 +426,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testLoadEntryUsesUnderdampedPositionAndSurvivesInitialRebase() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p></div></body></tt>".utf8)
 
-        let animated = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        animated.automaticDisplayUpdates = false
+        let animated = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         animated.configuration.behavior.timing.isLeadInEnabled = false
         animated.configuration.effects.isBlurEnabled = false
         try animated.load(ttml: data, time: 0, playing: true, hostTime: 0)
@@ -445,8 +436,7 @@ final class BehaviorRegressionTests: XCTestCase {
             animated.render(at: $0).groups[0].y
         }
 
-        let reference = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        reference.automaticDisplayUpdates = false
+        let reference = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         reference.configuration.behavior.timing.isLeadInEnabled = false
         reference.configuration.effects.isBlurEnabled = false
         try reference.load(ttml: data, time: 0, playing: true, hostTime: 0)
@@ -460,8 +450,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testLoadEntrySurvivesPausedTrackHandoff() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.isBlurEnabled = false
         // A real track switch can deliver the new document while transport is
@@ -476,8 +465,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testLoadEntrySurvivesDiscontinuousTransportReconciliation() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>First</p><p begin='20s' end='40s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.isBlurEnabled = false
         view.configuration.motion.customPositionSpring = .positionOverride(duration: 0.55, bounce: 0.75)
@@ -491,8 +479,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let moving = view.render(at: 0.15)
         XCTAssertLessThan(moving.groups[0].y, start.groups[0].y)
 
-        let reference = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        reference.automaticDisplayUpdates = false
+        let reference = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         reference.configuration.behavior.timing.isLeadInEnabled = false
         reference.configuration.motion.isSpringEnabled = false
         reference.configuration.effects.isBlurEnabled = false
@@ -768,7 +755,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testFullscreenLineTimedRowsStayOpaqueAndCanBlur() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='2s' end='4s'>First</p><p begin='6s' end='8s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.appearance.compositing.isOpaqueSurface = true
         try view.load(ttml:data,playing:true,hostTime:0)
@@ -782,7 +769,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testScrubPreviewScrollsTheWholeStackWithoutBlur() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,hostTime:0)
         view.synchronize(time:9.1,playing:false,seek:true,motion:.preview,hostTime:1)
@@ -836,7 +823,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testExitCatchUpUsesWordEndBeyondTruncatedLine() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:fixture,playing:true,hostTime:0)
         view.render(at:2.3)
         let exit = view.render(at:2.41)
@@ -889,8 +876,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testExitBlurUsesTheConfiguredDelayEvenDuringWordCatchUp() throws {
         for delay in [0.0, 0.18] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
             view.configuration.motion.exitBlurDelay = delay
             try view.load(ttml: fixture, playing: true, hostTime: 0)
 
@@ -919,8 +905,7 @@ final class BehaviorRegressionTests: XCTestCase {
         </div></body></tt>
         """.utf8)
         for leadIn in [false, true] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 420, height: 720))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 420, height: 720))
             view.configuration.behavior.timing.isLeadInEnabled = leadIn
             try view.load(ttml: data, playing: true, hostTime: 0)
             let before = view.render(at: 2.8)
@@ -957,8 +942,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testRowScaleAndPositionUseSameSpringAndLaunch() throws {
         for duration in [0.32, 0.65] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.motion.springDuration = duration
             view.configuration.effects.inactiveRowScale = 0.9
@@ -989,8 +973,7 @@ final class BehaviorRegressionTests: XCTestCase {
           <p begin='6s' end='9s'>Next</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml: data, playing: true, hostTime: 0)
         _ = view.render(at: 2.8)
@@ -1020,7 +1003,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testBackgroundRevealIsContinuousAndDoesNotOvershoot() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><body><div><p begin='1s' end='4s'><span begin='1s' end='4s'>Main</span><span ttm:role='x-bg' begin='1s' end='4s'>Background</span></p></div></body></tt>".utf8)
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:data,playing:true,hostTime:0)
         let collapsed = view.render(at:0.9).groups[0].height
@@ -1052,8 +1035,7 @@ final class BehaviorRegressionTests: XCTestCase {
           </div></body>
         </tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.layout.focusAnchor = .top
         view.configuration.layout.focusPosition = 0.18
@@ -1117,8 +1099,7 @@ final class BehaviorRegressionTests: XCTestCase {
 
     @MainActor func testForwardTapDuringEntryStaggersFollowers() throws {
         func makeView() throws -> LyricsView {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.motion.clickStagger = 0.06
             try view.load(ttml: fixture, playing: true, hostTime: 0)
@@ -1141,8 +1122,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testRepeatedTapsDuringEntryDoNotWaitForAllSpringsToSettle() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.clickStagger = 0.06
         try view.load(ttml: fixture, time: 9.2, playing: true, hostTime: 0)
@@ -1161,8 +1141,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testReverseSeekStartsAtDestinationAndFreezesFollowersOnRetap() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.clickStagger = 0.06
         try view.load(ttml: fixture, time: 9.2, hostTime: 0)
@@ -1186,8 +1165,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testHighlightAdvanceChangesOnlySweepDuringPausedSeek() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         try view.load(ttml: fixture, time: 0.8, hostTime: 0)
         let config = view.configuration
         for advance in [0.15, -0.15] {
@@ -1210,8 +1188,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testDelayedSweepCatchesUpWithoutDelayingLineExit() throws {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.behavior.timing.highlightAdvance = -0.3
         try view.load(ttml: fixture, playing: true, hostTime: 0)
         view.render(at: 2.3)
@@ -1258,8 +1235,7 @@ final class BehaviorRegressionTests: XCTestCase {
         let rows = (0..<90).map { "<p begin='\($0 * 4)s' end='\(($0 + 1) * 4)s'>Row \($0)</p>" }.joined()
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div>\(rows)</div></body></tt>".utf8)
         for direction in [-1.0, 1.0] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 600))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 600))
             view.configuration.behavior.timing.isLeadInEnabled = false
             view.configuration.motion.clickStagger = 0.04
             try view.load(ttml: data, time: 161, playing: false, hostTime: 0)
@@ -1296,7 +1272,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testManualScrollReturnsAtNextLineWithOrderedCascade() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,playing:true,hostTime:0)
         view.render(at:2)
@@ -1341,7 +1317,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testPausedMaskIsExactAndDoesNotDrift() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml:fixture,time:1,hostTime:0)
         let a = view.render(at:0), b = view.render(at:100)
@@ -1351,7 +1327,7 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor func testColorAndMotionChangesDoNotRebuildText() throws {
-        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:fixture,hostTime:0)
         let layouts = view.render(at:0).layoutCount
         view.configuration.effects.glowRadiusScale = 2
@@ -1458,8 +1434,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testInactiveRowScaleShrinksOnlyTheInactiveRowsDuringPlayback() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'>One</p><p begin='4s' end='8s'>Two</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
         view.configuration.motion.isSpringEnabled = false
         view.configuration.effects.inactiveRowScale = 0.88
         try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
@@ -1476,8 +1451,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testInactiveRowBrightnessIgnoresTheInactiveRowScaleSwitch() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='4s'>One</p><p begin='4s' end='8s'>Two</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
         view.configuration.motion.isSpringEnabled = false
         view.configuration.effects.inactiveRowScale = 0.80
         try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
@@ -1523,8 +1497,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testLyricsViewPruneTransientCachesAndLifecycleTeardown() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'><span begin='0s' end='3s'>One</span></p><p begin='3s' end='6s'><span begin='3s' end='6s'>Two</span></p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         try view.load(ttml: data, playing: true, hostTime: 0)
         _ = view.render(at: 1.0)
         view.pruneTransientCaches()
@@ -1535,8 +1508,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testHeightOnlyResizeDoesNotReflowText() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='3s'>First lyric line</p><p begin='3s' end='6s'>Second lyric line</p><p begin='6s' end='9s'>Third lyric line</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 600))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 600))
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
         let initial = view.render(at: 0.5)
         let initialLayouts = initial.layoutCount
@@ -1561,8 +1533,7 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertFalse(config.resolvedTapHighlight)
         #endif
         XCTAssertEqual(config.behavior.interaction.browseResumeDelay ?? -1, 4.0, accuracy: 0.001)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         var receivedLongPress: LyricsLongPressEvent?
         view.onLongPress = { receivedLongPress = $0 }
         XCTAssertNotNil(view.onLongPress)
@@ -1576,8 +1547,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor
     func testBrowsingKeepsBlurClearedUntilFourSecondAutoReturn() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'>Line one</p><p begin='10s' end='20s'>Line two</p><p begin='20s' end='30s'>Line three</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.configuration.behavior.timing.isLeadInEnabled = false
         try view.load(ttml: data, time: 1, playing: true, hostTime: 0)
         _ = view.render(at: 1.0)
@@ -1608,8 +1578,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='25s' end='30s'>Row 5</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.blurRadius = 1.5
         view.configuration.effects.blurRowStep = 0.9
@@ -1641,8 +1610,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='8s' end='12s'>Third line</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.effects.maxBlurRadius = 4.0
         view.configuration.effects.blurTransition = 0.40
@@ -1679,8 +1647,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='8s' end='12s'><span begin='8s' end='12s'>Third line</span></p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.exitBlurDelay = 0
         view.configuration.effects.maxBlurRadius = 4.0
@@ -1710,8 +1677,7 @@ final class BehaviorRegressionTests: XCTestCase {
         </div></body></tt>
         """.utf8)
         for anchor in [LyricsFocusAnchor.top, .center, .bottom] {
-            let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 420, height: 800))
-            view.automaticDisplayUpdates = false
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 420, height: 800))
             view.configuration.layout.focusAnchor = anchor
             view.configuration.behavior.timing.isLeadInEnabled = false
             try view.load(ttml: data, playing: true, hostTime: 0)
@@ -1745,8 +1711,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='10s' end='13s'>下一行</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 350, height: 680))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 350, height: 680))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
         view.configuration.effects.inactiveRowScale = 0.88
@@ -1770,8 +1735,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='9s' end='12s'>Next line after interlude</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
         view.configuration.motion.isSpringEnabled = false
@@ -1829,8 +1793,7 @@ final class BehaviorRegressionTests: XCTestCase {
         <p begin='15s' end='18s'>Next line after interlude</p>
         </div></body></tt>
         """.utf8)
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 420, height: 700))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 420, height: 700))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
         view.configuration.motion.isSpringEnabled = false

@@ -41,8 +41,7 @@ final class OutroControllerTests: XCTestCase {
 
     @MainActor
     private func makeView() -> LyricsView {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.configuration.appearance.contentOpacity = 1.0
         view.configuration.motion.isSpringEnabled = false
         view.configuration.motion.outroExitDuration = 0.50

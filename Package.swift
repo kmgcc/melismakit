@@ -30,6 +30,7 @@ let package = Package(
         .testTarget(name: "MelismaKitTests", dependencies: ["MelismaKit", "MelismaKitBenchCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "MelismaFormatsTests", dependencies: ["MelismaFormats", "MelismaModel"]),
         .testTarget(name: "MelismaBackgroundTests", dependencies: ["MelismaBackground"]),
+        .testTarget(name: "MelismaStageTests", dependencies: ["MelismaStage", "MelismaKit", "MelismaBackground"]),
         .testTarget(name: "MelismaControlsTests", dependencies: ["MelismaControls"]),
     ],
     swiftLanguageModes: [.v5]

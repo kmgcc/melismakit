@@ -17,8 +17,7 @@ final class IncrementalInstallationTests: XCTestCase {
 
     @MainActor
     private func view(width: Double = 760) -> LyricsView {
-        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: width, height: 720))
-        view.automaticDisplayUpdates = false
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: width, height: 720))
         view.configuration.behavior.timing.isLeadInEnabled = false
         view.configuration.motion.isSpringEnabled = false
         return view

@@ -14,8 +14,9 @@ jobs:
         run: swift package dump-package >/dev/null
       - name: Build libraries for iOS
         run: |
-          xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS' -quiet
-          xcodebuild build -scheme MelismaKitSwiftUI -destination 'generic/platform=iOS' -quiet
+          for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
+            xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
+          done
       - name: Run tests on the iOS simulator
         run: |
           UDID=$(python3 -c '
@@ -36,6 +37,4 @@ jobs:
           assert cands, "No iOS 18+ iPhone simulator available"
           print(cands[0][2])
           ')
-          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" 2>&1 \
-            | grep -E "error:|warning: .*\.swift|Test Case .* failed|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|BUILD (SUCCEEDED|FAILED)"
-          exit ${PIPESTATUS[0]}
+          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" -quiet

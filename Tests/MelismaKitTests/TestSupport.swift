@@ -56,3 +56,14 @@ func repositoryFile(_ relativePath: String) -> URL {
         .deletingLastPathComponent()
         .appendingPathComponent(relativePath)
 }
+
+/// Manual frame stepping alone still inherits accessibility settings from
+/// the host. Motion assertions need the animated path even on headless CI.
+/// The explicit Reduce Motion case is exercised in Phase2CoreAPITests.
+@MainActor
+func makeMotionTestView(frame: CGRect) -> LyricsView {
+    let view = LyricsView(frame: frame)
+    view.automaticDisplayUpdates = false
+    view.reduceMotionOverride = false
+    return view
+}
