@@ -5,6 +5,18 @@ import XCTest
 /// Phase 2 verification tests for 1.0 configuration ergonomics, Codable round-trip,
 /// runtime ID stability, SwiftUI controller/player zero-redraw guarantees, and Reduce Motion.
 final class Phase2CoreAPITests: XCTestCase {
+    func testLegacyTimingDefaultsToYieldingAndSwitchInvalidatesTimeline() throws {
+        let original = LyricsConfiguration()
+        let data = try JSONEncoder().encode(original.behavior.timing)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old.removeValue(forKey: "backgroundYieldsToNextLine")
+        let decoded = try JSONDecoder().decode(LyricsConfiguration.TimingBehavior.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertTrue(decoded.backgroundYieldsToNextLine)
+        var changed = original
+        changed.behavior.timing.backgroundYieldsToNextLine = false
+        XCTAssertTrue(changed.diff(from: original).contains(.timeline))
+    }
+
     func testPreDelayPresetPreservesExistingSettings() throws {
         var original = LyricsConfiguration()
         original.motion.exitFade = 0.52
@@ -17,7 +29,7 @@ final class Phase2CoreAPITests: XCTestCase {
         motion["exitFadeLead"] = 0.32
         preset["motion"] = motion
         var effects = try XCTUnwrap(preset["effects"] as? [String: Any])
-        for field in ["blurRowStep", "glowSourceRadius", "glowReach", "glowExposure", "isInactiveRowScaleEnabled", "inactiveRowScale"] {
+        for field in ["blurRowStep", "glowSourceRadius", "glowReach", "glowExposure", "glowTransition", "glowFalloff", "isInactiveRowScaleEnabled", "inactiveRowScale"] {
             effects.removeValue(forKey: field)
         }
         preset["effects"] = effects
@@ -41,25 +53,39 @@ final class Phase2CoreAPITests: XCTestCase {
         let decoded = try JSONDecoder().decode(LyricsConfiguration.Effects.self, from: data)
         XCTAssertEqual(decoded.glowExposure, 2.5, accuracy: 0.0001)
         XCTAssertEqual(decoded.glowReach, 54 * (1.5 / 2.62), accuracy: 0.0001)
-        XCTAssertEqual(decoded.glowSourceRadius, defaults.glowSourceRadius)
+        XCTAssertLessThan(decoded.glowSourceRadius, defaults.glowSourceRadius)
         XCTAssertEqual(decoded.inactiveRowScale, defaults.inactiveRowScale)
     }
 
-    func testTunedGlowDefaultsAndExtendedRangesReachTheRenderer() {
+    func testLinkedGlowDefaultsAndSpread() throws {
         var config = LyricsConfiguration()
-        XCTAssertEqual(config.resolvedGlowExposure, 2.6)
-        XCTAssertEqual(config.resolvedGlowSourceRadius, 2)
-        XCTAssertEqual(config.resolvedGlowReach, 150)
-
-        config.effects.glowSourceRadius = 0.5
-        config.effects.glowReach = 200
+        XCTAssertEqual(config.resolvedGlowExposure, 5)
         XCTAssertEqual(config.resolvedGlowSourceRadius, 0.5)
+        XCTAssertEqual(config.resolvedGlowReach, 120)
+        XCTAssertEqual(config.resolvedGlowTransition, 3)
+        XCTAssertEqual(config.resolvedGlowFalloff, 2.6)
+        let encoded = try JSONEncoder().encode(config.effects)
+        var preset = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(preset.keys.filter { $0.hasPrefix("glow") }), ["glowExposure", "glowRadiusScale"])
+        preset["glowReach"] = 150
+        let migrated = try JSONDecoder().decode(LyricsConfiguration.Effects.self, from: JSONSerialization.data(withJSONObject: preset))
+        XCTAssertEqual(migrated.glowReach, 150)
+        var previous = 0.0
+        for step in 1...60 {
+            config.effects.glowRadiusScale = Double(step) / 20
+            let intensity = config.glowIntensity(atDistance: 10)
+            XCTAssertGreaterThan(intensity, previous)
+            XCTAssertEqual(config.glowIntensity(atDistance: 0), 5)
+            previous = intensity
+        }
         XCTAssertEqual(config.resolvedGlowReach, 200)
+        config.effects.glowRadiusScale = .nan
+        XCTAssertEqual(config.resolvedGlowRadiusScale, 1)
     }
 
     func testInactiveRowScaleClampsToShrinkRange() {
         var config = LyricsConfiguration()
-        XCTAssertEqual(config.resolvedInactiveRowScale, 0.97)
+        XCTAssertEqual(config.resolvedInactiveRowScale, 0.98)
         XCTAssertTrue(config.effects.isInactiveRowScaleEnabled)
 
         config.effects.inactiveRowScale = 1.4
@@ -95,8 +121,7 @@ final class Phase2CoreAPITests: XCTestCase {
             renderPass: .highlight,
             isOpaqueSurface: true,
             surfaceBlendMode: .plusLighter,
-            channelBlend: LyricsChannelBlend(inactive: .normal, current: .plusLighter, highlight: .plusDarker),
-            hidesActiveMainLine: true
+            channelBlend: LyricsChannelBlend(inactive: .normal, current: .plusLighter, highlight: .plusDarker)
         )
 
         config.motion.isSpringEnabled = true
@@ -124,8 +149,6 @@ final class Phase2CoreAPITests: XCTestCase {
         config.effects.isEmphasisEnabled = false
         config.effects.isGlowEnabled = false
         config.effects.glowRadiusScale = 1.5
-        config.effects.glowSourceRadius = 9
-        config.effects.glowReach = 56
         config.effects.glowExposure = 0.90
 
         config.content.showsTranslation = false
@@ -140,11 +163,12 @@ final class Phase2CoreAPITests: XCTestCase {
         config.behavior.timing.isLeadInEnabled = false
         config.behavior.timing.advanceStrategy = .conservative
         config.behavior.timing.trackOffset = 0.4
-        config.behavior.timing.visualAdvance = 0.15
+        config.behavior.timing.highlightAdvance = 0.15
         config.behavior.timing.seekOffset = -0.2
         config.behavior.timing.leadIn = 0.5
         config.behavior.timing.nearSwitchGap = 0.2
         config.behavior.timing.bridgeShortGap = 1.8
+        config.behavior.timing.backgroundYieldsToNextLine = false
         config.behavior.timing.preservesCompletedParallelHighlight = false
         config.behavior.timing.highlightAnticipation = 0.08
 
@@ -269,6 +293,40 @@ final class Phase2CoreAPITests: XCTestCase {
         // Interlude breathing stays steady at scale 0.7 under Reduce Motion.
         let steady = interludeSample(elapsed: 1.5, duration: 6.0, reduceMotion: true)
         XCTAssertEqual(steady.scale, 0.7, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testPlaybackRateInterpolatesAcrossSamplesSeeksAndReattachment() {
+        let controller = LyricsController()
+        controller.install(document: LyricsDocument(groups: []), time: 4, playing: true, hostTime: 10)
+        controller.synchronize(time: 4, playing: true, rate: 0.5, hostTime: 10)
+        let view = LyricsView(frame: .zero)
+        view.automaticDisplayUpdates = false
+        controller.attach(view)
+        func predicted(_ host: Double) -> Double {
+            view.synchronize(time: .nan, playing: true, hostTime: host)
+        }
+        XCTAssertEqual(predicted(10.5), 4.25, accuracy: 0.0001)
+        controller.synchronize(time: 4.25, playing: true, rate: 2, hostTime: 10.5)
+        XCTAssertEqual(predicted(10.75), 4.75, accuracy: 0.0001)
+        controller.synchronize(time: 5.25, playing: true, rate: 2, hostTime: 11)
+        XCTAssertEqual(predicted(11.25), 5.75, accuracy: 0.0001)
+        controller.synchronize(time: 2, playing: true, rate: 1.25, seek: true, hostTime: 12)
+        controller.detach(view)
+        controller.attach(view)
+        XCTAssertEqual(predicted(12.4), 2.5, accuracy: 0.0001)
+        controller.synchronize(time: 2.5, playing: false, rate: 1.25, hostTime: 12.4)
+        XCTAssertEqual(predicted(15), 2.5, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testLegacyHiddenMainSettingIsIgnored() throws {
+        let data = try JSONEncoder().encode(LyricsCompositing())
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy["hidesActiveMainLine"] = true
+        let config = try JSONDecoder().decode(LyricsCompositing.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(config, LyricsCompositing())
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(config), as: UTF8.self).contains("hidesActiveMainLine"))
     }
 
     @MainActor

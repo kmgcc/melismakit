@@ -6,7 +6,19 @@
 
 ### 变更
 
-- 高亮淡出和模糊随歌词退场开始。可分别用 `motion.exitFadeDelay` 和 `motion.exitBlurDelay` 推迟起点，默认均为 `0 s`。
+- 逐字上浮、强调和辉光随本行切换节奏调整。新增 `effects.groupsEmphasisByWord`，关闭后可按歌词原始时间片精确强调长音。
+- 伴唱展开跟随主行的延迟和弹簧，进退场缩放幅度加大。
+- 新增 `behavior.timing.backgroundYieldsToNextLine`，默认允许伴唱用完空档，在下一句切入时让位。伴唱退场向主歌词收拢，淡出先于收拢结束，缩放跟随主行弹簧。
+- 缩放、焦点亮度和位移共用逐行弹簧节奏。自适应弹簧同时考虑停顿和相邻切行间隔，快句小幅提速并减少回弹，非焦点行默认缩放为 0.98。
+
+- 强调辉光改用连续衰减曲线，保留发光强度和扩散两个参数，Playground 可实时预览曲线。共用画布上的亮色辉光按背景亮度减弱，再以 Plus Lighter 合成。
+
+- 提前切行时，上一行的逐字上浮、强调缩放和横向展开继续按原词时间播放，高亮和辉光独立淡出。
+- 合并歌词整体偏移和视觉提前量。旧 JSON 自动迁移，Swift 调用请改用 `trackOffset = 旧 trackOffset - 旧 visualAdvance`。
+- 回跳到已唱过的歌词时，目标行先向下移动，下方各行按 `motion.clickStagger` 依次跟随。
+- 逐字扫亮的渐变边缘对齐首字和末字，修正首字起亮偏迟的问题。新增 `behavior.timing.highlightAdvance`，默认 0 秒，仅调整连续扫亮的时间。
+
+- 高亮淡出和模糊随歌词退场开始。可分别用 `motion.exitFadeDelay` 和 `motion.exitBlurDelay` 推迟起点，默认分别为 `0.08 s` 和 `0.2 s`。
 - 尾奏退场改为跟随末行自身的结束：默认 `hideDelay` 由 `2.0` 调整为 `0`，末行高亮落定的这一帧即开始上移退场，`hideDelay` 保留为额外停留配置。
 - 退场位移改为独立的临界阻尼弹簧，时长由新增的 `LyricsMotionConfiguration.outroExitDuration` 控制（默认 `0.5 s`，钳制 `0.2...1.5`，按 `ω = 4.74 / 时长` 换算，先加速再减速、不过冲）；与 `outro.fadeDuration` 解耦，调大淡出时长不再把上移拖慢。不透明度在行程前半段保持 `1`，后半段随行程收束到 `0`。
 
@@ -21,7 +33,7 @@
 
 - 渲染层换成单条 Metal 管线：字形掩膜进 `.r8Unorm` 图集实例化绘制，逐字扫光在着色器里解析合成，重音辉光通过多尺度滤波重建反平方衰减，可调整光源半径、扩散距离和曝光。
 - 非焦点行的景深模糊逐行独立计算：半径大时降到 1/2 或 1/4 分辨率做可分离高斯（1/4 路径按 1/2、1/4 逐级降采样），取样点钳制在该行已写区域内，宽半径不再出现条纹。
-- 新增 `effects.blurRowStep`（逐行模糊增量）、`effects.glowExposure`（发光强度）、`effects.glowSourceRadius`（光源半径）、`effects.glowReach`（扩散距离） 和 `effects.inactiveRowScale`（非焦点行缩小至焦点行的比例，`1.0` 时同高）；`maxBlurRadius` 上限提高到 64，`wordFadeWidth` 默认改为 `1.0`。
+- 新增 `effects.blurRowStep`（逐行模糊增量）、`effects.glowExposure`（发光强度）、`effects.glowRadiusScale`（扩散） 和 `effects.inactiveRowScale`（非焦点行缩小至焦点行的比例，`1.0` 时同高）；`maxBlurRadius` 上限提高到 64，`wordFadeWidth` 默认改为 `1.0`。
 - 表面混色在线性光之外另按显示空间求值，与 Core Animation 的图层混色同构。
 - 主线程每帧只推进时钟与弹簧并产出不可变快照；`nextDrawable()`、图集上传与命令编码都在独立渲染队列完成，GPU 落后时丢弃过时快照。
 - `LyricsView` 底层改为透明底 `CAMetalLayer`，公开属性、回调与手势保持不变；`snapshotImage(scale:)` 由渲染器离屏导出，包含真实模糊与辉光。

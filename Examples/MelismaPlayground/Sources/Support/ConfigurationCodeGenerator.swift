@@ -12,7 +12,7 @@ struct SavedLyricsPreset: Identifiable, Codable, Equatable {
 
 /// Built-in comparison presets for default evaluation.
 enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
-    case standard = "默认"
+    case standard = "AM 移动端"
     case muciRef = "Muci 参考"
 
     var id: String { rawValue }
@@ -21,14 +21,26 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
         var config = LyricsConfiguration()
         switch self {
         case .standard:
+            config.typography.fontFamily = " "
+            config.typography.fontWeight = .css(600)
+            config.typography.secondaryFontWeight = .css(500)
+            config.layout.focusOffset = 120
+            config.motion.exitFadeDelay = 0.05
+            config.motion.exitBlurDelay = 0.05
+            config.effects.glowRadiusScale = 0.65
+            config.effects.glowExposure = 0.85
+            config.behavior.interaction.browseResumeDelay = 3
+            config.behavior.interaction.showsHoverBackground = true
+            config.behavior.outro.autoHide = false
             return config
         case .muciRef:
             config.typography.fontSize = 36
-            config.typography.fontWeight = .semibold
+            config.typography.fontWeight = .css(100)
+            config.typography.secondaryFontWeight = .css(200)
             config.layout.focusPosition = 0.27
-            config.layout.focusAnchor = .center
+            config.layout.focusAnchor = .top
             config.layout.focusOffset = 0
-            config.layout.interludeDotScale = 1.45
+            config.layout.interludeDotScale = 1.6
             config.motion.springDuration = 0.50
             config.motion.springBounce = 0.75
             config.motion.dynamicSpringDuration = true
@@ -36,6 +48,7 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
             config.effects.blurRadius = 2.25
             config.effects.maxBlurRadius = 4.5
             config.effects.blurTransition = 0.45
+            config.behavior.interaction.browseResumeDelay = 2
             return config
         }
     }
@@ -108,7 +121,6 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || comp.channelBlend != bcomp.channelBlend {
             lines.append("configuration.appearance.compositing.channelBlend = LyricsChannelBlend(inactive: \(fmtOptBlend(comp.channelBlend.inactive)), current: \(fmtOptBlend(comp.channelBlend.current)), highlight: \(fmtOptBlend(comp.channelBlend.highlight)))")
         }
-        if includeDefaults || comp.hidesActiveMainLine != bcomp.hidesActiveMainLine { lines.append("configuration.appearance.compositing.hidesActiveMainLine = \(comp.hidesActiveMainLine)") }
 
         // 4. Motion
         let m = config.motion, bm = base.motion
@@ -148,11 +160,10 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || e.isInactiveRowScaleEnabled != be.isInactiveRowScaleEnabled { lines.append("configuration.effects.isInactiveRowScaleEnabled = \(e.isInactiveRowScaleEnabled)") }
         if includeDefaults || e.inactiveRowScale != be.inactiveRowScale { lines.append("configuration.effects.inactiveRowScale = \(fmtDouble(e.inactiveRowScale))") }
         if includeDefaults || e.isEmphasisEnabled != be.isEmphasisEnabled { lines.append("configuration.effects.isEmphasisEnabled = \(e.isEmphasisEnabled)") }
+        if includeDefaults || e.groupsEmphasisByWord != be.groupsEmphasisByWord { lines.append("configuration.effects.groupsEmphasisByWord = \(e.groupsEmphasisByWord)") }
         if includeDefaults || e.isGlowEnabled != be.isGlowEnabled { lines.append("configuration.effects.isGlowEnabled = \(e.isGlowEnabled)") }
         if includeDefaults || e.glowRadiusScale != be.glowRadiusScale { lines.append("configuration.effects.glowRadiusScale = \(fmtDouble(e.glowRadiusScale))") }
         if includeDefaults || e.glowExposure != be.glowExposure { lines.append("configuration.effects.glowExposure = \(fmtDouble(e.glowExposure))") }
-        if includeDefaults || e.glowSourceRadius != be.glowSourceRadius { lines.append("configuration.effects.glowSourceRadius = \(fmtDouble(e.glowSourceRadius))") }
-        if includeDefaults || e.glowReach != be.glowReach { lines.append("configuration.effects.glowReach = \(fmtDouble(e.glowReach))") }
 
         // 6. Content
         let c = config.content, bc = base.content
@@ -170,11 +181,12 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || bt2.isLeadInEnabled != bbt2.isLeadInEnabled { lines.append("configuration.behavior.timing.isLeadInEnabled = \(bt2.isLeadInEnabled)") }
         if includeDefaults || bt2.advanceStrategy != bbt2.advanceStrategy { lines.append("configuration.behavior.timing.advanceStrategy = .\(bt2.advanceStrategy.rawValue)") }
         if includeDefaults || bt2.trackOffset != bbt2.trackOffset { lines.append("configuration.behavior.timing.trackOffset = \(fmtDouble(bt2.trackOffset))") }
-        if includeDefaults || bt2.visualAdvance != bbt2.visualAdvance { lines.append("configuration.behavior.timing.visualAdvance = \(fmtDouble(bt2.visualAdvance))") }
+        if includeDefaults || bt2.highlightAdvance != bbt2.highlightAdvance { lines.append("configuration.behavior.timing.highlightAdvance = \(fmtDouble(bt2.highlightAdvance))") }
         if includeDefaults || bt2.seekOffset != bbt2.seekOffset { lines.append("configuration.behavior.timing.seekOffset = \(fmtDouble(bt2.seekOffset))") }
         if includeDefaults || bt2.leadIn != bbt2.leadIn { lines.append("configuration.behavior.timing.leadIn = \(fmtDouble(bt2.leadIn))") }
         if includeDefaults || bt2.nearSwitchGap != bbt2.nearSwitchGap { lines.append("configuration.behavior.timing.nearSwitchGap = \(fmtDouble(bt2.nearSwitchGap))") }
         if includeDefaults || bt2.bridgeShortGap != bbt2.bridgeShortGap { lines.append("configuration.behavior.timing.bridgeShortGap = \(fmtDouble(bt2.bridgeShortGap))") }
+        if includeDefaults || bt2.backgroundYieldsToNextLine != bbt2.backgroundYieldsToNextLine { lines.append("configuration.behavior.timing.backgroundYieldsToNextLine = \(bt2.backgroundYieldsToNextLine)") }
         if includeDefaults || bt2.preservesCompletedParallelHighlight != bbt2.preservesCompletedParallelHighlight { lines.append("configuration.behavior.timing.preservesCompletedParallelHighlight = \(bt2.preservesCompletedParallelHighlight)") }
         if includeDefaults || bt2.highlightAnticipation != bbt2.highlightAnticipation { lines.append("configuration.behavior.timing.highlightAnticipation = \(fmtDouble(bt2.highlightAnticipation))") }
 

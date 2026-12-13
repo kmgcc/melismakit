@@ -293,6 +293,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     internal func prepareForDismantle() {
+        support.resetHighlight()
         onToggle = nil
         cancelSettleTimer()
         support.cancelPendingActionCommits()
@@ -425,6 +426,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
         CATransaction.setDisableActions(true)
         stageLayer.bounds = stageBounds
         stageLayer.position = center
+        support.layoutHighlight(behind: stageLayer, configuration: configuration, color: resolvedFillColor)
 
         if forceRebuildPaths || symbolSize != lastStageSymbolSize {
             lastStageSymbolSize = symbolSize
@@ -463,7 +465,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
             layoutStage(forceRebuildPaths: true)
         }
 
-        if configuration.style.tintColor != oldConfiguration.style.tintColor ||
+        if configuration.style.showsPressHighlight != oldConfiguration.style.showsPressHighlight ||
+           configuration.style.tintColor != oldConfiguration.style.tintColor ||
            configuration.style.disabledColor != oldConfiguration.style.disabledColor ||
            configuration.style.disabledOpacity != oldConfiguration.style.disabledOpacity {
             applyColor(animated: colorAnimated)
@@ -479,6 +482,10 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func applyColor(animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        support.layoutHighlight(behind: stageLayer, configuration: configuration, color: resolvedFillColor)
+        CATransaction.commit()
         ControlButtonSupport.applyFillColor(
             resolvedFillColor,
             to: [playLayer, pauseLayer],
@@ -537,6 +544,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handlePressBegin() {
+        support.setHighlighted(true, spring: configuration.motion.press, reduced: isReduceMotionActive)
         cancelSettleTimer()
         let (_, interruptedLocalAnimation) = syncState.beginPress()
 
@@ -598,6 +606,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handlePressCancel() {
+        support.setHighlighted(false, spring: configuration.motion.cancel, reduced: isReduceMotionActive)
         cancelSettleTimer()
         let (targetIsPlaying, syncedToExternal) = syncState.cancelPress()
 
@@ -645,6 +654,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handleCommitRelease() {
+        support.setHighlighted(false, spring: configuration.motion.symbolEnter, reduced: isReduceMotionActive)
         let (generation, fromIsPlaying, toIsPlaying) = syncState.commitLocalToggle()
 
         runSymbolTransition(

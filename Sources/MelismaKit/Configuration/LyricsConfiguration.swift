@@ -146,21 +146,17 @@ public struct LyricsCompositing: Equatable, Hashable, Codable, Sendable {
     public var surfaceBlendMode: LyricsBlendMode = .plusLighter
     /// Cross-platform glyph ink channel blending (macOS and iOS).
     public var channelBlend = LyricsChannelBlend()
-    /// Hides the active main row in `.base` pass so a separate `.highlight` surface can draw it.
-    public var hidesActiveMainLine: Bool = false
 
     public init(
         renderPass: LyricsRenderPass = .all,
         isOpaqueSurface: Bool = false,
         surfaceBlendMode: LyricsBlendMode = .plusLighter,
-        channelBlend: LyricsChannelBlend = LyricsChannelBlend(),
-        hidesActiveMainLine: Bool = false
+        channelBlend: LyricsChannelBlend = LyricsChannelBlend()
     ) {
         self.renderPass = renderPass
         self.isOpaqueSurface = isOpaqueSurface
         self.surfaceBlendMode = surfaceBlendMode
         self.channelBlend = channelBlend
-        self.hidesActiveMainLine = hidesActiveMainLine
     }
 }
 
@@ -195,13 +191,13 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var cjkFontFamily: String? = nil
         /// Main lyric font size in points (`10...160`); `nil` adapts responsively to viewport width.
         public var fontSize: Double? = nil
-        /// Main lyric font weight; `nil` adapts to platform conventions (`.bold` on iOS, `.semibold` on macOS).
+        /// Main lyric font weight; `nil` uses `.semibold`.
         public var fontWeight: LyricsFontWeight? = nil
         /// Translation / romanization font family; `nil` follows the primary lyric font.
         public var secondaryFontFamily: String? = nil
         /// Translation / romanization font size in points (`8...120`); `nil` derives `0.55 × resolvedFontSize`.
         public var secondaryFontSize: Double? = nil
-        /// Translation / romanization font weight; `nil` adapts to platform conventions (`.medium` on iOS, `.regular` on macOS).
+        /// Translation / romanization font weight; `nil` uses `.regular`.
         public var secondaryFontWeight: LyricsFontWeight? = nil
         /// Background vocal font family; `nil` follows the primary lyric font.
         public var backgroundFontFamily: String? = nil
@@ -307,7 +303,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var springDuration: Double = 0.50
         /// Position spring bounce factor (`-0.25...3.25`).
         public var springBounce: Double = 0.6
-        /// Dynamically scales spring duration and damping based on inter-line pause duration.
+        /// Adapts the spring and per-character emphasis to pauses and adjacent cue spacing.
         public var dynamicSpringDuration: Bool = true
         /// Low-level physical spring override; when set, bypasses `springDuration`/`springBounce` and dynamic scaling.
         public var customPositionSpring: SpringParameters? = nil
@@ -315,9 +311,10 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var resizeSpring = SpringParameters(mass: 1, damping: 22, stiffness: 120, isSoft: true)
         /// Per-row stagger interval for bidirectional seek cascades (`0...0.25` s).
         public var clickStagger: Double = 0.04
-        /// Background vocal reveal/collapse transition duration (`0.05...1.5` s).
+        /// Backing transition base (`0.05...1.5` s). Reveal takes 110% or longer with the row spring, collapse 85%, fade-out 60%.
         public var backgroundTransition: Double = 0.35
-        /// Promotes mid-song interludes into the active focus slot by scrolling the finished line upward.
+        /// Move the finished lyrics above the dots and retain their layout
+        /// space until the next cue, even after the dots fade out.
         public var focusesInterludeSlot: Bool = true
         /// Row exit fade duration (`0...1.5` s).
         public var exitFade: Double = 0.15
@@ -410,19 +407,25 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Shrinks non-focused rows while playback is active.
         public var isInactiveRowScaleEnabled: Bool = true
         /// Scale of non-focused rows during playback (`0.80...1.0`); `1` matches the focused row.
-        public var inactiveRowScale: Double = 0.97
+        public var inactiveRowScale: Double = 0.98
         /// Long-syllable emphasis scale and vertical lift.
         public var isEmphasisEnabled: Bool = true
+        /// Group adjacent syllables by token. Disable to use each authored time span independently.
+        public var groupsEmphasisByWord: Bool = true
         /// Long-syllable emphasis glow.
         public var isGlowEnabled: Bool = true
-        /// Emphasis glow radius multiplier (`0...3.0`).
-        public var glowRadiusScale: Double = 1.0
-        /// Radius in points of the finite light source. Larger sources soften the falloff at the stroke.
-        public var glowSourceRadius: Double = 2
-        /// Reach in points of the smooth tail window.
-        public var glowReach: Double = 150
-        /// Overall light exposure, applied after reconstruction.
-        public var glowExposure: Double = 2.6
+        /// Glow spread (0...3). Shapes the core and tail together.
+        public var glowRadiusScale: Double = 1
+        /// Overall light exposure (0...6), applied after reconstruction.
+        public var glowExposure: Double = 5
+
+        // The reference curve at 1× has a 0.5 pt core and a 120 pt reach.
+        // Spread changes the normalized spatial distribution, never exposure.
+        var spread: Double { glowRadiusScale.isFinite ? min(3, max(0, glowRadiusScale)) : 1 }
+        var glowSourceRadius: Double { max(0.001, 0.5 * spread * spread) }
+        var glowTransition: Double { 3 - 0.85 * (spread - 1) }
+        var glowFalloff: Double { 2.6 - 0.75 * (spread - 1) }
+        var glowReach: Double { spread <= 1 ? 120 * spread : 120 + 40 * (spread - 1) }
 
         public init(
             highlightMode: LyricsHighlightMode = .smooth,
@@ -435,13 +438,12 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             blurTransition: Double = 0.42,
             bakesSettledBlur: Bool = true,
             isInactiveRowScaleEnabled: Bool = true,
-            inactiveRowScale: Double = 0.97,
+            inactiveRowScale: Double = 0.98,
             isEmphasisEnabled: Bool = true,
+            groupsEmphasisByWord: Bool = true,
             isGlowEnabled: Bool = true,
             glowRadiusScale: Double = 1.0,
-            glowSourceRadius: Double = 2,
-            glowReach: Double = 150,
-            glowExposure: Double = 2.6
+            glowExposure: Double = 5
         ) {
             self.highlightMode = highlightMode
             self.wordFadeWidth = wordFadeWidth
@@ -455,15 +457,14 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.isInactiveRowScaleEnabled = isInactiveRowScaleEnabled
             self.inactiveRowScale = inactiveRowScale
             self.isEmphasisEnabled = isEmphasisEnabled
+            self.groupsEmphasisByWord = groupsEmphasisByWord
             self.isGlowEnabled = isGlowEnabled
             self.glowRadiusScale = glowRadiusScale
-            self.glowSourceRadius = glowSourceRadius
-            self.glowReach = glowReach
             self.glowExposure = glowExposure
         }
 
         private enum LegacyGlowKeys: String, CodingKey {
-            case glowHaze, glowIntensity, glowNearRadius, glowFarRadius, glowNearIntensity, glowFarIntensity
+            case glowReach, glowHaze, glowIntensity, glowFarRadius, glowNearIntensity, glowFarIntensity
         }
 
         public init(from decoder: Decoder) throws {
@@ -474,15 +475,21 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             let far = try legacy.decodeIfPresent(Double.self, forKey: .glowFarIntensity)
             let oldExposure = try legacy.decodeIfPresent(Double.self, forKey: .glowIntensity)
             let oldHaze = try legacy.decodeIfPresent(Double.self, forKey: .glowHaze)
-            let oldNearRadius = try legacy.decodeIfPresent(Double.self, forKey: .glowNearRadius)
             let oldFarRadius = try legacy.decodeIfPresent(Double.self, forKey: .glowFarRadius)
             // Keep the calibration used when these legacy controls were saved.
             let migratedExposure = near != nil || far != nil
                 ? 1.25 * ((near ?? 0.35) + (far ?? 0.60)) / 0.95
                 : oldExposure.map { 1.25 * $0 } ?? defaults.glowExposure
-            let migratedReach = oldFarRadius.map { $0 * 1.28 }
-                ?? oldHaze.map { 54 * ((1.5 + 0.8 * $0) / (1.5 + 0.8 * 1.4)) }
-                ?? defaults.glowReach
+            let oldReach = try legacy.decodeIfPresent(Double.self, forKey: .glowReach)
+            let hazeReach: Double? = oldHaze.map { 54 * (1.5 + 0.8 * $0) / 2.62 }
+            let migratedReach = oldReach ?? oldFarRadius.map { $0 * 1.28 } ?? hazeReach
+            let scale = try values.decodeIfPresent(Double.self, forKey: .glowRadiusScale) ?? defaults.glowRadiusScale
+            // Older presets had an independent reach. Preserve its effective
+            // distance by inverting the linked spread control.
+            let spread = migratedReach.map { distance in
+                let reach = min(200, min(200, max(16, distance)) * min(3, max(0, scale)))
+                return reach <= 120 ? reach / 120 : 1 + (reach - 120) / 40
+            } ?? scale
             self.init(
                 highlightMode: try values.decode(LyricsHighlightMode.self, forKey: .highlightMode),
                 wordFadeWidth: try values.decode(Double.self, forKey: .wordFadeWidth),
@@ -498,12 +505,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
                 inactiveRowScale: try values.decodeIfPresent(Double.self, forKey: .inactiveRowScale)
                     ?? defaults.inactiveRowScale,
                 isEmphasisEnabled: try values.decode(Bool.self, forKey: .isEmphasisEnabled),
+                groupsEmphasisByWord: try values.decodeIfPresent(Bool.self, forKey: .groupsEmphasisByWord) ?? defaults.groupsEmphasisByWord,
                 isGlowEnabled: try values.decode(Bool.self, forKey: .isGlowEnabled),
-                glowRadiusScale: try values.decode(Double.self, forKey: .glowRadiusScale),
-                glowSourceRadius: try values.decodeIfPresent(Double.self, forKey: .glowSourceRadius)
-                    ?? oldNearRadius.map { min(18, max(1.5, $0 * 0.625)) } ?? defaults.glowSourceRadius,
-                glowReach: try values.decodeIfPresent(Double.self, forKey: .glowReach)
-                    ?? min(200, max(16, migratedReach)),
+                glowRadiusScale: spread,
                 glowExposure: try values.decodeIfPresent(Double.self, forKey: .glowExposure)
                     ?? min(6, max(0, migratedExposure))
             )
@@ -550,8 +554,8 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var advanceStrategy: LyricsAdvanceStrategy = .adaptive
         /// Per-track static offset in seconds (`-20...20`); positive delays lyrics, negative advances.
         public var trackOffset: Double = 0
-        /// Global visual advance in seconds (`-5...5`); presentation-only, never applied to tap seek times.
-        public var visualAdvance: Double = 0
+        /// Smooth karaoke sweep only, in seconds (-2...2). Positive samples ahead.
+        public var highlightAdvance: Double = 0
         /// Offset applied exclusively to reported seek times on row tap/long-press.
         public var seekOffset: Double = 0
         /// Near-switch line lead-in in seconds (`0...2.0`).
@@ -560,33 +564,65 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var nearSwitchGap: Double = 0.16
         /// Maximum short inter-line gap to bridge (`0...3.5` s); active even when `isLeadInEnabled == false`.
         public var bridgeShortGap: Double = 1.0
+        /// Let attached vocals sing through rests, but yield at the next visual cue.
+        /// Disable to allow their full duration to hold the group in focus.
+        public var backgroundYieldsToNextLine: Bool = true
         /// Preserves completed parallel foreground highlight until the group concludes.
         public var preservesCompletedParallelHighlight: Bool = true
         /// Bounded forward anticipation through inter-word gaps (`0...0.5` s).
-        public var highlightAnticipation: Double = 0.15
+        public var highlightAnticipation: Double = 0.20
 
         public init(
             isLeadInEnabled: Bool = true,
             advanceStrategy: LyricsAdvanceStrategy = .adaptive,
             trackOffset: Double = 0,
-            visualAdvance: Double = 0,
+            highlightAdvance: Double = 0,
             seekOffset: Double = 0,
             leadIn: Double = 0.6,
             nearSwitchGap: Double = 0.16,
             bridgeShortGap: Double = 1.0,
+            backgroundYieldsToNextLine: Bool = true,
             preservesCompletedParallelHighlight: Bool = true,
-            highlightAnticipation: Double = 0.15
+            highlightAnticipation: Double = 0.20
         ) {
             self.isLeadInEnabled = isLeadInEnabled
             self.advanceStrategy = advanceStrategy
             self.trackOffset = trackOffset
-            self.visualAdvance = visualAdvance
+            self.highlightAdvance = highlightAdvance
             self.seekOffset = seekOffset
             self.leadIn = leadIn
             self.nearSwitchGap = nearSwitchGap
             self.bridgeShortGap = bridgeShortGap
+            self.backgroundYieldsToNextLine = backgroundYieldsToNextLine
             self.preservesCompletedParallelHighlight = preservesCompletedParallelHighlight
             self.highlightAnticipation = highlightAnticipation
+        }
+
+        private enum LegacyKeys: String, CodingKey { case visualAdvance }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            var offset = try values.decode(Double.self, forKey: .trackOffset)
+            if let advance = try legacy.decodeIfPresent(Double.self, forKey: .visualAdvance) {
+                // Match the old individual limits before folding the two controls.
+                let track = offset.isFinite ? min(20, max(-20, offset)) : 0
+                let lead = advance.isFinite ? min(5, max(-5, advance)) : 0
+                offset = min(20, max(-20, track - lead))
+            }
+            self.init(
+                isLeadInEnabled: try values.decode(Bool.self, forKey: .isLeadInEnabled),
+                advanceStrategy: try values.decode(LyricsAdvanceStrategy.self, forKey: .advanceStrategy),
+                trackOffset: offset,
+                highlightAdvance: try values.decodeIfPresent(Double.self, forKey: .highlightAdvance) ?? 0,
+                seekOffset: try values.decode(Double.self, forKey: .seekOffset),
+                leadIn: try values.decode(Double.self, forKey: .leadIn),
+                nearSwitchGap: try values.decode(Double.self, forKey: .nearSwitchGap),
+                bridgeShortGap: try values.decode(Double.self, forKey: .bridgeShortGap),
+                backgroundYieldsToNextLine: try values.decodeIfPresent(Bool.self, forKey: .backgroundYieldsToNextLine) ?? true,
+                preservesCompletedParallelHighlight: try values.decode(Bool.self, forKey: .preservesCompletedParallelHighlight),
+                highlightAnticipation: try values.decode(Double.self, forKey: .highlightAnticipation)
+            )
         }
     }
 
@@ -709,7 +745,10 @@ extension LyricsConfiguration {
         if performance.cacheBudgetBytes != old.performance.cacheBudgetBytes {
             flags.insert(.cache)
         }
-        if behavior.timing != old.behavior.timing {
+        // Sampling the sweep must not rebuild the timeline or interrupt a spring.
+        var timeline = behavior.timing
+        timeline.highlightAdvance = old.behavior.timing.highlightAdvance
+        if timeline != old.behavior.timing {
             flags.insert(.timeline)
         }
         if behavior.outro != old.behavior.outro {
@@ -720,6 +759,7 @@ extension LyricsConfiguration {
             || layout.lineWrapping != old.layout.lineWrapping
             || effects.wordFadeWidth != old.effects.wordFadeWidth
             || effects.isEmphasisEnabled != old.effects.isEmphasisEnabled
+            || effects.groupsEmphasisByWord != old.effects.groupsEmphasisByWord
             || content.showsTranslation != old.content.showsTranslation
             || content.showsRomanization != old.content.showsRomanization
             || content.showsRuby != old.content.showsRuby
@@ -755,13 +795,8 @@ extension LyricsConfiguration {
         return 44
     }
 
-    var resolvedFontWeight: LyricsFontWeight {
-        if let explicit = typography.fontWeight { return explicit }
-        #if os(iOS)
-        return .bold
-        #else
-        return .semibold
-        #endif
+    public var resolvedFontWeight: LyricsFontWeight {
+        typography.fontWeight ?? .semibold
     }
 
     func resolvedSecondaryFontSize(for viewportWidth: Double) -> Double {
@@ -771,13 +806,8 @@ extension LyricsConfiguration {
         return max(8, resolvedFontSize(for: viewportWidth) * 0.55)
     }
 
-    var resolvedSecondaryFontWeight: LyricsFontWeight {
-        if let explicit = typography.secondaryFontWeight { return explicit }
-        #if os(iOS)
-        return .medium
-        #else
-        return .regular
-        #endif
+    public var resolvedSecondaryFontWeight: LyricsFontWeight {
+        typography.secondaryFontWeight ?? .regular
     }
 
     func resolvedBackgroundFontSize(for viewportWidth: Double) -> Double {
@@ -787,7 +817,7 @@ extension LyricsConfiguration {
         return max(10, resolvedFontSize(for: viewportWidth) * 0.7)
     }
 
-    var resolvedBackgroundFontWeight: LyricsFontWeight {
+    public var resolvedBackgroundFontWeight: LyricsFontWeight {
         typography.backgroundFontWeight ?? resolvedFontWeight
     }
 
@@ -868,24 +898,32 @@ extension LyricsConfiguration {
         motion.customPositionSpring ?? .position(duration: resolvedSpringDuration, bounce: resolvedSpringBounce)
     }
 
-    func effectivePositionSpring(interLineGap: Double?) -> SpringParameters {
-        if let custom = motion.customPositionSpring { return custom }
-        let baseDuration = resolvedSpringDuration
-        let baseBounce = resolvedSpringBounce
-        guard motion.dynamicSpringDuration,
+    func rowCadence(interLineGap: Double?, cueInterval: Double?) -> (duration: Double, damping: Double) {
+        guard motion.dynamicSpringDuration, motion.customPositionSpring == nil,
               let gap = interLineGap,
               gap.isFinite else {
-            return .position(duration: baseDuration, bounce: baseBounce)
+            return (1, 1)
         }
         let t = min(1.0, max(0.0, (gap - 0.20) / 0.55))
-        let durationScale = 0.87 + t * 0.33
+        // The gap alone cannot distinguish a run of short cues from two
+        // long, connected phrases. Ease toward the fast limit below 1.6 s.
+        let cadence = Curves.clamp(((cueInterval ?? 1.6) - 0.45) / 1.15)
+        let regular = cadence * cadence * (3 - 2 * cadence)
+        // Stay close to the original 0.87...1.20 range. A short cue
+        // trims the response slightly and adds damping instead of a kick.
+        let durationScale = 0.82 + regular * (0.04 + t * 0.34)
+        return (durationScale, 1.19 - regular * (0.04 + 0.15 * t))
+    }
+
+    func effectivePositionSpring(interLineGap: Double?, cueInterval: Double? = nil) -> SpringParameters {
+        let cadence = rowCadence(interLineGap: interLineGap, cueInterval: cueInterval)
+        guard cadence != (1, 1) else { return effectivePositionSpring }
         var spring = SpringParameters.position(
-            duration: baseDuration * durationScale,
-            bounce: baseBounce
+            duration: resolvedSpringDuration * cadence.duration,
+            bounce: resolvedSpringBounce
         )
-        let dampingScale = (0.78 + (1.0 - t) * 0.12) / 0.78
         let criticalDamping = 2 * sqrt(spring.mass * spring.stiffness)
-        let scaledDamping = spring.damping * dampingScale
+        let scaledDamping = spring.damping * cadence.damping
         spring.damping = spring.damping < criticalDamping
             ? min(criticalDamping, scaledDamping)
             : scaledDamping
@@ -949,18 +987,11 @@ extension LyricsConfiguration {
         return min(1.0, max(0.80, scale))
     }
 
-    var resolvedGlowRadiusScale: Double {
-        effects.glowRadiusScale.isFinite ? min(3.0, max(0, effects.glowRadiusScale)) : 1.0
-    }
-
-    var resolvedGlowSourceRadius: Double {
-        effects.glowSourceRadius.isFinite ? min(18, max(0.5, effects.glowSourceRadius)) : 2
-    }
-
-    var resolvedGlowReach: Double {
-        let reach = effects.glowReach.isFinite ? min(200, max(16, effects.glowReach)) : Effects().glowReach
-        return min(200, reach * resolvedGlowRadiusScale)
-    }
+    var resolvedGlowRadiusScale: Double { effects.spread }
+    var resolvedGlowSourceRadius: Double { effects.glowSourceRadius }
+    var resolvedGlowReach: Double { effects.glowReach }
+    var resolvedGlowTransition: Double { effects.glowTransition }
+    var resolvedGlowFalloff: Double { effects.glowFalloff }
 
     var resolvedGlowExposure: Double {
         effects.glowExposure.isFinite ? min(6, max(0, effects.glowExposure)) : Effects().glowExposure
@@ -972,8 +1003,15 @@ extension LyricsConfiguration {
         behavior.timing.trackOffset.isFinite ? min(20, max(-20, behavior.timing.trackOffset)) : 0
     }
 
-    var resolvedVisualAdvance: Double {
-        behavior.timing.visualAdvance.isFinite ? min(5, max(-5, behavior.timing.visualAdvance)) : 0
+    var resolvedHighlightAdvance: Double {
+        let value = behavior.timing.highlightAdvance
+        return value.isFinite ? min(2, max(-2, value)) : 0
+    }
+
+    /// Calibrate only the smooth mask clock. Presets and controls store the
+    /// user's adjustment relative to this baseline, including on exit catch-up.
+    var effectiveSweepAdvance: Double {
+        resolvedHighlightAdvance - 0.100
     }
 
     var resolvedSeekOffset: Double {
@@ -993,7 +1031,7 @@ extension LyricsConfiguration {
     }
 
     var resolvedHighlightAnticipation: Double {
-        behavior.timing.highlightAnticipation.isFinite ? min(0.5, max(0, behavior.timing.highlightAnticipation)) : 0.15
+        behavior.timing.highlightAnticipation.isFinite ? min(0.5, max(0, behavior.timing.highlightAnticipation)) : TimingBehavior().highlightAnticipation
     }
 
     var resolvedBrowseResumeDelay: Double? {

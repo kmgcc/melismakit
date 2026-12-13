@@ -146,6 +146,9 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
     /// Blend mode applied when enabled; disabled controls always fall back to `.normal`.
     public var blendMode: ControlBlendMode
 
+    /// Show a translucent, tint-colored circle behind a pressed transport symbol.
+    public var showsPressHighlight: Bool
+
     /// Haptic feedback policy. Defaults to `.automatic`.
     public var hapticFeedback: ControlHapticFeedback
 
@@ -155,7 +158,8 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
         disabledOpacity: Double = 0.35,
         colorTransitionDuration: TimeInterval = 0.35,
         blendMode: ControlBlendMode = .normal,
-        hapticFeedback: ControlHapticFeedback = .automatic
+        hapticFeedback: ControlHapticFeedback = .automatic,
+        showsPressHighlight: Bool = false
     ) {
         self.tintColor = tintColor
         self.disabledColor = disabledColor
@@ -163,6 +167,7 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
         self._colorTransitionDuration = Self.sanitizeDuration(colorTransitionDuration)
         self.blendMode = blendMode
         self.hapticFeedback = hapticFeedback
+        self.showsPressHighlight = showsPressHighlight
     }
 
     public static let standard = ControlStyle()

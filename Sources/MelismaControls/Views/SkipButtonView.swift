@@ -113,18 +113,12 @@ public final class SkipButtonView: ControlPlatformView {
         guard stageBounds.width > 0 else { return }
 
         let spring = ControlSpring(parameters: configuration.motion.skipRelay)
-        let (duration, progressSamples) = spring.sampleRelayProgress(sampleRate: 120.0)
         let stageSize = stageBounds.width
         let currentDirection = direction
         let currentAnchors = anchors
-
-        let sampledPoses = progressSamples.map { progress in
-            SkipRelayGeometry.poses(
-                progress: CGFloat(progress),
-                stageSize: stageSize,
-                direction: currentDirection
-            )
-        }
+        let (duration, sampledPoses) = SkipRelayGeometry.sampleRelay(
+            spring: spring, stageSize: stageSize, direction: currentDirection
+        )
 
         let restPoses = SkipRelayGeometry.poses(
             progress: 1,
@@ -333,6 +327,7 @@ public final class SkipButtonView: ControlPlatformView {
     }
 
     internal func prepareForDismantle() {
+        support.resetHighlight()
         onTrigger = nil
         support.cancelPendingActionCommits()
         _ = pressStateMachine.cancel()
@@ -464,6 +459,7 @@ public final class SkipButtonView: ControlPlatformView {
         CATransaction.setDisableActions(true)
         containerLayer.bounds = stageBounds
         containerLayer.position = center
+        support.layoutHighlight(behind: containerLayer, configuration: configuration, color: resolvedFillColor)
 
         if geometryChanged {
             lastStageSize = stageSize
@@ -523,7 +519,8 @@ public final class SkipButtonView: ControlPlatformView {
             layoutStage(forceRebuildGeometry: true)
         }
 
-        if configuration.style.tintColor != oldConfiguration.style.tintColor ||
+        if configuration.style.showsPressHighlight != oldConfiguration.style.showsPressHighlight ||
+           configuration.style.tintColor != oldConfiguration.style.tintColor ||
            configuration.style.disabledColor != oldConfiguration.style.disabledColor ||
            configuration.style.disabledOpacity != oldConfiguration.style.disabledOpacity {
             applyColor(animated: colorAnimated)
@@ -539,6 +536,10 @@ public final class SkipButtonView: ControlPlatformView {
     }
 
     private func applyColor(animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        support.layoutHighlight(behind: containerLayer, configuration: configuration, color: resolvedFillColor)
+        CATransaction.commit()
         ControlButtonSupport.applyFillColor(
             resolvedFillColor,
             to: arrowLayers,
@@ -573,7 +574,8 @@ public final class SkipButtonView: ControlPlatformView {
     private func settleContainer(
         scale: CGFloat,
         opacity: CGFloat,
-        springParameters: ControlSpringParameters
+        springParameters: ControlSpringParameters,
+        reboundFrom pressedScale: CGFloat? = nil
     ) {
         let spring = ControlSpring(parameters: springParameters)
         let fromScale = ControlButtonSupport.presentedScale(of: containerLayer)
@@ -585,11 +587,14 @@ public final class SkipButtonView: ControlPlatformView {
         containerLayer.transform = CATransform3DMakeScale(scale, scale, 1)
         containerLayer.opacity = Float(opacity)
 
-        let scaleAnimation = spring.makeCoreAnimation(
-            keyPath: "transform.scale",
-            fromValue: Double(fromScale),
-            toValue: Double(scale)
-        )
+        let scaleAnimation: CAAnimation
+        if let pressedScale {
+            scaleAnimation = spring.skipRebound(from: Double(fromScale), pressedScale: Double(pressedScale))
+        } else {
+            scaleAnimation = spring.makeCoreAnimation(
+                keyPath: "transform.scale", fromValue: Double(fromScale), toValue: Double(scale)
+            )
+        }
         let opacityAnimation = spring.makeCoreAnimation(
             keyPath: "opacity",
             fromValue: fromOpacity,
@@ -603,29 +608,35 @@ public final class SkipButtonView: ControlPlatformView {
     }
 
     private func handlePressBegin() {
+        let spring = configuration.motion.skipPress ?? configuration.motion.press
+        support.setHighlighted(true, spring: spring, reduced: isReduceMotionActive)
         let reduced = isReduceMotionActive
         let targetScale = reduced ? Self.reducedPressScale : configuration.motion.skipPressScale
         let targetOpacity = reduced ? Self.reducedPressOpacity : configuration.motion.pressOpacity
         let params = reduced
-            ? configuration.motion.press.reducedMotionParameters()
-            : configuration.motion.press
+            ? spring.reducedMotionParameters()
+            : spring
         settleContainer(scale: targetScale, opacity: targetOpacity, springParameters: params)
     }
 
     private func handlePressCancel() {
+        let spring = configuration.motion.skipCancel ?? configuration.motion.cancel
+        support.setHighlighted(false, spring: spring, reduced: isReduceMotionActive)
         let reduced = isReduceMotionActive
         let params = reduced
-            ? configuration.motion.cancel.reducedMotionParameters()
-            : configuration.motion.cancel
+            ? spring.reducedMotionParameters()
+            : spring
         settleContainer(scale: 1, opacity: 1, springParameters: params)
     }
 
     private func handleCommitRelease() {
+        support.setHighlighted(false, spring: configuration.motion.skipRelease, reduced: isReduceMotionActive)
         let reduced = isReduceMotionActive
         let params = reduced
             ? configuration.motion.skipRelease.reducedMotionParameters()
             : configuration.motion.skipRelease
-        settleContainer(scale: 1, opacity: 1, springParameters: params)
+        settleContainer(scale: 1, opacity: 1, springParameters: params,
+                        reboundFrom: reduced ? nil : configuration.motion.skipPressScale)
 
         if !reduced {
             triggerRelayAnimation()

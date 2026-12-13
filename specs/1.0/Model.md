@@ -143,10 +143,10 @@ public struct LyricRange: Equatable, Hashable, Codable, Sendable {
 |---|---|---|---|
 | **`mediaDuration`** | `LyricsDocument.mediaDuration: Double?`（存储属性，且支持宿主事后通过渲染器动态更新） | 真实音频/媒体总时长（秒）；解析阶段若源文件未提供则为 `nil` | 长尾奏判断基线、外部进度参考；宿主拿到音频总时长后可直接调用 `setMediaDuration(_:)`，**无需重载歌词文档** |
 | **`lastKnownLyricTime`** | `LyricsDocument.lastKnownLyricTime: Double?`（计算属性） | 全文档所有有效行与词（含主行、对唱、伴唱）中的最大合法有限时间点（取 `end ?? start`） | 粗略覆盖范围参考、UI 调试显示；**不可直接当作可靠歌词结束时间** |
-| **`reliableLyricEndTime`** | `LyricsDocument.reliableLyricEndTime: Double?`（计算属性） | 仅当文档非空、且所有处于尾部竞争的最后有效声部（含主行、对唱、伴唱）均拥有**合法闭合结束时间**（`isClosed`）时，返回其中的最大结束时间；若尾部存在未闭合行（`isOpen`）或有效歌词为空，返回 `nil` | **长尾奏自动隐藏的唯一可靠判定依据**；一旦返回 `nil`，尾奏自动隐藏安全跳过 |
+| **`reliableLyricEndTime`** | `LyricsDocument.reliableLyricEndTime: Double?`（计算属性） | 仅当文档非空、且所有处于尾部竞争的最后有效声部（含主行、对唱、伴唱）均拥有**合法闭合结束时间**（`isClosed`）时，返回其中的最大结束时间；若尾部存在未闭合行（`isOpen`）或有效歌词为空，返回 `nil` | 保留源声部时间，末句伴唱计入尾奏判定 |
 | **呈现时间线范围** | `MelismaKit` 内部 `TimingPolicy` 私有派生 | 经过提前量、补偿、短间隙桥接和未闭合行推演后的内部 `ResolvedRange` 序列 | 仅用于滚动、高亮与间奏动画，绝不反向污染 `LyricsDocument` |
 
-> 关键规则：若最后一句主行在 `210.0s` 结束，但其附属伴唱（或更晚结束的并列声部）在 `216.0s` 结束，则 `reliableLyricEndTime == 216.0`，确保伴唱未唱完前绝不会提前触发尾奏隐藏。
+> 关键规则：若最后一句主行在 `210.0s` 结束，但其附属伴唱（或更晚结束的并列声部）在 `216.0s` 结束，则 `reliableLyricEndTime == 216.0`，源数据不变。没有下一句时，末句伴唱可以延续到 216.0s。
 
 ---
 
@@ -454,7 +454,7 @@ public enum LyricsMetadataKey {
 - **防重复应用**：Parser 解析阶段只把原始字符串写入 `metadata[LyricsMetadataKey.offset]`，绝不修改时间戳；`MelismaFormats` 的 Repair 阶段若开启 `applyOffsetMetadata`，在应用偏移后**移除已消费的 `offset` 键**并在 `LyricsRepairReport` 中记录实际应用的秒数，保证二次运行幂等。
 - **与渲染时间补偿的边界**：
   - `[offset:]` 是**源歌词文档自带的静态对齐标签**，属于数据修复层；
-  - `LyricsConfiguration.behavior.timing.trackOffset` / `visualAdvance` / `seekOffset` 是**播放器运行时的动态用户校正与视觉提前量**，属于渲染呈现层，两者正交、绝不互相覆盖。
+  - `LyricsConfiguration.behavior.timing.trackOffset` / `highlightAdvance` / `seekOffset` 是**播放器运行时的整体偏移、扫亮提前量与跳转偏移**，属于渲染呈现层，两者正交、绝不互相覆盖。
 
 ---
 

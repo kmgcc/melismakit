@@ -5,32 +5,14 @@ import MelismaBackground
 import QuartzCore
 import os
 
-/// Latest analyzed energy. Written on the audio render thread and read on the main thread
-/// at draw time, so no main-actor hop sits between analysis and the backdrop.
-final class PlaygroundAudioEnergyBox: @unchecked Sendable {
-    private var lock = os_unfair_lock_s()
-    private var value: BackdropAudioEnergy = .zero
-
-    func store(_ energy: BackdropAudioEnergy) {
-        os_unfair_lock_lock(&lock)
-        value = energy
-        os_unfair_lock_unlock(&lock)
+/// Four hops per centered Hann window. Keep bins near 22 Hz even on high-rate files.
+private final class PlaygroundSpectrumAnalyzer {
+    static func hop(for sampleRate: Double) -> Int {
+        1 << min(12, max(7, Int(log2(sampleRate / 90).rounded())))
     }
-
-    func load() -> BackdropAudioEnergy {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        return value
-    }
-}
-
-/// Real-time 4-band FFT spectrum analyzer turning PCM buffers into dynamic `BackdropAudioEnergy`.
-///
-/// Analysis runs on a sliding 1024-sample Hann window that advances by one tap buffer
-/// (512 samples, ~94 Hz at 48 kHz), so the estimate stays within ~11 ms of the newest sample.
-private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
-    private let fftSize = 1024
-    private let log2n: vDSP_Length = 10
+    let hop: Int
+    private let fftSize: Int
+    private let log2n: vDSP_Length
     private let fftSetup: FFTSetup?
     private var window: [Float]
     private var real: [Float]
@@ -41,12 +23,17 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
     private var writeIndex = 0
     private var windowed: [Float]
 
+    private var bassBaseline: Float = 0
+
     // Adaptive slow-tracking noise floor / peak envelope per band so mastered loud tracks
     // and quiet acoustic tracks both show lively, rhythmic contrast.
     private var runningFloor: [Float] = [0.05, 0.05, 0.04, 0.03]
     private var runningPeak: [Float] = [0.25, 0.25, 0.20, 0.15]
 
-    init() {
+    init(sampleRate: Double) {
+        hop = Self.hop(for: sampleRate)
+        fftSize = hop * 4
+        log2n = vDSP_Length(fftSize.trailingZeroBitCount)
         fftSetup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))
         window = [Float](repeating: 0, count: fftSize)
         vDSP_hann_window(&window, vDSP_Length(fftSize), Int32(vDSP_HANN_NORM))
@@ -109,22 +96,41 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
         }
 
         let binHz = sampleRate / Float(fftSize)
-        let ranges: [(Float, Float)] = [
-            (25, 160),      // bass
-            (160, 550),     // lowMid
-            (550, 2400),    // midHigh
-            (2400, 12000),  // presence
-        ]
-
+        // Measure bass dominance before per-band normalization. Otherwise even
+        // faint vocal leakage eventually becomes a full-strength kick.
+        var bassPower: Float = 0
+        var lowerPower: Float = 0
+        for b in 1...min(half - 1, max(1, Int(500 / binHz))) {
+            let hz = Float(b) * binHz
+            let weight = min(1, max(0, (115 - hz) / 35)) * min(1, hz / 32)
+            lowerPower += magnitudes[b]
+            bassPower += magnitudes[b] * weight
+        }
+        let dominance = bassPower / max(lowerPower, 1e-12)
+        // Bass need not dominate a dense mix. Fade in above the leakage
+        // floor, reaching full response at 25% of lower-band power.
+        let confidence = sqrtf(min(1, max(0, (dominance - 0.06) / 0.19)))
+        // Preserve headroom on bass-heavy tracks. Measure the onset against
+        // recent linear amplitude, before log compression flattens the beat.
+        let bassAmplitude = sqrtf(bassPower) / Float(fftSize)
+        let rise = max(0, bassAmplitude - bassBaseline)
+        let onset = min(1, rise / max(0.005, bassBaseline * 0.7))
+        let alpha = 1 - expf(-Float(hop) / (sampleRate * 0.20))
+        bassBaseline += alpha * (bassAmplitude - bassBaseline)
+        let ranges: [(Float, Float)] = [(0, 115), (115, 550), (550, 2400), (2400, 12000)]
         var normalized = [Float](repeating: 0, count: 4)
         for (band, (loHz, hiHz)) in ranges.enumerated() {
-            let loBin = max(1, Int((loHz / binHz).rounded(.down)))
-            let hiBin = min(half - 1, max(loBin, Int((hiHz / binHz).rounded(.up))))
-            var sum: Float = 0
-            for b in loBin...hiBin {
-                sum += sqrtf(max(0, magnitudes[b]))
+            let avgMag: Float
+            if band == 0 {
+                avgMag = bassAmplitude * 0.4
+            } else {
+                let lo = max(1, Int(ceil(loHz / binHz)))
+                let end = min(half, Int(ceil(hiHz / binHz)))
+                guard lo < end else { continue }
+                var sum: Float = 0
+                for b in lo..<end { sum += sqrtf(magnitudes[b]) }
+                avgMag = sum / Float(end - lo) / Float(fftSize)
             }
-            let avgMag = sum / Float(max(1, hiBin - loBin + 1)) / Float(fftSize)
             // Log compression (dB-like) preserves transient kick/snare punch.
             let logLevel = log1p(avgMag * 48.0) / log1p(48.0)
 
@@ -139,21 +145,17 @@ private final class PlaygroundSpectrumAnalyzer: @unchecked Sendable {
         }
 
         return BackdropAudioEnergy(
-            bass: normalized[0],
+            bass: normalized[0] * confidence * (0.52 + 0.48 * onset),
             lowMid: normalized[1],
             midHigh: normalized[2],
             presence: normalized[3]
         )
     }
 
-    func reset() {
-        runningFloor = [0.05, 0.05, 0.04, 0.03]
-        runningPeak = [0.25, 0.25, 0.20, 0.15]
-        for i in 0..<fftSize { samples[i] = 0 }
-        writeIndex = 0
-    }
 }
 
+/// Local files are decoded independently, ahead of playback. Never wait for
+/// the mixer's tap callback or do disk I/O on the audio or display thread.
 /// Sample-accurate `AVAudioEngine` playback engine with real 4-band FFT audio reactivity
 /// and synthetic clock fallback when no local audio file is loaded.
 @MainActor
@@ -165,20 +167,89 @@ final class PlaygroundAudioEngine: ObservableObject {
     @Published var loadedAudioName: String?
     @Published var simulateBeat: Bool = true
 
-    /// Latest band energy, read by the backdrop view on every rendered frame.
-    let energyBox = PlaygroundAudioEnergyBox()
+    private var spectrumHop = 512
+    private var spectrum: [BackdropAudioEnergy] = []
+    private var analysisTask: Task<Void, Never>?
+
+    func currentEnergy() -> BackdropAudioEnergy {
+        guard isPlaying else { return .zero }
+        let now = CACurrentMediaTime()
+        if audioFile != nil {
+            // Compensate only the visual attack, in wall-clock seconds.
+            let time = sampledTime(at: now) + 0.020 * playbackRate
+            let index = Int((time * fileSampleRate / Double(spectrumHop)).rounded())
+            return spectrum.indices.contains(index) ? spectrum[index] : .zero
+        }
+        guard simulateBeat else { return .zero }
+        let phase = now * 2.15 * .pi
+        let kick = pow(max(0, sin(phase)), 4)
+        return BackdropAudioEnergy(
+            bass: Float(min(1, 0.25 + 0.70 * kick)),
+            lowMid: Float(0.28 + 0.32 * (0.5 + 0.5 * sin(phase * 0.5 + 0.9))),
+            midHigh: Float(0.22 + 0.30 * (0.5 + 0.5 * cos(phase * 0.75))),
+            presence: Float(0.18 + 0.25 * (0.5 + 0.5 * sin(phase * 1.3)))
+        )
+    }
+
+    private func analyzeFile(_ url: URL) {
+        analysisTask?.cancel()
+        spectrum.removeAll()
+        spectrumHop = PlaygroundSpectrumAnalyzer.hop(for: fileSampleRate)
+        let accessed = url.startAccessingSecurityScopedResource()
+        analysisTask = Task.detached(priority: .utility) { [weak self] in
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let file = try AVAudioFile(forReading: url)
+                let analyzer = PlaygroundSpectrumAnalyzer(sampleRate: file.processingFormat.sampleRate)
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                    frameCapacity: AVAudioFrameCount(analyzer.hop)) else { return }
+
+                var batch: [BackdropAudioEnergy] = []
+                // After two hops the window is centered at sample zero. Pad
+                // the final hop and flush the tail to preserve seek alignment.
+                let count = Int(ceil(Double(file.length) / Double(analyzer.hop)))
+                for i in 0...count {
+                    guard !Task.isCancelled else { return }
+                    if i < count { try file.read(into: buffer) }
+                    else { buffer.frameLength = 0 }
+                    let read = Int(buffer.frameLength)
+                    if read < analyzer.hop, let data = buffer.floatChannelData {
+                        buffer.frameLength = buffer.frameCapacity
+                        for channel in 0..<Int(buffer.format.channelCount) {
+                            data[channel].advanced(by: read).update(repeating: 0, count: analyzer.hop - read)
+                        }
+                    }
+                    let frame = analyzer.analyze(buffer: buffer)
+                    if i == 0 { continue }
+                    batch.append(frame)
+                    if batch.count == 64 {
+                        await self?.appendSpectrum(batch)
+                        batch.removeAll(keepingCapacity: true)
+                    }
+                }
+                await self?.appendSpectrum(batch)
+            } catch {
+                Logger().error("Backdrop analysis failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func appendSpectrum(_ batch: [BackdropAudioEnergy]) {
+        guard !Task.isCancelled else { return }
+        spectrum.append(contentsOf: batch)
+    }
+
+    deinit { analysisTask?.cancel() }
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
-    private let analyzer = PlaygroundSpectrumAnalyzer()
 
     private var audioFile: AVAudioFile?
     private var fileSampleRate: Double = 44100
     private var fileFrameLength: AVAudioFramePosition = 0
     private var scheduledStartFrame: AVAudioFramePosition = 0
     private var engineConfigured = false
-    private var tapInstalled = false
 
     private var anchorTime: Double = 0
     private var anchorHost: Double = CACurrentMediaTime()
@@ -202,7 +273,7 @@ final class PlaygroundAudioEngine: ObservableObject {
         fileFrameLength = file.length
         loadedAudioName = url.lastPathComponent
         duration = max(1, Double(fileFrameLength) / fileSampleRate)
-        analyzer.reset()
+        analyzeFile(url)
 
         try configureEngineIfNeeded(format: file.processingFormat)
         seek(to: 0, notify: notify)
@@ -212,8 +283,10 @@ final class PlaygroundAudioEngine: ObservableObject {
         stopAudioNode()
         audioFile = nil
         loadedAudioName = nil
-        energyBox.store(.zero)
-        analyzer.reset()
+        analysisTask?.cancel()
+        analysisTask = nil
+        spectrum.removeAll()
+        spectrumHop = PlaygroundSpectrumAnalyzer.hop(for: fileSampleRate)
     }
 
     func togglePlayPause() {
@@ -239,10 +312,7 @@ final class PlaygroundAudioEngine: ObservableObject {
                 }
             } else {
                 playerNode.stop()
-                energyBox.store(.zero)
             }
-        } else if !playing {
-            energyBox.store(.zero)
         }
 
         currentTime = current
@@ -312,23 +382,12 @@ final class PlaygroundAudioEngine: ObservableObject {
             engine.attach(timePitch)
             engineConfigured = true
         }
+        // Avoid rendering a partially reconnected graph when channel counts change.
+        if engine.isRunning { engine.stop() }
         engine.disconnectNodeOutput(playerNode)
         engine.disconnectNodeOutput(timePitch)
         engine.connect(playerNode, to: timePitch, format: format)
         engine.connect(timePitch, to: engine.mainMixerNode, format: format)
-
-        if !tapInstalled {
-            let mixer = engine.mainMixerNode
-            let tapFormat = mixer.outputFormat(forBus: 0)
-            let analyzerRef = analyzer
-            let box = energyBox
-            // 512-frame taps (~94 Hz at 48 kHz) feed the 1024-sample sliding analysis window.
-            // The result goes straight into the box the backdrop view reads at draw time.
-            mixer.installTap(onBus: 0, bufferSize: 512, format: tapFormat) { buffer, _ in
-                box.store(analyzerRef.analyze(buffer: buffer))
-            }
-            tapInstalled = true
-        }
 
         if !engine.isRunning {
             engine.prepare()
@@ -393,19 +452,6 @@ final class PlaygroundAudioEngine: ObservableObject {
                 lastLyricSyncHost = now
                 onTick?(t, true, false)
             }
-            if simulateBeat && audioFile == nil {
-                let phase = now * 2.15 * .pi
-                let kick = pow(max(0, sin(phase)), 4)
-                let mid = 0.28 + 0.32 * (0.5 + 0.5 * sin(phase * 0.5 + 0.9))
-                energyBox.store(BackdropAudioEnergy(
-                    bass: Float(min(1, 0.25 + 0.70 * kick)),
-                    lowMid: Float(mid),
-                    midHigh: Float(0.22 + 0.30 * (0.5 + 0.5 * cos(phase * 0.75))),
-                    presence: Float(0.18 + 0.25 * (0.5 + 0.5 * sin(phase * 1.3)))
-                ))
-            }
-        } else if energyBox.load() != .zero {
-            energyBox.store(.zero)
         }
     }
 }

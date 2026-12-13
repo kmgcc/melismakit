@@ -77,6 +77,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 recomputeOutroQualification()
             }
             if dirty.contains(.layout) {
+                if configuration.typography != oldValue.typography {
+                    // Do not retain the entire song at every scrubbed weight.
+                    layoutEngine.clear()
+                    updatingTypography = true
+                }
                 layoutDirty = true
                 contentToggleReflowPending = dirty.contains(.contentToggle)
             }
@@ -214,6 +219,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var preparedBackgroundFirst: [Bool] = []
     private var timeline = LyricsTimeline(bounds: [], advanceStrategy: .adaptive)
     private var clock = LyricsClock()
+    // Set only at an anchor boundary, after predicting with the previous rate.
+    internal var playbackRate: Double {
+        get { clock.rate }
+        set { clock.rate = newValue.isFinite && newValue > 0 ? newValue : 1 }
+    }
     private var interaction = LyricsInteraction()
     private let layoutEngine = TextLayoutEngine()
     let cache = GlyphCache()
@@ -224,6 +234,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var observations: [NSObjectProtocol] = []
     private var accessibilityObservations: [NSObjectProtocol] = []
     private var layoutDirty = true
+    private var updatingTypography = false
+    private var waitingForVisibleGlyphs = false
     private var lastSize = CGSize.zero
     private var lastScale = 0.0
     private var lastRasterScale = 1.0
@@ -239,6 +251,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var pendingSeekMotion: LyricsSeekMotion = .immediate
     private var cascadeUntil = 0.0
     private var followPending = false
+    private var returnSpring: SpringParameters?
     private var hoverInside = false
 
     private var panTranslation = 0.0
@@ -259,14 +272,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var tapFlashIndex: Int?
     private var tapFlashStart = -Double.infinity
     private static let tapFlashHoldDuration = 0.14
-    private static let tapFlashFadeDuration = 0.28
-    private static let tapHighlightMaxOpacity: Float = 0.14
+    private static let tapHighlightMaxOpacity: Double = 0.14
     private var gapIdentity: LyricInterlude?
     private var gapEntrance = 0.0
     private var gapLastMedia = -Double.infinity
     private var lastFocus = -1
     private var lastFocusedInterlude = false
-    private var postInterludeFocusIndex: Int?
     private var lastFocusTime: Double?
     private var pendingEntryAnimation: LyricsEntryAnimation?
     private var runningEntryAnimation: LyricsEntryAnimation?
@@ -302,10 +313,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 
     private var interludeSlotHeight: Double {
         interludeMarkerHeight + interludeMarkerMargin * 2
-    }
-
-    private var entryScaleSpring: SpringParameters {
-        SpringParameters(mass: 1, damping: 24, stiffness: 150, isSoft: true)
     }
 
     // MARK: - Lifecycle
@@ -409,6 +416,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         cache.budget = configuration.resolvedCacheBudgetBytes
         cache.removeAll()
         glyphAtlas?.reset()
+        updatingTypography = false
+        waitingForVisibleGlyphs = false
         layoutEngine.beginInstall()
         self.document = document
         self.hostMediaDuration = sanitizeMediaDuration(mediaDuration)
@@ -418,7 +427,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         rebuildTimeline()
         interaction.resume()
         gapIdentity = nil; gapLastMedia = -Double.infinity
-        lastFocus = -1; lastFocusedInterlude = false; postInterludeFocusIndex = nil
+        lastFocus = -1; lastFocusedInterlude = false
         pendingEntryAnimation = effectiveReduceMotion ? nil : .load
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
@@ -432,6 +441,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// Clear the current document while retaining clock readiness for a subsequent install.
     public func clear(time: Double = 0, playing: Bool = false, hostTime: Double = CACurrentMediaTime()) {
         document = nil
+        updatingTypography = false
+        waitingForVisibleGlyphs = false
         hostMediaDuration = nil
         let previousOutro = outroController.state
         outroController.reset()
@@ -453,7 +464,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         clock.synchronize(time: time, playing: playing, host: hostTime, force: true)
         interaction.resume()
         gapIdentity = nil; gapLastMedia = -Double.infinity
-        lastFocus = -1; lastFocusedInterlude = false; postInterludeFocusIndex = nil
+        lastFocus = -1; lastFocusedInterlude = false
         pendingEntryAnimation = nil
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
@@ -489,7 +500,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
 
     @discardableResult
-    public func synchronize(time: Double, playing: Bool, seek: Bool = false, motion: LyricsSeekMotion = .immediate, hostTime: Double = CACurrentMediaTime()) -> Double {
+    public func synchronize(time: Double, playing: Bool, rate: Double = 1, seek: Bool = false, motion: LyricsSeekMotion = .immediate, hostTime: Double = CACurrentMediaTime()) -> Double {
         guard time.isFinite else { return clock.time(at: hostTime) }
         let predicted = clock.time(at: hostTime)
         let playbackTransition = clock.isPlaying != playing
@@ -503,6 +514,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             host: hostTime,
             force: seek || discontinuity
         )
+        playbackRate = rate
         if seek {
             gapIdentity = nil
             gapLastMedia = -Double.infinity
@@ -668,6 +680,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             && now >= pointerExitClearUntil
             && !wasSeeking
             && pressedIndex == nil && tapFlashIndex == nil
+            && !waitingForVisibleGlyphs
             && !hasPendingGlyphRasterization
             && groups.allSatisfy({ $0.settled(now) })
         {
@@ -789,6 +802,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             && now >= pointerExitClearUntil
             && !wasSeeking
             && pressedIndex == nil && tapFlashIndex == nil
+            && !waitingForVisibleGlyphs
             && !hasPendingGlyphRasterization
             && groups.allSatisfy({ $0.settled(now) })
         {
@@ -804,8 +818,28 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
     #endif
 
+    /// A stage may reserve only part of its drawable for this view. Keep
+    /// layout, interaction, and local captures in the view's own coordinates.
+    package var compositeCanvasSize: CGSize?
+
     private func submit(_ snapshot: LyricsRenderSnapshot) {
-        if window != nil { surface?.submit(snapshot) }
+        guard window != nil else { return }
+        var frameSnapshot = snapshot
+        if let canvas = compositeCanvasSize, isComposingIntoExternalSurface {
+            frameSnapshot.placeLyrics(at: frame.origin, in: canvas)
+        }
+        surface?.submit(frameSnapshot)
+    }
+
+    // Use each row's own cadence even after focus has moved on. A seek
+    // samples the same emphasis phase as uninterrupted playback.
+    private func rowTiming(at index: Int) -> (gap: Double?, interval: Double?) {
+        guard index > 0, index < prepared.count else { return (nil, nil) }
+        let previous = prepared[index - 1], current = prepared[index]
+        let gap = max(0, current.source.main.range.start - previous.source.main.range.resolvedEnd)
+        let incoming = current.range.start - previous.range.start
+        let outgoing = index + 1 < prepared.count ? prepared[index + 1].range.start - current.range.start : .infinity
+        return (gap, min(incoming, outgoing))
     }
 
     // MARK: - Frame
@@ -850,7 +884,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             mediaDuration: mediaDuration,
             outroRange: outroController.qualifyingOutroRange
         )
-        let returning = followPending
+        let returning = followPending && !seek
         followPending = false
         if returning {
             interaction.resume()
@@ -871,7 +905,11 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let scale = backingScale * renderScale
         let widthChanged = abs(bounds.width - lastSize.width) > 0.5
         let heightOnlyChanged = !widthChanged && abs(bounds.height - lastSize.height) > 0.5
-        let needsReflow = layoutDirty || widthChanged || scale != lastScale || groups.count != prepared.count
+        // When scrubbing, finish the in-flight visible rows before starting
+        // another layout. Newer weight changes coalesce in configuration.
+        let finishVisible = waitingForVisibleGlyphs && !seek && !widthChanged
+            && scale == lastScale && groups.count == prepared.count
+        let needsReflow = !finishVisible && (layoutDirty || widthChanged || scale != lastScale || groups.count != prepared.count)
         // Process the visible rows first so wrapping can keep up while the
         // window edge is moving.
         let liveResizeReflow = platformInLiveResize
@@ -902,7 +940,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 group.isReflowing = false
                 group.reflowTarget = nil
             }
-        } else if reflowInProgress {
+        } else if reflowInProgress && !finishVisible {
             if seek {
                 pendingReflowIndices = pendingReflowIndices.dropFirst(pendingReflowCursor).sorted {
                     let lhs = abs($0 - snapshot.focus), rhs = abs($1 - snapshot.focus)
@@ -929,81 +967,42 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let pad = configuration.resolvedHorizontalPadding(for: bounds.width)
         let inactiveScale = scaleEnabled && clock.isPlaying ? configuration.resolvedInactiveRowScale : 1
 
+        let slotRows = configuration.motion.focusesInterludeSlot ? timeline.interludeLayoutRows : nil
         var heights: [Double] = []
         heights.reserveCapacity(groups.count)
         var layoutHeights: [Double] = []
         layoutHeights.reserveCapacity(groups.count)
         for (i, group) in groups.enumerated() {
             let active = snapshot.playing.contains(i)
-            let presentationActive = active || snapshot.highlighted.contains(i)
             if seek {
                 group.exitTime = nil; group.lastMedia = media; group.exitMedia = media
                 group.isReflowing = false; group.reflowTarget = nil
             } else if group.active && !active { group.exitTime = now; group.exitMedia = media }
             else if !group.active && active { group.exitTime = nil }
             group.active = active
-            if seek || presentationActive {
-                group.presentationExitTime = nil
-            } else if group.presentationActive {
-                group.presentationExitTime = now
-            }
-            group.presentationActive = presentationActive
-            let targetScale = scaleEnabled && clock.isPlaying && !presentationActive ? inactiveScale : 1
-            if springEnabled {
-                group.scale.retarget(targetScale, at: now)
-            } else {
-                group.scale.snap(targetScale, at: now)
-            }
-            let expanded = presentationActive || !clock.isPlaying
-            group.reveal.set(expanded ? 1 : 0, at: now, duration: reduceMotion ? 0 : configuration.resolvedBackgroundTransition)
-            if seek || reduceMotion { group.reveal.snap(expanded ? 1 : 0) }
-            // Focus brightness tracks the focused row only; row scaling stays a
-            // separate effect so turning it off never lifts the inactive dimming.
-            let focusTarget: Double = expanded ? 1 : 0
-            if springEnabled {
-                group.focus.retarget(focusTarget, at: now)
-            } else {
-                group.focus.snap(focusTarget, at: now)
-            }
-            group.focus.resolve(now)
-            group.scale.resolve(now)
+            let expanded = !clock.isPlaying || (active && media < (prepared[i].background?.range.resolvedEnd ?? .infinity))
+            group.updateBacking(expanded: expanded, at: now, duration: configuration.resolvedBackgroundTransition,
+                                animated: !seek && !reduceMotion)
             let reveal = group.reveal.value(now)
             let visualHeight = group.layout.collapsedHeight + (group.layout.expandedHeight - group.layout.collapsedHeight) * reveal
             heights.append(visualHeight)
-            layoutHeights.append(
-                springEnabled
-                    ? (expanded ? group.layout.expandedHeight : group.layout.collapsedHeight)
-                    : visualHeight
-            )
+            // A backing vocal can fade during a short rest. Keep the outgoing
+            // focus slot intact until the next cue or interlude takes it.
+            let holdingSlot = slotRows == nil && focus == i && media >= prepared[i].range.start
+                && i + 1 < groups.count && !interaction.suspended
+            let reserveHeight = expanded || holdingSlot || snapshot.highlighted.contains(i)
+            let targetHeight = reserveHeight ? group.layout.expandedHeight : group.layout.collapsedHeight
+            layoutHeights.append(springEnabled || holdingSlot ? targetHeight : visualHeight)
         }
         var offsets = [0.0]; offsets.reserveCapacity(layoutHeights.count + 1); for height in layoutHeights { offsets.append(offsets.last! + height) }
         let gap = snapshot.interlude
         let introInterlude = gap?.anchor == -1
         let focusIndex = min(max(0, focus), groups.count)
-        let interludeSlotsEmpty = snapshot.playing.isEmpty && snapshot.highlighted.isEmpty
         let focusInterludeSlot = configuration.motion.focusesInterludeSlot
-        if seek || !interludeSlotsEmpty || !focusInterludeSlot {
-            postInterludeFocusIndex = nil
-        }
-        let activeMidSongInterlude = focusInterludeSlot
-            && gap != nil
-            && !introInterlude
-            && interludeSlotsEmpty
-            && (gap!.anchor + 1) < offsets.count
-        if activeMidSongInterlude {
-            postInterludeFocusIndex = gap!.anchor + 1
-        }
-        let heldPostInterludeIndex: Int? = {
-            guard focusInterludeSlot,
-                  gap == nil,
-                  interludeSlotsEmpty,
-                  let next = postInterludeFocusIndex,
-                  next < offsets.count else { return nil }
-            return next
-        }()
-        let shouldInsertInterludeGap = gap != nil && (!focusInterludeSlot || introInterlude || activeMidSongInterlude)
+        let focusInterlude = slotRows != nil
+        let showsMarker = gap != nil && (!focusInterludeSlot || introInterlude || focusInterlude)
         let gapHeight: Double = {
-            guard shouldInsertInterludeGap else { return 0 }
+            guard showsMarker, !focusInterlude else { return 0 }
             if focusInterludeSlot, configuration.layout.focusAnchor == .top {
                 return interludeSlotHeight
             }
@@ -1014,19 +1013,36 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 + interludeMarkerHeight / 2
                 + interludeMarkerMargin
         }()
-        if shouldInsertInterludeGap, let gap {
+        if gapHeight > 0, let gap {
             for i in offsets.indices where i >= gap.anchor + 1 { offsets[i] += gapHeight }
         }
         let focusOffset = configuration.resolvedFocusOffset
         let focusPosition = configuration.resolvedFocusPosition
-        let focusInterlude = activeMidSongInterlude
-        let effectiveAnchorIndex = heldPostInterludeIndex ?? focusIndex
-        let focusInterludeChanged = (focusInterlude != lastFocusedInterlude)
-        lastFocusedInterlude = focusInterlude
+        let effectiveAnchorIndex = slotRows?.lowerBound ?? focusIndex
+        // During the intro the timeline already points at row zero. The
+        // marker hands off its slot without changing that row index.
+        let markerOwnsFocus = introInterlude || focusInterlude
+        let focusInterludeChanged = markerOwnsFocus != lastFocusedInterlude
+        lastFocusedInterlude = markerOwnsFocus
         let focusTransition = focusChanged || focusInterludeChanged
         if focusInterludeChanged { lastFocusTime = now }
-        let interludeSlotTop = focusInterlude ? (offsets[gap!.anchor + 1] - gapHeight) : 0
-        let anchorOffset = focusInterlude ? interludeSlotTop : offsets[effectiveAnchorIndex]
+        let anchorOffset: Double
+        let anchorHeight: Double
+        if let rows = slotRows {
+            // Replace the outgoing block with a slot of equal height. Use
+            // expanded geometry even while departing harmonies collapse.
+            let next = rows.upperBound + 1
+            anchorOffset = offsets[next]
+            anchorHeight = groups[rows.lowerBound].layout.expandedHeight
+            let height = rows.reduce(0.0) { sum, index in
+                let expanded = index == rows.lowerBound || timeline.preserveParallelHighlight
+                return sum + (expanded ? groups[index].layout.expandedHeight : layoutHeights[index])
+            }
+            for i in next..<offsets.count { offsets[i] += height }
+        } else {
+            anchorOffset = offsets[focusIndex]
+            anchorHeight = focusIndex < layoutHeights.count ? layoutHeights[focusIndex] : fontSize * 2
+        }
         let baseOrigin = bounds.height * focusPosition
             - anchorOffset
             + (introInterlude ? gapHeight : 0)
@@ -1034,13 +1050,20 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         scrollBoundary.max = max(0, scrollBoundary.min, baseOrigin + (offsets.last ?? 0) - bounds.height / 2)
         interaction.offset = max(scrollBoundary.min, min(scrollBoundary.max, interaction.offset))
         var origin = baseOrigin
-        let anchorHeight = focusInterlude
-            ? gapHeight
-            : (effectiveAnchorIndex < layoutHeights.count ? layoutHeights[effectiveAnchorIndex] : fontSize * 2)
         if configuration.layout.focusAnchor == .center { origin -= anchorHeight / 2 }
         if configuration.layout.focusAnchor == .bottom { origin -= anchorHeight }
         origin -= interaction.offset + focusOffset
         let startingEntry = pendingEntryAnimation != nil
+        // The first natural line change owns the position spring, even if
+        // entry is still settling. Never cancel a load-time clock rebase.
+        let naturalTransition = focusTransition && !startingEntry && !seek && !returning
+            && !interaction.suspended && springEnabled
+        let animatedCascade = (returning || (seek && seekMotion == .cascade)) && !reflowed && springEnabled
+        let returnCascade = animatedCascade && returning
+        if naturalTransition || animatedCascade {
+            runningEntryAnimation = nil
+            entryAnimationHandoffUntil = 0
+        }
         startPendingEntryAnimation(
             focus: focus,
             origin: origin,
@@ -1054,31 +1077,31 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         } else if !startingEntry, runningEntryAnimation == nil, !reflowInProgress, !focusChanged, !seek, !groups.isEmpty {
             prewarmUpcomingContent(focus: focus, origin: origin, offsets: offsets, now: now, scale: scale)
         }
-        let focusInterLineGap: Double? = {
-            guard !seek, !returning,
-                  let document,
-                  effectiveAnchorIndex > 0,
-                  effectiveAnchorIndex < document.groups.count else { return nil }
-            let previousEnd = document.groups[effectiveAnchorIndex - 1].main.range.resolvedEnd
-            let currentStart = document.groups[effectiveAnchorIndex].main.range.start
-            guard previousEnd.isFinite, currentStart.isFinite else { return nil }
-            return max(0, currentStart - previousEnd)
-        }()
-        let configuredSpring = configuration.effectivePositionSpring(interLineGap: focusInterLineGap)
-        let position = seekPreview
-            ? .nonBouncyPosition(from: configuredSpring)
-            : configuredSpring
-        let seekCascade = ((seek && seekMotion == .cascade) || returning) && !reflowed && springEnabled
+        let configuredSpring: SpringParameters
+        if !seek, !returning, effectiveAnchorIndex > 0, effectiveAnchorIndex < prepared.count {
+            let timing = rowTiming(at: effectiveAnchorIndex)
+            configuredSpring = configuration.effectivePositionSpring(interLineGap: timing.gap, cueInterval: timing.interval)
+        } else {
+            configuredSpring = configuration.effectivePositionSpring
+        }
+        // A small spring overshoot over many screens can span several rows.
+        // Keep the same monotone solver for the entire return, including queued rows.
+        if returnCascade {
+            returnSpring = .nonBouncyPosition(from: configuredSpring)
+        } else if seek || naturalTransition || startingEntry || interaction.suspended || reflowed || !springEnabled {
+            returnSpring = nil
+        }
+        let position = returnSpring ?? (seekPreview ? .nonBouncyPosition(from: configuredSpring) : configuredSpring)
         let immediateSeek = seek && seekMotion == .immediate
-        if seekCascade { cascadeUntil = now + 1.0 }
-        if immediateSeek { cascadeUntil = 0 }
+        if animatedCascade { cascadeUntil = now + 1.0 }
+        if immediateSeek || startingEntry || naturalTransition { cascadeUntil = 0 }
         let firstCurrentVisible = groups.firstIndex { $0.y.value(now) + $0.layout.expandedHeight >= 0 }
         let lastCurrentVisible = groups.lastIndex { $0.y.value(now) <= bounds.height }
         let firstTargetVisible = groups.indices.first { origin + offsets[$0] + layoutHeights[$0] >= 0 }
         let lastTargetVisible = groups.indices.last { origin + offsets[$0] <= bounds.height }
         let focusCurrentY = groups.indices.contains(focusIndex) ? groups[focusIndex].y.value(now) : 0
         let focusTargetY = offsets.indices.contains(focusIndex) ? origin + offsets[focusIndex] : focusCurrentY
-        let isReverseSeekCascade = focusTargetY > focusCurrentY + 0.5
+        let movesDown = focusTargetY > focusCurrentY + 0.5
         let seekViewportsOverlap: Bool = {
             guard let fc = firstCurrentVisible, let lc = lastCurrentVisible,
                   let ft = firstTargetVisible, let lt = lastTargetVisible else {
@@ -1089,15 +1112,23 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let forwardCascadeAnchor = seekViewportsOverlap
             ? (firstCurrentVisible ?? 0)
             : (firstTargetVisible ?? 0)
-        let reverseCascadeAnchor = seekViewportsOverlap
-            ? (lastCurrentVisible ?? max(groups.count - 1, 0))
-            : (lastTargetVisible ?? max(groups.count - 1, 0))
         let clickStagger = configuration.resolvedClickStagger
-        let reverseCascadeStep = min(clickStagger, 0.03)
+        // Browsing may leave the focus many screens away. Propagate from
+        // the leading visible edge, with no additional delay outside the viewport.
+        let returnTop = firstCurrentVisible ?? 0
+        let returnBottom = max(returnTop, lastCurrentVisible ?? returnTop)
+        let returnStep = min(clickStagger, 0.18 / Double(max(1, returnBottom - returnTop)))
         let forwardExitStep = min(clickStagger * 0.35, 0.018)
         let forwardFocusBaseDelay = min(0.08, Double(max(0, focusIndex - forwardCascadeAnchor)) * forwardExitStep)
         let forwardExitSpring = SpringParameters.position(duration: 0.34, bounce: 0.20)
-        var stagger = 0.0, baseDelay = reflowed ? 0 : 0.05
+        let sweepAdvance = configuration.effectiveSweepAdvance
+        // Keep the lead row close to the beat even in tall viewports.
+        let response = sqrt(max(0.01, position.mass) / max(0.01, position.stiffness))
+        let rowInterval = min(0.05, 0.6 * response)
+        var stagger = 0.0, baseDelay = rowInterval
+        if tapFlashIndex != nil, now - tapFlashStart >= Self.tapFlashHoldDuration {
+            tapFlashIndex = nil
+        }
         let baseBlurRadius = configuration.resolvedBlurRadius
         let blurRowStep = configuration.resolvedBlurRowStep
         let maxBlur = configuration.resolvedMaxBlurRadius
@@ -1106,95 +1137,106 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         frames.reserveCapacity(groups.count)
         var leadingXs: [Double] = []
         leadingXs.reserveCapacity(groups.count)
-        let entryFocus = min(max(0, focus), max(0, groups.count - 1))
+        let visibleFocus = min(max(0, focus), max(0, groups.count - 1))
         for (i, group) in groups.enumerated() {
             let target = origin + offsets[i]
             let resizeTargetChanged = group.reflowTarget.map { abs($0 - target) > 0.5 } ?? false
             let entryMotionActive = runningEntryAnimation != nil || now < entryAnimationHandoffUntil
+            if startingEntry || seek || returning || interaction.suspended || !springEnabled {
+                group.cascadeStart = 0
+            }
+            let presentationActive = group.active || snapshot.highlighted.contains(i)
+            let focused = presentationActive || !clock.isPlaying
+            let targetScale = focused ? 1 : inactiveScale
+            var rowSpring = position
+            var delay = 0.0
+            var preserveVelocity = true
+            var schedule = true
             if entryMotionActive {
                 group.isReflowing = false; group.reflowTarget = nil
-                let presentationActive = snapshot.playing.contains(i)
-                    || snapshot.highlighted.contains(i)
-                let remainingEntryDelay = max(0, group.entryDelayUntil - now)
-                let normalScale = scaleEnabled && clock.isPlaying
-                    && !presentationActive ? inactiveScale : 1
-                if springEnabled {
-                    group.y.retarget(
-                        target,
-                        at: now,
-                        delay: remainingEntryDelay,
-                        parameters: entryPositionSpring,
-                        preserveVelocity: true
-                    )
-                    group.scale.retarget(
-                        normalScale,
-                        at: now,
-                        delay: remainingEntryDelay,
-                        parameters: entryScaleSpring,
-                        preserveVelocity: true
-                    )
-                } else {
-                    group.y.snap(target, at: now)
-                    group.scale.snap(normalScale, at: now)
-                }
-            } else if group.isReflowing && !seek && !seekCascade && springEnabled && !focusChanged && !resizeTargetChanged {
+                delay = max(0, group.entryDelayUntil - now)
+                rowSpring = entryPositionSpring
+            } else if group.isReflowing && !seek && !animatedCascade && springEnabled && !focusTransition && !resizeTargetChanged {
                 if group.reflowTarget == nil { group.reflowTarget = target }
-                group.y.retarget(target, at: now, parameters: configuration.motion.resizeSpring, preserveVelocity: !reflowed)
-                if group.y.settled(now) { group.isReflowing = false; group.reflowTarget = nil }
-            } else if springEnabled && !immediateSeek && !interaction.suspended {
+                rowSpring = configuration.motion.resizeSpring
+                preserveVelocity = !reflowed
+            } else {
                 group.isReflowing = false; group.reflowTarget = nil
-                let delay: Double
-                var rowSpring = position
-                if seekCascade {
-                    if isReverseSeekCascade {
-                        delay = min(0.6, Double(max(0, reverseCascadeAnchor - i)) * reverseCascadeStep)
+                if returnCascade {
+                    let row = min(returnBottom, max(returnTop, i))
+                    let distance = movesDown ? returnBottom - row : row - returnTop
+                    delay = Double(distance) * returnStep
+                    group.freezeMotion(at: now)
+                } else if animatedCascade {
+                    if movesDown {
+                        delay = min(0.6, Double(max(0, i - focusIndex)) * clickStagger)
+                        group.freezeMotion(at: now)
                     } else if i < focusIndex {
                         delay = min(0.07, Double(max(0, i - forwardCascadeAnchor)) * forwardExitStep)
                         rowSpring = forwardExitSpring
                     } else {
                         delay = min(0.55, forwardFocusBaseDelay + Double(i - focusIndex) * clickStagger)
                     }
-                } else {
-                    delay = focusTransition && !seekPreview ? stagger : 0
+                } else if naturalTransition {
+                    delay = stagger
                 }
-                if seekCascade { group.cascadeStart = now + delay }
-                let remainingDelay = now < cascadeUntil ? max(0, group.cascadeStart - now) : delay
-                group.y.retarget(target, at: now, delay: remainingDelay, parameters: rowSpring)
-            } else if interaction.suspended && springEnabled && !immediateSeek {
-                group.isReflowing = false; group.reflowTarget = nil
-                group.y.retarget(target, at: now, parameters: position)
-            } else {
-                group.isReflowing = false; group.reflowTarget = nil
-                group.y.snap(target, at: now)
+                if animatedCascade || naturalTransition { group.cascadeStart = now + delay }
+                delay = max(0, group.cascadeStart - now)
+                // Allow a queued entrance to launch before replacing its target.
+                schedule = animatedCascade || now >= group.entryDelayUntil || delay == 0
+            }
+            if schedule {
+                group.setMotion(y: target, scale: targetScale, focused: focused, at: now,
+                                delay: delay, spring: rowSpring, preserveVelocity: preserveVelocity,
+                                animated: springEnabled && (!immediateSeek || entryMotionActive))
             }
             group.y.resolve(now)
+            group.scale.resolve(now)
+            group.focus.resolve(now)
+            if group.isReflowing && group.y.settled(now) { group.isReflowing = false; group.reflowTarget = nil }
+            if seek || presentationActive {
+                group.presentationExitTime = nil
+            } else if group.presentationActive {
+                group.presentationExitTime = now + delay
+            }
+            group.presentationActive = presentationActive
             let y = group.y.value(now)
             let clear = interaction.suspended || seekPreview
             let parallelHighlight = snapshot.highlighted.contains(i) && !group.active && configuration.behavior.timing.preservesCompletedParallelHighlight
-            var animationTime = media, floatTime = media, highlightHold = false
+            var sweepTime = media + sweepAdvance
+            var animationTime = media, highlightHold = false
             if !group.active, let exit = group.exitTime {
-                let wordEnd = max(group.main.mask.points.last?.time ?? 0, group.background?.mask.points.last?.time ?? 0)
-                let remaining = max(0, wordEnd - group.exitMedia)
-                let duration = max(configuration.resolvedCatchUpMinimum, min(configuration.resolvedCatchUpMaximum, remaining))
+                let wordEnd = group.main.mask.points.last?.time ?? 0
+                let sweepStart = group.exitMedia + sweepAdvance
                 let isLineTimedGroup = configuration.effects.forcesLineTiming
-                    || (!group.main.layout.isDynamic && !(group.background?.layout.isDynamic ?? false))
+                    || !group.main.layout.isDynamic
                 let discreteHighlight = configuration.usesDiscreteHighlight || isLineTimedGroup
                 if !discreteHighlight,
                    !parallelHighlight,
                    configuration.behavior.timing.advanceStrategy == .adaptive,
                    clock.isPlaying,
-                   !seek,
-                   remaining > 0.016 {
-                    animationTime = exitCatchUpTime(start: group.exitMedia, end: wordEnd, elapsed: now - exit, duration: duration)
-                    floatTime = group.exitMedia - (now - exit)
-                    highlightHold = animationTime < wordEnd - 0.001
+                   !seek {
+                    // Bound both clocks by the same exit window. A delayed sweep
+                    // may still have ink to cover after the last word has ended.
+                    func catchUp(from start: Double) -> Double {
+                        let duration = max(configuration.resolvedCatchUpMinimum,
+                                           min(configuration.resolvedCatchUpMaximum, wordEnd - start))
+                        return exitCatchUpTime(start: start, end: wordEnd, elapsed: now - exit, duration: duration)
+                    }
+                    if wordEnd - group.exitMedia > 0.016 {
+                        animationTime = catchUp(from: group.exitMedia)
+                    }
+                    if wordEnd - sweepStart > 0.016 {
+                        sweepTime = sweepAdvance == 0 ? animationTime : catchUp(from: sweepStart)
+                        highlightHold = sweepTime < wordEnd - 0.001
+                    }
                 } else {
                     highlightHold = parallelHighlight
                 }
             }
             let blurTarget: Double
             if configuration.effects.isBlurEnabled && !clear && !pointerClearsBlur && !group.presentationActive {
-                blurTarget = min(maxBlur, baseBlurRadius + abs(Double(i - focus)) * blurRowStep)
+                blurTarget = i < focus ? maxBlur : min(maxBlur, baseBlurRadius + Double(i - focus) * blurRowStep)
             } else {
                 blurTarget = 0
             }
@@ -1202,11 +1244,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 group.blur.snap(reduceMotion ? blurTarget : 0)
             } else {
                 let isBlurring = blurTarget > group.blur.value(now)
-                let duration = isBlurring ? blurTransition : min(0.18, blurTransition)
-                let delay = group.presentationExitTime.map {
+                let duration = isBlurring ? blurTransition : min(3.2 * response, blurTransition)
+                let exitDelay = group.presentationExitTime.map {
                     max(0, $0 + configuration.resolvedExitBlurDelay - now)
                 } ?? 0
-                group.blur.set(blurTarget, at: now, duration: duration, delay: isBlurring ? delay : 0)
+                let sharpenDelay = presentationActive && !clear && !pointerClearsBlur ? delay : 0
+                group.blur.set(blurTarget, at: now, duration: duration, delay: isBlurring ? exitDelay : sharpenDelay)
             }
             let passed = configuration.layout.hidesPassedLines && i < (gap.map { $0.anchor + 1 } ?? snapshot.focus) && clock.isPlaying
             let groupAlpha: Double
@@ -1218,7 +1261,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 let configuredInactive = configuration.resolvedInactiveRowOpacity
                 groupAlpha = clear ? max(configuredInactive, 0.85) : configuredInactive
             }
-            group.opacity.set(passed ? 0 : groupAlpha, at: now)
+            group.opacity.set(passed ? 0 : groupAlpha, at: now, delay: clear ? 0 : delay)
             let groupOpacity = group.opacity.value(now)
             let groupBounds = CGRect(x: 0, y: 0, width: bounds.width, height: heights[i])
             let blur = group.blur.value(now)
@@ -1226,16 +1269,23 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let x = duet ? bounds.width - pad - group.layout.main.width : pad
             leadingXs.append(x)
             let bgFirst = (i < preparedBackgroundFirst.count ? preparedBackgroundFirst[i] : false) && !configuration.layout.alwaysPostpositionsBackground
-            let reveal = group.reveal.value(now)
+            let alphaTarget = Curves.clamp(group.focus.value(now))
+            // The backing cannot unfold ahead of the delayed row spring.
+            // Its own reveal still controls collapse and non-spring transitions.
+            let reveal = min(group.reveal.value(now), alphaTarget)
             let bgHeight = group.layout.background?.height ?? 0
             let bgFlowHeight = bgHeight + group.layout.gap
-            let bs = scaleEnabled ? 0.9 + 0.1 * reveal : 1
-            let normalScale = group.scale.value(now)
-            let alphaTarget = Curves.clamp(group.focus.value(now))
+            // Move toward the adjacent main text, whichever side the backing
+            // vocal occupies. Fade before its ink crosses the main baseline.
+            let hidden = 1 - reveal
+            let travel = group.layout.gap + bgHeight * 0.5 + min(fontSize, group.layout.main.height) * 0.3
+            let slide = bgHeight > 0 && !reduceMotion ? (bgFirst ? 1.0 : -1.0) * travel * hidden : 0
+            let ms = group.scale.value(now)
+            let backingScale = scaleEnabled && bgHeight > 0 ? ms - 0.06 * hidden : ms
             let mainY = group.layout.padding + (bgFirst ? bgFlowHeight * reveal : 0)
-            let ms = normalScale
-            let prewarmEntryFocus = runningEntryAnimation != nil && i == entryFocus
-            group.isVisible = prewarmEntryFocus
+            // A focus change can take ownership before the new row has
+            // entered the viewport. Keep its sweep cursor current throughout.
+            group.isVisible = (i == visibleFocus && !interaction.suspended)
                 || (y + heights[i] >= -overscan && y <= bounds.height + overscan)
             group.blurRadius = blur
             if group.isVisible {
@@ -1247,26 +1297,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             group.alpha = alphaTarget
             group.lastMedia = media
             group.pruneFading(now: now)
+            let tapped = configuration.resolvedTapHighlight && (pressedIndex == i || tapFlashIndex == i)
+            let hovered = configuration.behavior.interaction.showsHoverBackground && hoveredIndex == i
+            let pillTarget = tapped ? Self.tapHighlightMaxOpacity : (hovered ? 0.07 : 0)
+            let pillOpacity = group.pillFade.sample(
+                target: group.isVisible ? pillTarget : 0, at: now,
+                spring: configuredSpring, animated: springEnabled && group.isVisible
+            )
             if group.isVisible {
-                var pillOpacity: Float = 0
-                if configuration.resolvedTapHighlight {
-                    if pressedIndex == i {
-                        pillOpacity = Self.tapHighlightMaxOpacity
-                    } else if tapFlashIndex == i {
-                        let elapsed = now - tapFlashStart
-                        if elapsed <= Self.tapFlashHoldDuration {
-                            pillOpacity = Self.tapHighlightMaxOpacity
-                        } else if elapsed < Self.tapFlashHoldDuration + Self.tapFlashFadeDuration {
-                            let t = (elapsed - Self.tapFlashHoldDuration) / Self.tapFlashFadeDuration
-                            pillOpacity = Self.tapHighlightMaxOpacity * Float(1 - t * t)
-                        } else {
-                            tapFlashIndex = nil
-                        }
-                    }
-                }
-                if pillOpacity <= 0.001, configuration.behavior.interaction.showsHoverBackground, hoveredIndex == i {
-                    pillOpacity = 0.07
-                }
                 #if os(macOS)
                 let pillFrame = groupBounds.insetBy(dx: 8, dy: 1)
                 #elseif os(iOS)
@@ -1282,7 +1320,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 group.presentationOpacity = groupOpacity
                 group.presentationBounds = groupBounds
                 group.hoverPill = pillOpacity > 0.001 ? pillFrame : nil
-                group.hoverOpacity = Double(pillOpacity)
+                group.hoverOpacity = pillOpacity
                 group.isHovered = pillOpacity > 0.001 && hoveredIndex == i
             } else {
                 group.presentationOpacity = 0
@@ -1291,10 +1329,15 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             if group.isVisible {
                 group.main.ensureContent(config: configuration, now: now)
                 group.background?.ensureContent(config: configuration, now: now)
+                let timing = rowTiming(at: i)
+                let cadence = springEnabled
+                    ? configuration.rowCadence(interLineGap: timing.gap, cueInterval: timing.interval).duration : 1
                 group.main.update(
                     now: now,
                     media: animationTime,
-                    floatTime: floatTime,
+                    sweepTime: sweepTime,
+                    floatTime: media,
+                    cadence: cadence,
                     active: group.active,
                     alpha: group.alpha,
                     background: prepared.indices.contains(i) ? prepared[i].main.isBackground : false,
@@ -1312,19 +1355,23 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     let mainTop = mainY + (mainHeight - mainHeight * ms) / 2
                     let mainBottom = mainTop + mainHeight * ms
                     let by = bgFirst
-                        ? mainTop - group.layout.gap - background.layout.height * bs
+                        ? mainTop - group.layout.gap - background.layout.height * backingScale
                         : mainBottom + group.layout.gap
-                    group.backgroundPosition = CGPoint(x: x, y: by)
-                    group.backgroundOpacity = reveal
+                    group.backgroundPosition = CGPoint(x: x, y: by + slide)
                     background.presentationAnchor = CGPoint(x: duet ? 1 : 0, y: 0)
                     background.presentationPosition = CGPoint(x: duet ? background.layout.width : 0, y: 0)
-                    background.presentationScale = bs
+                    background.presentationScale = backingScale
+                    group.backgroundOpacity = min(group.backgroundOpacity, alphaTarget * alphaTarget)
                     background.opacity = 1
+                    let end = prepared[i].background?.range.resolvedEnd ?? prepared[i].range.resolvedEnd
+                    let backingTime = min(media, end)
                     background.update(
                         now: now,
-                        media: animationTime,
-                        floatTime: floatTime,
-                        active: group.active,
+                        media: backingTime,
+                        sweepTime: min(backingTime + sweepAdvance, end),
+                        floatTime: backingTime,
+                        cadence: cadence,
+                        active: group.active && media < end,
                         alpha: group.alpha,
                         background: true,
                         config: configuration,
@@ -1332,9 +1379,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                         reduceMotion: reduceMotion,
                         playing: clock.isPlaying,
                         seek: seek,
-                        highlightHold: highlightHold,
-                        preserveHighlight: parallelHighlight,
-                        presentationExitTime: group.presentationExitTime
+                        highlightHold: false,
+                        preserveHighlight: false,
+                        presentationExitTime: group.exitTime
                     )
                 }
             } else {
@@ -1344,8 +1391,18 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                     group.background?.discardContent()
                 }
             }
-            frames.append(.init(index: i, y: y, height: heights[i], scale: ms, backgroundScale: bs, backgroundSlide: 0, opacity: groupOpacity, blur: blur, active: group.active, maskPosition: group.main.renderedCursor))
-            if target + layoutHeights[i] >= 0 && !seekCascade { stagger += baseDelay; if i >= focus { baseDelay /= 1.05 } }
+            frames.append(.init(index: i, y: y, height: heights[i], scale: ms, backgroundScale: backingScale, backgroundSlide: slide, opacity: groupOpacity, blur: blur, active: group.active, maskPosition: group.main.renderedCursor))
+            if target + layoutHeights[i] >= 0 && !animatedCascade {
+                if i < focus - 1 {
+                    stagger = min(stagger + rowInterval * 0.2, rowInterval * 0.4)
+                } else {
+                    stagger += baseDelay
+                    if i >= focus { baseDelay /= 1.05 }
+                }
+            }
+        }
+        if returnSpring != nil, groups.allSatisfy({ $0.y.settled(now) }) {
+            returnSpring = nil
         }
         if runningEntryAnimation != nil,
            groups.allSatisfy({ $0.y.settled(now) && $0.scale.settled(now) }) {
@@ -1369,7 +1426,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             return normalOrigin + anchorHeight / 2 - interaction.offset - focusOffset
         }()
         let interludeFrame: LyricsInterludeFrame?
-        if shouldInsertInterludeGap {
+        if showsMarker {
             interludeFrame = updateDots(
                 snapshot,
                 media: media,
@@ -1423,6 +1480,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             glowColor: palette.emphasisGlow,
             glowSourceRadius: configuration.resolvedGlowSourceRadius,
             glowReach: configuration.resolvedGlowReach,
+            glowTransition: configuration.resolvedGlowTransition,
+            glowFalloff: configuration.resolvedGlowFalloff,
             glowExposure: Float(configuration.resolvedGlowExposure),
             hostTime: now,
             hoverCornerRadius: Self.hoverCornerRadius,
@@ -1430,10 +1489,17 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             surfaceBlend: effectiveSurfaceBlend
         )
         let renderSnapshot = LyricsSceneComposer.snapshot(groups: groups, description: description, atlas: glyphAtlas)
-        surface?.remember(description, snapshot: renderSnapshot)
-        blurredIndices = frames.filter { $0.blur > 0.01 }.map(\.index)
-        glowGlyphCount = renderSnapshot.glowGlyphs.count
-        if !bounds.isEmpty { submit(renderSnapshot) }
+        // Keep the last complete drawable until all visible masks are ready.
+        // Offscreen prefetches and failed glyphs must not block presentation.
+        waitingForVisibleGlyphs = updatingTypography && renderSnapshot.hasPendingGlyphs
+            && surface?.lastSnapshot?.size == bounds.size && (surface?.lastSnapshot?.glyphCount ?? 0) > 0
+        if !waitingForVisibleGlyphs {
+            surface?.remember(description, snapshot: renderSnapshot)
+            blurredIndices = frames.filter { $0.blur > 0.01 }.map(\.index)
+            glowGlyphCount = renderSnapshot.glowGlyphs.count
+            if !bounds.isEmpty { submit(renderSnapshot) }
+            if !reflowInProgress && !layoutDirty { updatingTypography = false }
+        }
 
         if let changedOutroState {
             onOutroStateChange?(changedOutroState)
@@ -1502,6 +1568,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             glowColor: resolvedPalette.emphasisGlow,
             glowSourceRadius: configuration.resolvedGlowSourceRadius,
             glowReach: configuration.resolvedGlowReach,
+            glowTransition: configuration.resolvedGlowTransition,
+            glowFalloff: configuration.resolvedGlowFalloff,
             glowExposure: Float(configuration.resolvedGlowExposure),
             hostTime: CACurrentMediaTime(),
             hoverCornerRadius: Self.hoverCornerRadius,

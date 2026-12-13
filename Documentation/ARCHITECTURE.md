@@ -100,7 +100,7 @@ GroupNode
 
 ## 4. 动效状态机
 
-- **滚动弹簧**：默认按 `springDuration`、`springBounce` 与当前活跃行的实际折行数动态缩放时长（`motion.dynamicSpringDuration`），切行时单行紧凑、多行从容；也可通过 `positionSpring` 完全接管物理参数。
+- **滚动弹簧**：默认按 `springDuration`、`springBounce` 与相邻主句的停顿和切行间隔调节时长（`motion.dynamicSpringDuration`）。每行的缩放和焦点亮度跟随位移弹簧。可通过 `customPositionSpring` 接管物理参数。
 - **重音与辉光**：长音节按时间包络驱动上浮、缩放与辉光，退场时归零恢复恒等变换。
 - **间奏呼吸**：长间隙渲染三点呼吸指示器；开启 `motion.focusInterludeSlot` 时可将已唱完的上一行向上推离焦点，由间奏点占据主焦点位。
 - **双向点击级联**：点击任意歌词行触发 `.cascade` 时，从首个可见行起按 `motion.clickStagger` 逐行跟进，向上跳转与向下跳转均保持连贯。

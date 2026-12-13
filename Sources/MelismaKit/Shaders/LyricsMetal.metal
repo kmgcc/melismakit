@@ -165,11 +165,17 @@ static inline float3 lyrics_set_saturation(float3 color, float s) {
     return float3(0.0);
 }
 
+// CGBlendMode.plusLighter on an opaque canvas. Both arguments are in
+// display space and the source already includes coverage.
+static inline float3 lyrics_plus_lighter(float3 dst, float3 source)
+{
+    return min(float3(1.0), dst + source);
+}
+
 /// Separable + non-separable blend functions, matching `compositeInk`.
 static inline float3 lyrics_blend_rgb(float3 d, float3 s, int mode)
 {
     switch (mode) {
-        case 1: return min(float3(1.0), d + s);                 // plusLighter
         case 2: return max(float3(0.0), d + s - 1.0);           // plusDarker
         case 3: return d + s - d * s;                           // screen
         case 4: return select(2.0 * d * s, 1.0 - 2.0 * (1.0 - d) * (1.0 - s), d >= 0.5); // overlay
@@ -217,7 +223,7 @@ static inline float4 lyrics_blend_over(float4 dst, float4 src, int mode)
     // The canvas target is opaque: every path returns display space color at
     // unit alpha, and transparency is carried by the layers drawn before it.
     if (mode == 1) {
-        const float3 additive = min(float3(1.0), d + s * sa);
+        const float3 additive = lyrics_plus_lighter(d, s * sa);
         return float4(lyrics_gamma_to_linear(additive), 1.0);
     }
     const float3 blended = lyrics_blend_rgb(d, s, mode);
@@ -318,7 +324,7 @@ fragment float4 lyrics_blur_composite(GlyphVaryings in [[stage_in]],
 
 struct ShapeUniforms {
     float4 color;   // straight linear rgb, alpha
-    float4 params;  // x: corner radius, y: shape (0 rounded rect, 1 circle), z: opacity
+    float4 params;  // x: radius, y: circle flag, z: opacity, w: device pixel in points
 };
 
 // MARK: - Per-row Gaussian blur
@@ -399,22 +405,26 @@ fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
     const float3 tint = light.rgb / light.a;
     const float3 dst = max(framebuffer.rgb / max(framebuffer.a, 1e-5), float3(0.0));
 
-    // Approximate perceptual contrast with a square root. The toe keeps
-    // weak tails proportional to emitted energy even over black pixels.
-    const float toe = 0.055;
-    const float peak = max3(tint.r, tint.g, tint.b);
-    // Dark palettes can cast a soft shadow. A luminous tint only lifts
-    // channels, leaving an already bright lyric stroke intact.
-    const float3 limit = peak < 0.10 ? min(dst, tint) : max(dst, tint);
-    const float3 start = sqrt(dst + toe);
-    const float3 delta = sqrt(limit + toe) - start;
-    const float room = abs(lyrics_luminance(delta));
+    // Dark ink palettes use a shadow rather than a light emitter.
+    if (max3(tint.r, tint.g, tint.b) < 0.10) {
+        const float toe = 0.055;
+        const float3 start = sqrt(dst + toe);
+        const float3 delta = sqrt(min(dst, tint) + toe) - start;
+        const float room = abs(lyrics_luminance(delta));
+        const float3 shadow = start + delta * (strength / (max(room, 0.10) + strength / 0.75));
+        return float4(max(float3(0.0), shadow * shadow - toe) * framebuffer.a, framebuffer.a);
+    }
 
-    // Reserve headroom and roll into it smoothly. Outside the core this
-    // approaches the same contrast gain on both dim and bright backdrops.
-    const float gain = strength / (max(room, 0.10) + strength / 0.75);
-    const float3 lifted = start + delta * gain;
-    return float4(max(float3(0.0), lifted * lifted - toe) * framebuffer.a, framebuffer.a);
+    // Display-space plusLighter, like the surface blend. Attenuate the
+    // emitter as local brightness rises, independently of the ink mode.
+    const float3 base = lyrics_linear_to_gamma(dst);
+    const float brightness = saturate(lyrics_luminance(base));
+    const float headroom = (1.0 - brightness) * (1.0 - 0.45 * brightness);
+    // A single scalar shoulder preserves the tint of the emitted light.
+    // Only Plus Lighter clamps individual channels at the display limit.
+    const float gain = headroom * (5.2 * strength / (1.0 + 6.7 * strength));
+    const float3 emission = lyrics_linear_to_gamma(tint) * gain;
+    return float4(lyrics_gamma_to_linear(lyrics_plus_lighter(base, emission)) * framebuffer.a, framebuffer.a);
 }
 
 // MARK: Offscreen capture
@@ -436,14 +446,16 @@ static inline float4 lyrics_sdf_ink(GlyphVaryings in, constant ShapeUniforms &un
 {
     const float2 halfSize = in.size * 0.5;
     const float2 p = in.local - halfSize;
-    float distance;
+    float distance, aa;
     if (uniforms.params.y > 0.5) {
-        distance = length(p) - min(halfSize.x, halfSize.y);
+        distance = length(p) - uniforms.params.x;
+        // Isotropic edge width keeps diagonals as sharp as the four poles.
+        aa = 0.75 * uniforms.params.w;
     } else {
         const float2 q = abs(p) - max(halfSize - uniforms.params.x, float2(0.0));
         distance = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - uniforms.params.x;
+        aa = max(fwidth(distance), 1e-5);
     }
-    const float aa = max(fwidth(distance), 1e-5);
     const float coverage = 1.0 - smoothstep(-aa, aa, distance);
     return float4(uniforms.color.rgb, uniforms.color.a * coverage * uniforms.params.z);
 }

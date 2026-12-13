@@ -55,14 +55,14 @@
     1. 长尾奏（如 45s >= 10s）：末句高亮落定即进 `.fadingOut`（默认 `hideDelay = 0`）→ 上移弹簧按 `motion.outroExitDuration`（默认 `0.5s`）移出视口、随后进 `.hidden`；配置 `hideDelay` 时按额外停留延后；
     2. 短尾奏（如 5s < 10s）：保持 `.lyricsEnded` + `.visible`，绝不触发淡出；
     3. 阈值边界（`9.99s` 不触发、`10.00s` 触发）；
-    4. 最后一句含更晚结束的伴唱/对唱：按更晚声部结束时间起算，绝不提前隐藏；
+    4. 最后一句含更晚结束的伴唱/对唱：没有后续歌词时保留最后的伴唱或独立对唱，按实际结束时间起算；
     5. 末行未闭合（`end == nil`）或 `mediaDuration == nil` 或空文档：绝不误触发；
     6. 动态补充 `setMediaDuration(_:)`：加载后补充足够长总时长立即重算生效，不重载文档不重排；
     7. 尾奏 `.hidden` / `.fadingOut` 中用户手动滚动：平滑恢复 `.revealedByUser`，浏览结束后按播放态重新淡出；
     8. Seek 回歌词区：平滑恢复 `.visible`；直接 Seek 进尾奏隐藏段：直接定位 `.hidden` 无闪烁；
     9. 暂停/恢复、连续 Seek、实时关闭 `outro.autoHide`：无状态跳变或闪烁；
     10. 切歌 `install(document:)` / `clear()`：完整重置尾奏状态，不影响新歌入场动画；
-    11. 视觉提前量 / `bridgeShortGap` / `leadIn` 绝不污染尾奏长度判定；
+    11. 歌词整体偏移 / `bridgeShortGap` / `leadIn` 绝不污染尾奏长度判定；
     12. `onOutroStateChange` 仅状态切换时边缘触发，绝不每帧重复回调；
   - **跨平台交互**：macOS `onUserScroll` 完整 `.began / .changed / .ended`、macOS 与 iOS 双端 `onLongPress`、`contextMenuProvider` 行上下文 vs 空白处；
   - **SwiftUI 零重绘**：`LyricsController.synchronize` 推送 100 次时间样本，宿主 `body` 重算计数增量为 `0`。

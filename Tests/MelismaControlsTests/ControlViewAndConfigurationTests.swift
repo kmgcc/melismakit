@@ -164,6 +164,83 @@ final class ControlViewAndConfigurationTests: XCTestCase {
         #endif
     }
 
+    func testIndependentTransportSpringGroups() {
+        let defaults = ControlMotionConfiguration.standard
+        XCTAssertEqual(ControlMotionConfiguration.tuned(), defaults)
+        for delta in [-0.20, 0.20] {
+            func shifted(_ spring: ControlSpringParameters) -> ControlSpringParameters {
+                .init(duration: spring.duration + delta, bounce: spring.bounce + delta)
+            }
+            let play = ControlMotionConfiguration.tuned(playPause: shifted(defaults.symbolEnter))
+            XCTAssertEqual(play.skipPress ?? play.press, defaults.press)
+            XCTAssertEqual(play.skipCancel ?? play.cancel, defaults.cancel)
+            XCTAssertEqual(play.skipRelease, defaults.skipRelease)
+            XCTAssertEqual(play.skipRelay, defaults.skipRelay)
+            XCTAssertEqual(play.symbolExit.bounce, defaults.symbolExit.bounce + delta, accuracy: 1e-6)
+
+            let skip = ControlMotionConfiguration.tuned(skipRelease: shifted(defaults.skipRelease))
+            XCTAssertEqual(skip.press, defaults.press)
+            XCTAssertEqual(skip.cancel, defaults.cancel)
+            XCTAssertEqual(skip.symbolEnter, defaults.symbolEnter)
+            XCTAssertEqual(skip.skipRelay, defaults.skipRelay)
+            XCTAssertEqual((skip.skipPress ?? skip.press).duration / defaults.press.duration,
+                           skip.skipRelease.duration / defaults.skipRelease.duration, accuracy: 1e-6)
+            XCTAssertEqual((skip.skipCancel ?? skip.cancel).bounce, defaults.cancel.bounce + delta, accuracy: 1e-6)
+
+            var relay = defaults
+            relay.skipRelay = shifted(defaults.skipRelay)
+            XCTAssertEqual(ControlMotionConfiguration.tuned(skipRelay: relay.skipRelay), relay)
+        }
+    }
+
+    func testOptionalPressHighlightFollowsButtonSpringsAndCancellation() throws {
+        let play = PlayPauseButtonView(isPlaying: false) {}
+        XCTAssertNil(play.support.highlightLayer)
+        var config = ControlConfiguration.standard
+        config.style.showsPressHighlight = true
+        config.motion.reduceMotionBehavior = .ignore
+        config.motion.press.duration = 0.27
+        config.motion.symbolEnter.duration = 0.54
+        play.configuration = config
+        let point = CGPoint(x: config.metrics.hitSize / 2, y: config.metrics.hitSize / 2)
+        let circle = try XCTUnwrap(play.support.highlightLayer)
+        XCTAssertEqual(circle.position, play.stageLayer.position)
+        XCTAssertEqual(circle.cornerRadius * 2, circle.bounds.width)
+        XCTAssertEqual(circle.bounds.width, config.metrics.hitSize)
+        XCTAssertLessThanOrEqual(circle.bounds.width, config.metrics.hitSize + config.metrics.spacing)
+        XCTAssertEqual(circle.opacity, 0)
+        play.simulatePointerDown(at: point)
+        XCTAssertEqual(circle.opacity, 1)
+        let press = try XCTUnwrap(circle.animation(forKey: "press.opacity") as? CASpringAnimation)
+        XCTAssertEqual(press.duration, ControlSpring(parameters: config.motion.press).coreAnimationSettlingDuration(), accuracy: 0.001)
+        play.simulatePointerUp(at: point)
+        XCTAssertEqual(circle.opacity, 0)
+        let release = try XCTUnwrap(circle.animation(forKey: "press.opacity") as? CASpringAnimation)
+        let fade = ControlSpringParameters(duration: config.motion.symbolEnter.duration * 1.65, bounce: 0)
+        XCTAssertEqual(release.duration, ControlSpring(parameters: fade).coreAnimationSettlingDuration(), accuracy: 0.001)
+        play.simulatePointerDown(at: point)
+        play.simulatePointerMoved(to: CGPoint(x: -100, y: -100))
+        XCTAssertEqual(circle.opacity, 0)
+        play.configuration.style.showsPressHighlight = false
+        XCTAssertNil(play.support.highlightLayer)
+        XCTAssertNil(circle.superlayer)
+
+        for direction in [SkipDirection.previous, .next] {
+            let skip = SkipButtonView(direction: direction, configuration: config) {}
+            let highlight = try XCTUnwrap(skip.support.highlightLayer)
+            XCTAssertEqual(highlight.bounds, circle.bounds)
+            skip.simulatePointerDown(at: point)
+            XCTAssertEqual(highlight.opacity, 1)
+            skip.simulatePointerUp(at: point)
+            XCTAssertEqual(highlight.opacity, 0)
+            skip.simulatePointerDown(at: point)
+            skip.isEnabled = false
+            XCTAssertEqual(highlight.opacity, 0)
+            skip.prepareForDismantle()
+            XCTAssertNil(highlight.animationKeys())
+        }
+    }
+
     // MARK: - PlayPauseButtonView Behavior
 
     func testPlayPauseButton40msHandoffRapidReversalAndSlopCancel() {
@@ -319,6 +396,30 @@ final class ControlViewAndConfigurationTests: XCTestCase {
     }
 
     // MARK: - SkipButtonView Behavior
+
+    func testSkipReboundCompletesQuickTapWithoutRepressingHeldButton() throws {
+        let motion = ControlMotionConfiguration.standard
+        let spring = ControlSpring(parameters: motion.skipRelease)
+        let target = Double(motion.skipPressScale)
+        for start in [1.0, 0.97, target] {
+            let animation = spring.skipRebound(from: start, pressedScale: target)
+            let scales = try XCTUnwrap(animation.values as? [Double])
+            XCTAssertEqual(scales.first, start)
+            XCTAssertEqual(scales.last, 1)
+            XCTAssertEqual(try XCTUnwrap(scales.min()), target, accuracy: 0.02)
+            XCTAssertEqual(try XCTUnwrap(scales.max()), 1.02, accuracy: 0.01)
+            if start == target {
+                XCTAssertGreaterThan(scales[1], start)
+            } else {
+                XCTAssertLessThan(scales[1], start)
+            }
+        }
+        for direction in SkipDirection.allCases {
+            let arrows = SkipRelayGeometry.poses(progress: 0.5, stageSize: 46, direction: direction)
+            XCTAssertTrue(arrows.allSatisfy { $0.opacity > 0 })
+            XCTAssertLessThan(arrows[2].scale, arrows[0].scale)
+        }
+    }
 
     func testSkipButtonRelayDirectionRapidTapAndReduceMotion() {
         var motion = ControlMotionConfiguration.standard

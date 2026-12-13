@@ -19,6 +19,7 @@ public final class LyricsController {
     private var pendingMediaDuration: Double?
     private var pendingTime: Double = 0
     private var pendingPlaying: Bool = false
+    private var pendingRate: Double = 1
     private var pendingHostTime: Double = 0
     private var hasPendingState = false
     private var lastKnownOutroState = LyricsOutroState()
@@ -45,6 +46,7 @@ public final class LyricsController {
         if view === lyricsView { return }
         view = lyricsView
         if hasPendingState {
+            lyricsView.playbackRate = pendingRate
             if let doc = pendingDocument {
                 lyricsView.install(
                     document: doc,
@@ -126,20 +128,24 @@ public final class LyricsController {
         view?.setMediaDuration(duration)
     }
 
+    /// Supply the current positive playback rate on each sample, including seeks.
+    /// Between samples the display clock extrapolates in media seconds per host second.
     @discardableResult
     public func synchronize(
         time: Double,
         playing: Bool,
+        rate: Double = 1,
         seek: Bool = false,
         motion: LyricsSeekMotion = .immediate,
         hostTime: Double = CACurrentMediaTime()
     ) -> Double {
         pendingTime = time
         pendingPlaying = playing
+        pendingRate = rate
         pendingHostTime = hostTime
         hasPendingState = true
         if let view {
-            return view.synchronize(time: time, playing: playing, seek: seek, motion: motion, hostTime: hostTime)
+            return view.synchronize(time: time, playing: playing, rate: rate, seek: seek, motion: motion, hostTime: hostTime)
         }
         return time.isFinite ? max(0, time) : 0
     }

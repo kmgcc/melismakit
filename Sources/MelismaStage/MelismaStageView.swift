@@ -23,6 +23,8 @@ import QuartzCore
 /// step per frame.
 @MainActor
 public final class MelismaStageView: NSView {
+    public override var isFlipped: Bool { true }
+
     /// The lyrics surface. Attach a `LyricsController` or drive it directly.
     public let lyricsView = LyricsView(frame: .zero)
 
@@ -39,6 +41,7 @@ public final class MelismaStageView: NSView {
     public var stageConfiguration: MelismaStageConfiguration {
         get { configurationState }
         set {
+            if configurationState.lyricsFrame != newValue.lyricsFrame { needsLayout = true }
             configurationState = newValue
             backdropPass?.configuration = .init(
                 frameStride: newValue.backdropFrameStride,
@@ -116,7 +119,8 @@ public final class MelismaStageView: NSView {
 
     public override func layout() {
         super.layout()
-        lyricsView.frame = bounds
+        lyricsView.compositeCanvasSize = configurationState.lyricsFrame == nil ? nil : bounds.size
+        lyricsView.frame = configurationState.lyricsFrame ?? bounds
         lyricsView.layoutSubtreeIfNeeded()
     }
 
@@ -158,6 +162,7 @@ public final class MelismaStageView: UIView {
     public var stageConfiguration: MelismaStageConfiguration {
         get { configurationState }
         set {
+            if configurationState.lyricsFrame != newValue.lyricsFrame { setNeedsLayout() }
             configurationState = newValue
             backdropPass?.configuration = .init(
                 frameStride: newValue.backdropFrameStride,
@@ -236,7 +241,8 @@ public final class MelismaStageView: UIView {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        lyricsView.frame = bounds
+        lyricsView.compositeCanvasSize = configurationState.lyricsFrame == nil ? nil : bounds.size
+        lyricsView.frame = configurationState.lyricsFrame ?? bounds
         lyricsView.setNeedsLayout()
     }
 
@@ -266,14 +272,19 @@ public struct MelismaStageConfiguration {
     /// 30 fps backdrop, and 120 fps lyrics with a 60 fps backdrop.
     public var backdropFrameStride: Int
     public var isPlaying: Bool
+    /// Lyrics layout and hit-testing area in top-left stage points. The
+    /// backdrop always covers the stage. Defaults to the full stage.
+    public var lyricsFrame: CGRect?
 
     public init(
         backdrop: BackdropConfiguration = .standard,
         backdropFrameStride: Int = 2,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        lyricsFrame: CGRect? = nil
     ) {
         self.backdrop = backdrop
         self.backdropFrameStride = max(1, backdropFrameStride)
         self.isPlaying = isPlaying
+        self.lyricsFrame = lyricsFrame
     }
 }

@@ -113,18 +113,25 @@ final class GlyphAtlas: @unchecked Sendable {
 
     /// Returns the atlas slot for a glyph, scheduling its rasterisation when missing.
     func reserve(_ placement: GlyphPlacement, scale: Double) -> Slot? {
+        var pending = false
+        return reserve(placement, scale: scale, hasPendingGlyphs: &pending)
+    }
+
+    func reserve(_ placement: GlyphPlacement, scale: Double, hasPendingGlyphs: inout Bool) -> Slot? {
         let lookup = Self.key(placement, scale: scale)
         lock.lock()
         if let slot = slots[lookup] {
             lock.unlock()
             return slot
         }
-        let shouldSchedule = !pendingKeys.contains(lookup) && !failedKeys.contains(lookup)
+        let failed = failedKeys.contains(lookup)
+        let shouldSchedule = !failed && !pendingKeys.contains(lookup)
         if shouldSchedule {
             pendingKeys.insert(lookup)
             pending.append(Job(generation: epoch, key: lookup, placement: placement, scale: scale))
         }
         lock.unlock()
+        if !failed { hasPendingGlyphs = true }
         if shouldSchedule { scheduleBackgroundDrain() }
         return nil
     }
@@ -329,6 +336,6 @@ final class GlyphAtlas: @unchecked Sendable {
         let font = placement.font
         // Quantise the scale so a 0.001 jitter cannot re-rasterise a whole song.
         let quantisedScale = (scale * 100).rounded() / 100
-        return "\(CTFontCopyPostScriptName(font))|\(CTFontGetSize(font))|\(quantisedScale)|\(placement.text)"
+        return "\(CTFontCopyPostScriptName(font))|\(CFHash(font))|\(CTFontGetSize(font))|\(quantisedScale)|\(placement.text)"
     }
 }

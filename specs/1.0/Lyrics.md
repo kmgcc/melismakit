@@ -42,9 +42,8 @@
 | 0.5.x 符号 | 1.0 归属与重构 |
 |---|---|
 | `coverBlurRenderLayer`（`.full / .base / .highlight`） | `appearance.compositing.renderPass: LyricsRenderPass`（`.all / .base / .highlight`） |
-| `coverBlurHideActiveMainLine` | `appearance.compositing.hidesActiveMainLine: Bool` |
 | `blendMode` + `channelBlend` | `appearance.compositing.surfaceBlendMode`（显式标注 macOS 图层混合语义）+ `appearance.compositing.channelBlend`（双端软件预乘通道混合） |
-| `timing.trackOffset` / `globalAdvance` / `seekOffset` | 保留各自独立语义并厘清命名：`behavior.timing.trackOffset`、`behavior.timing.visualAdvance`、`behavior.timing.seekOffset` |
+| `timing.trackOffset` / `globalAdvance` / `seekOffset` | 前两项相减合并为 `behavior.timing.trackOffset`，点击跳转仍用 `behavior.timing.seekOffset` |
 | `onSeek: (Double) -> Void` | 升级为富上下文 `onLineTap: (LyricsLineTapEvent) -> Void` |
 | `contextMenuItems: () -> [MenuItem]` | 升级为带行上下文的 `contextMenuProvider: (LyricsMenuContext) -> [MelismaPlatformMenuItem]` |
 | `bottomText`（硬编码 `white(alpha: 0.3)`） | `content.footerText` + 走 `appearance.palette.footer` 语义色 |
@@ -201,8 +200,6 @@ public struct LyricsCompositing: Equatable, Hashable, Sendable {
     public var surfaceBlendMode: LyricsBlendMode = .normal
     /// 字形内部墨水通道预乘混合（macOS 与 iOS 双端均生效）。
     public var channelBlend = LyricsChannelBlend()
-    /// 在 `.base` 通道中隐藏当前活跃主行，交由独立 `.highlight` 表面绘制。
-    public var hidesActiveMainLine: Bool = false
 }
 
 public struct Appearance: Equatable, Sendable {
@@ -238,8 +235,8 @@ public struct Motion: Equatable, Sendable {
     /// 位置弹簧感知基准时长（秒），钳制 `0.2...1.5`。
     public var springDuration: Double = 0.50
     /// 位置弹簧弹性系数，钳制 `-0.25...3.25`。
-    public var springBounce: Double = 0.55
-    /// 按相邻行停顿间隔动态缩放位置弹簧时长与阻尼。
+    public var springBounce: Double = 0.60
+    /// 按相邻主句的停顿和切行间隔调节弹簧时长与阻尼。行缩放与位移同步，逐字上浮与强调辉光随节奏调整。
     public var dynamicSpringDuration: Bool = true
     /// 高级：底层物理弹簧覆盖；非 `nil` 时接管 `springDuration`/`springBounce` 且不参与动态缩放。
     public var customPositionSpring: SpringParameters? = nil
@@ -247,9 +244,9 @@ public struct Motion: Equatable, Sendable {
     public var resizeSpring = SpringParameters(mass: 1, damping: 22, stiffness: 120, isSoft: true)
     /// 点击跳转双向级联逐行启动间隔（秒），钳制 `0...0.25`。
     public var clickStagger: Double = 0.055
-    /// 伴唱行展开/收缩过渡时长（秒），钳制 `0.05...1.5`。
+    /// 伴唱过渡基准（秒），展开用时至少 110%，收拢用时 85%，淡出用时 60%，缩放跟随主行，钳制 `0.05...1.5`。
     public var backgroundTransition: Double = 0.35
-    /// 歌中间奏期间将已唱完的上一行推出焦点，由间奏点占据主焦点位。
+    /// 歌中间奏点继承上一句的展开高度。已唱完的歌词上移，下方歌词保持原位，直到下一句按时间轴进入焦点。间奏点淡出不提前释放占位。
     public var focusesInterludeSlot: Bool = true
     /// 行退场高亮淡出时长（秒），钳制 `0...1.5`。
     public var exitFade: Double = 0.15
@@ -293,19 +290,20 @@ public struct Effects: Equatable, Sendable {
     /// 播放时缩小非焦点行。
     public var isInactiveRowScaleEnabled: Bool = true
     /// 非焦点行相对焦点行的大小，钳制 `0.80...1.0`；`1.0` 时两行同高。
-    public var inactiveRowScale: Double = 0.97
+    public var inactiveRowScale: Double = 0.98
     /// 长音节重音缩放与上浮。
     public var isEmphasisEnabled: Bool = true
+    /// 默认按词块强调。关闭后按原始独立时间片判断长音。
+    public var groupsEmphasisByWord: Bool = true
     /// 长音节重音辉光。
     public var isGlowEnabled: Bool = true
-    /// 辉光半径倍率，钳制 `0...3.0`。
+    /// 扩散，联动核心与外围的衰减，钳制 `0...3`。
     public var glowRadiusScale: Double = 1.0
-    public var glowSourceRadius: Double = 2
-    public var glowReach: Double = 150
-    public var glowExposure: Double = 2.6
+    /// 发光强度，钳制 `0...6`。
+    public var glowExposure: Double = 5.0
 }
 ```
-> 影响级：`wordFadeWidth` / `isEmphasisEnabled` → `layout`；其余 → `visual`。
+> 影响级：`wordFadeWidth` / `isEmphasisEnabled` / `groupsEmphasisByWord` → `layout`；其余 → `visual`。
 
 #### 6. `Content`（副行、语言、遮蔽与页脚）
 
@@ -346,8 +344,8 @@ public struct TimingBehavior: Equatable, Sendable {
     public var advanceStrategy: LyricsAdvanceStrategy = .adaptive
     /// 单曲静态校准偏移（秒，钳制 `-20...20`）；正值延迟歌词，负值提前。
     public var trackOffset: Double = 0
-    /// 全局视觉提前量（秒，钳制 `-5...5`）；仅作用于展示时间线，不叠加进点击跳转回传。
-    public var visualAdvance: Double = 0
+    /// 连续扫亮单独提前量（秒，钳制 `-2...2`），正值提前，负值延后，不参与切行或跳转。
+    public var highlightAdvance: Double = 0
     /// 仅作用于点击跳转回传时间的单曲偏移（秒）。
     public var seekOffset: Double = 0
     /// 相邻近切换行提前量（秒），钳制 `0...2.0`。
@@ -355,11 +353,13 @@ public struct TimingBehavior: Equatable, Sendable {
     /// 判定“近切换”的行间间隙阈值（秒），钳制 `0...1.0`。
     public var nearSwitchGap: Double = 0.16
     /// 短间隙桥接上限（秒，钳制 `0...3.5`）；即使 `isLeadInEnabled == false` 也生效，避免行间短呼吸闪灰。
-    public var bridgeShortGap: Double = 0
+    public var bridgeShortGap: Double = 1.0
     /// 并行前景行结束后保留高亮直至整组结束。
     public var preservesCompletedParallelHighlight: Bool = true
+    /// 允许伴唱继续至下一句的实际焦点时间。
+    public var backgroundYieldsToNextLine: Bool = true
     /// 词间空隙有界前向预测上限（秒），钳制 `0...0.5`。
-    public var highlightAnticipation: Double = 0.12
+    public var highlightAnticipation: Double = 0.20
 }
 
 public struct InteractionBehavior: Equatable, Sendable {
@@ -399,7 +399,7 @@ public struct Performance: Equatable, Sendable {
     /// 字形位图缓存字节预算，钳制 `512 KB ... 64 MB`。
     public var cacheBudgetBytes: Int = 6 * 1024 * 1024
     /// 视口外预渲染范围（pt），钳制 `0...1200`。
-    public var overscan: Double = 300
+    public var overscan: Double = 100
     /// 相对屏幕 backing scale 的栅格倍率，钳制 `0.35...1.0`。
     public var renderScale: Double = 1.0
     /// 帧率上限（Hz）；`0` 跟随设备原生刷新率（含 120 Hz ProMotion）。
@@ -486,14 +486,14 @@ public struct LyricsOutroState: Equatable, Hashable, Sendable {
 
 1. **纯粹源时间判定（零视觉偏移污染）**：
    - `effectiveMediaDuration = hostMediaDurationOverride ?? document.mediaDuration`；
-   - `lyricEnd = document.reliableLyricEndTime`（已涵盖所有主行、对唱与伴唱的最大可靠闭合结束时间）；
+   - `lyricEnd = document.reliableLyricEndTime`（包含末句伴唱与独立对唱的可靠结束时间）；
    - **前置守卫**：以下任一条件不成立时，绝不触发尾奏隐藏（保持 `.visible`）：
      - `config.behavior.outro.autoHide == true`
      - `!document.isEmpty`
      - `effectiveMediaDuration != nil && effectiveMediaDuration!.isFinite && effectiveMediaDuration! > 0`
      - `lyricEnd != nil`（若最后一句是 `end == nil` 的未闭合 LRC 行，`reliableLyricEndTime` 为 `nil`，安全跳过）
      - `outroDuration = effectiveMediaDuration! - lyricEnd! >= config.behavior.outro.minimumDuration`
-   - 上述计算**严禁使用** `visualAdvance`、`leadIn`、`bridgeShortGap`、布局高度或弹簧时长。
+   - 上述计算**严禁使用** `trackOffset`、`highlightAdvance`、`leadIn`、`bridgeShortGap`、布局高度或弹簧时长。
 2. **动态补充媒体总时长**：
    - `LyricsView.setMediaDuration(_ duration: Double?)` 与 `LyricsController.setMediaDuration(_ duration: Double?)` 允许宿主在音频加载完成后随时补充或修正总时长，立即重算尾奏资格与状态，**不重载文档、不触发排版、不打断当前动画**。
 3. **退场与恢复时序**：
@@ -745,12 +745,12 @@ Sources/MelismaKit/
 | 窗口面板透明表面（`surface = .window`） | 默认 `compositing = LyricsCompositing()` | 无损 |
 | 艺术化全屏 / 避让实色合成（`artisticFullscreen` / `fullscreenLyricDodgeMode`） | `compositing.isOpaqueSurface = true` + 宿主自定义 `palette` | 无损 |
 | Apple 风格全屏 | `compositing.isOpaqueSurface = true` + `layout.focusAnchor = .top` + 宿主 `palette` | 无损 |
-| 双层封面模糊（底面 `coverBlurRenderLayer = .base` + 隐藏活跃主行 + 抑制辉光 + `plusLighter/plusDarker`） | `compositing.renderPass = .base`、`compositing.hidesActiveMainLine = true`、`compositing.isOpaqueSurface = true`、`compositing.surfaceBlendMode = .plusLighter / .plusDarker` | 无损 |
+| 双层封面模糊（底面 `coverBlurRenderLayer = .base` + 抑制辉光 + `plusLighter/plusDarker`） | `compositing.renderPass = .base`、`compositing.isOpaqueSurface = true`、`compositing.surfaceBlendMode = .plusLighter / .plusDarker` | 无损 |
 | 双层封面模糊（高亮面 `coverBlurRenderLayer = .highlight`） | `compositing.renderPass = .highlight`、`compositing.isOpaqueSurface = true`、`effects.isGlowEnabled = true` | 无损 |
 | 单层封面模糊（`coverBlurGenericMode = true`） | `compositing.renderPass = .all`、`compositing.isOpaqueSurface = true`、`compositing.surfaceBlendMode = .plusLighter / .plusDarker` | 无损 |
 | 通道混合（`channelBlend`） | `appearance.compositing.channelBlend` | 无损 |
 | `cssWeight(100...900)` | `typography.fontWeight = .css(Double(weight))`（直接传原始权重，不再手算 `(w - 400)/500`） | 更简洁 |
-| `trackOffset - globalAdvance` + `seekOffset` | `behavior.timing.trackOffset`、`behavior.timing.visualAdvance`、`behavior.timing.seekOffset` | 更清晰 |
+| `trackOffset - globalAdvance` + `seekOffset` | `behavior.timing.trackOffset`、`behavior.timing.seekOffset` | 更清晰 |
 | `contextMenuItems`（译文/罗马音开关） | `contextMenuProvider { ctx in ... }`（且额外获得行上下文） | 增强 |
 | 多 surface 生命周期（`automaticDisplayUpdates` / `prepareWakeEntryAnimation` / `setPointerInteractionSuppressed` / `pruneTransientCaches` / `releaseRenderingResources`） | 原生 `LyricsView` 完整保留 | 无损 |
 | 长尾奏视觉联动（新） | `onOutroStateChange` + `setMediaDuration(_:)` | 新增收益 |

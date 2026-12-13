@@ -155,7 +155,6 @@ internal enum SkipRelayGeometry {
     static let backAnchorRatio: CGFloat = 0.35236
     static let centerAnchorRatio: CGFloat = 0.5
     static let tipAnchorRatio: CGFloat = 0.64764
-    static let exitWindow: CGFloat = 0.35
 
     /// Scaling anchor ratios along the stage width for `[standby, gliding, exiting]`.
     static func anchors(for direction: SkipDirection) -> [CGFloat] {
@@ -167,12 +166,37 @@ internal enum SkipRelayGeometry {
         ]
     }
 
+    /// Ease the pair inward while the new arrow grows, then let both edges
+    /// return together. Zero velocity at either end avoids a second pop.
+    static func sampleRelay(
+        spring: ControlSpring, stageSize: CGFloat, direction: SkipDirection
+    ) -> (duration: TimeInterval, frames: [[SkipArrowPose]]) {
+        let (duration, samples) = spring.sampleRelayProgress()
+        let step = duration / Double(samples.count - 1)
+        let recovery = min(duration, spring.parameters.duration * 0.8)
+        let frames = samples.enumerated().map { index, progress in
+            let phase = min(1, Double(index) * step / recovery)
+            let envelope = 4 * phase * (1 - phase)
+            return poses(progress: CGFloat(progress),
+                         compression: CGFloat(0.03 * envelope * envelope),
+                         stageSize: stageSize, direction: direction)
+        }
+        return (duration, frames)
+    }
+
+    // A smooth onset at the lane boundary avoids a velocity jump at progress 1.
+    private static func overshootReduction(_ progress: CGFloat) -> CGFloat {
+        let excess = max(0, progress - 1)
+        return 0.45 * excess * (excess / (excess + 0.03))
+    }
+
     /// Computes `[standby, gliding, exiting]` poses for normalized progress `p`.
     ///
     /// At `p == 0` and `p == 1`, the two visible arrows occupy identical positions
     /// and scales (with rotated roles), ensuring seamless back-to-back relays.
     static func poses(
         progress rawProgress: CGFloat,
+        compression: CGFloat = 0,
         stageSize: CGFloat,
         direction: SkipDirection
     ) -> [SkipArrowPose] {
@@ -184,22 +208,31 @@ internal enum SkipRelayGeometry {
         let away = -home
         let back: CGFloat = isNext ? backAnchorRatio : tipAnchorRatio
         let tip: CGFloat = isNext ? tipAnchorRatio : backAnchorRatio
-        let exitProgress = min(1, max(0, p / exitWindow))
+        // Shrink the leading arrow towards its tip. The cubic tail keeps it
+        // visible during the handoff without crossing the advancing arrow.
+        let remaining = min(1, max(0, 1 - p))
+        let exitScale = remaining * remaining * remaining
 
+        let growth = p - overshootReduction(p)
+        // The incoming back edge moves inward by exactly the width lost by
+        // the gliding arrow. Carry this displacement through their shared seam.
+        let inset = (away - home) * compression
+        let glidingScale = 1 - compression
+        let seamShift = (centerAnchorRatio - back) * size * (glidingScale - 1)
         let standby = SkipArrowPose(
-            x: back * size + home,
-            scale: max(0.001, p),
+            x: back * size + home + inset,
+            scale: max(0.001, growth),
             opacity: min(1, max(0, p * 3))
         )
         let gliding = SkipArrowPose(
-            x: size / 2 + home + p * (away - home),
-            scale: 1,
+            x: size / 2 + home + inset + growth * (away - home) + seamShift,
+            scale: glidingScale,
             opacity: 1
         )
         let exiting = SkipArrowPose(
             x: tip * size + away,
-            scale: max(0.001, 1 - exitProgress),
-            opacity: 1 - exitProgress
+            scale: max(0.001, exitScale),
+            opacity: exitScale
         )
         return [standby, gliding, exiting]
     }

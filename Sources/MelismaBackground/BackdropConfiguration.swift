@@ -51,6 +51,43 @@ public struct BackdropAudioEnergy: Equatable, Sendable {
     }
 }
 
+/// Controls the response to normalized band energies, independent of playback volume.
+public struct BackdropAudioResponse: Equatable, Sendable {
+    /// Minimum bass level before the envelope, 0...0.8.
+    public var threshold: Float = 0.10
+    /// Fraction of the motion driven by low mids instead of bass, 0...1.
+    public var lowMidMix: Float = 0
+    /// Maximum fractional zoom at unit reactivity, 0...0.4.
+    public var zoom: Float = 0.17
+    /// Bass peak decay time constant in seconds, 0.15...1.5.
+    public var decay: Float = 0.40
+    /// Amount of independent mid-high saturation modulation, 0...1.
+    public var colorResponse: Float = 0.15
+
+    public init() {}
+
+    internal var decaySeconds: Double {
+        decay.isFinite ? Double(min(max(decay, 0.15), 1.5)) : 0.40
+    }
+
+    internal func gatedBass(_ input: Float) -> Float {
+        let floor = threshold.isFinite ? min(max(threshold, 0), 0.8) : 0.10
+        return max(0, input - floor) / (1 - floor)
+    }
+
+    internal func zoomFraction(for energy: BackdropAudioEnergy) -> Float {
+        let mix = lowMidMix.isFinite ? min(max(lowMidMix, 0), 1) : 0
+        let amplitude = zoom.isFinite ? min(max(zoom, 0), 0.4) : 0.17
+        let pulse = energy.bass * (1 - mix) + energy.lowMid * mix
+        // The envelope already uses quintic shaping. Squaring it again buries moderate hits.
+        return amplitude * pulse
+    }
+
+    internal var colorGain: Float {
+        colorResponse.isFinite ? min(max(colorResponse, 0), 1) : 0.15
+    }
+}
+
 /// Visual grading, pinch-wave motion, and power-management configuration for `FluidBackdropView`.
 public struct BackdropConfiguration: Equatable, Sendable {
     /// Rec.709 color saturation multiplier applied in perceptual sRGB space (`1.80` default).
@@ -69,6 +106,7 @@ public struct BackdropConfiguration: Equatable, Sendable {
     public var flowSpeed: Float
     /// Intensity multiplier for audio-reactive pulse scale, contrast, and saturation (`0.85` default).
     public var audioReactivity: Float
+    public var audioResponse: BackdropAudioResponse
     /// Crossfade duration in seconds when transitioning between artworks (`0.8` default).
     public var crossfadeDuration: Double
     /// Preferred Metal render frame rate, automatically clamped to `1...120`.
@@ -95,6 +133,7 @@ public struct BackdropConfiguration: Equatable, Sendable {
         foldIntensity: Float = 1.0,
         flowSpeed: Float = 1.0,
         audioReactivity: Float = 0.85,
+        audioResponse: BackdropAudioResponse = .init(),
         crossfadeDuration: Double = 0.8,
         preferredFramesPerSecond: Int = 60,
         pauseWhenIdle: Bool = true,
@@ -108,6 +147,7 @@ public struct BackdropConfiguration: Equatable, Sendable {
         self.foldIntensity = foldIntensity
         self.flowSpeed = flowSpeed
         self.audioReactivity = audioReactivity
+        self.audioResponse = audioResponse
         self.crossfadeDuration = crossfadeDuration
         self.preferredFramesPerSecond = Self.clampFPS(preferredFramesPerSecond)
         self.pauseWhenIdle = pauseWhenIdle

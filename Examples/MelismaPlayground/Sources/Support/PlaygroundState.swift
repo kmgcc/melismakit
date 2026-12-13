@@ -55,43 +55,46 @@ enum StageBackdropMode: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-final class PlaygroundState: ObservableObject {
-    @Published var selectedPage: PlaygroundPage = .lyrics
-    @Published var windowAppearance: PlaygroundWindowAppearance = .system {
+@Observable
+final class PlaygroundState {
+    var controlsOptions = ControlsPreviewOptions()
+    var backgroundOptions = BackgroundPreviewOptions()
+    var selectedPage: PlaygroundPage = .lyrics
+    var windowAppearance: PlaygroundWindowAppearance = .system {
         didSet {
             UserDefaults.standard.set(windowAppearance.rawValue, forKey: windowAppearanceDefaultsKey)
         }
     }
-    @Published var lyricsConfiguration = LyricsConfiguration()
-    @Published var backdropConfiguration: BackdropConfiguration = .standard
-    @Published var controlConfiguration = ControlConfiguration()
+    var lyricsConfiguration = CandidateComparisonPreset.standard.configuration
+    var backdropConfiguration: BackdropConfiguration = .standard
+    var controlConfiguration = ControlConfiguration()
 
-    @Published var selectedSampleID: String = PlaygroundLyricSample.all[0].id
-    @Published var loadedSongFolderURL: URL?
-    @Published var loadedSongFolders: [PlaygroundSongFolderItem] = []
-    @Published var selectedSongFolderID: String?
-    @Published var currentDocumentTitle: String = PlaygroundLyricSample.all[0].title
-    @Published var currentDocumentSubtitle: String = PlaygroundLyricSample.all[0].subtitle
-    @Published var currentDocument: LyricsDocument?
-    @Published var activeOutroState = LyricsOutroState()
-    @Published var stageBackdrop: StageBackdropMode = .fluid
+    var selectedSampleID: String = PlaygroundLyricSample.all[0].id
+    var loadedSongFolderURL: URL?
+    var loadedSongFolders: [PlaygroundSongFolderItem] = []
+    var selectedSongFolderID: String?
+    var currentDocumentTitle: String = PlaygroundLyricSample.all[0].title
+    var currentDocumentSubtitle: String = PlaygroundLyricSample.all[0].subtitle
+    var currentDocument: LyricsDocument?
+    var activeOutroState = LyricsOutroState()
+    var stageBackdrop: StageBackdropMode = .fluid
     /// Backdrop redraw stride on the shared stage: 1 = every frame, 2 = half rate.
-    @Published var stageBackdropStride: Int = 2
-    @Published var selectedArtworkPreset: PlaygroundArtworkPreset? = .sunsetNeon
-    @Published var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.rawValue
-    @Published var artworkImage: CGImage?
-    @Published var savedPresets: [SavedLyricsPreset] = []
-    @Published var statusBanner: String?
-    @Published var longPressedLyricText: String?
+    var stageBackdropStride: Int = 2
+    var selectedArtworkPreset: PlaygroundArtworkPreset? = .sunsetNeon
+    var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.rawValue
+    var artworkImage: CGImage?
+    var savedPresets: [SavedLyricsPreset] = []
+    var statusBanner: String?
+    var longPressedLyricText: String?
     /// Bumped whenever a document or its media duration is installed, so dependent controls can resync.
-    @Published var documentRevision: Int = 0
-    @Published var showsPerformanceHUD: Bool = false {
+    var documentRevision: Int = 0
+    var showsPerformanceHUD: Bool = false {
         didSet {
             UserDefaults.standard.set(showsPerformanceHUD, forKey: performanceHUDDefaultsKey)
         }
     }
     /// Controls the live dashed focus guide line overlay on `LyricsPage`.
-    @Published var isFocusGuideVisible: Bool = false
+    var isFocusGuideVisible: Bool = false
 
     private var focusGuideDragging = false
     private var focusGuideHideTask: Task<Void, Never>?
@@ -117,6 +120,8 @@ final class PlaygroundState: ObservableObject {
     /// Authoritative zero-redraw controller shared by Lyrics & Now Playing pages.
     let lyricsController = LyricsController()
     let audioEngine = PlaygroundAudioEngine()
+    // Invalidate the shared stage on transport transitions, never on progress ticks.
+    private(set) var stageIsPlaying = false
     /// Rolling `LyricsFrame` telemetry behind the Performance HUD.
     let performanceStore = LyricsPerformanceStore()
 
@@ -135,11 +140,12 @@ final class PlaygroundState: ObservableObject {
         loadSavedPresets()
         audioEngine.onTick = { [weak self] time, playing, isSeek in
             guard let self else { return }
+            if self.stageIsPlaying != playing { self.stageIsPlaying = playing }
             self.lyricsController.synchronize(
                 time: time,
                 playing: playing,
-                seek: isSeek,
-                motion: isSeek ? .immediate : .immediate
+                rate: self.audioEngine.playbackRate,
+                seek: isSeek
             )
         }
         if let cliFolder = Self.commandLineSongsFolderURL() {
@@ -363,6 +369,7 @@ final class PlaygroundState: ObservableObject {
         lyricsController.synchronize(
             time: clamped,
             playing: audioEngine.isPlaying,
+            rate: audioEngine.playbackRate,
             seek: true,
             motion: motion
         )
@@ -415,8 +422,7 @@ final class PlaygroundState: ObservableObject {
     }
 
     func resetLyricsConfiguration() {
-        lyricsConfiguration = LyricsConfiguration()
-        statusBanner = "已恢复 LyricsConfiguration 默认值"
+        applyComparisonPreset(.standard)
     }
 
     func applyComparisonPreset(_ preset: CandidateComparisonPreset) {

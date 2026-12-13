@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Isolated leaf view that observes `PlaygroundAudioEngine` ONLY for `isPlaying`.
 /// Band energy reaches `MelismaBackdropView` through its per-frame provider, which reads
-/// the engine's box directly, so audio frames never invalidate any SwiftUI view.
+/// the spectrum at the playback position, so audio frames never invalidate any SwiftUI view.
 struct LiveFluidBackdropLeaf: View {
     let artwork: CGImage?
     let configuration: BackdropConfiguration
@@ -44,15 +44,15 @@ struct LiveFluidBackdropLeaf: View {
     private var energyProvider: (@MainActor () -> BackdropAudioEnergy)? {
         guard useSimulatedBeat else { return nil }
         let engine = audioEngine
-        return { engine.energyBox.load() }
+        return { engine.currentEnergy() }
     }
 }
 
-/// Isolated leaf view for the `LyricsPage` bottom transport footer so 20 Hz time/slider
-/// updates never trigger SwiftUI layout passes on `LyricsPage` or `LyricsInspectorView`.
-struct LiveLyricsTransportFooter: View {
+/// Keep transport updates local to this shared Lyrics and Background footer.
+struct LiveTransportFooter: View {
     let state: PlaygroundState
     @ObservedObject var audioEngine: PlaygroundAudioEngine
+    let showsLyricsFollow: Bool
 
     @State private var isScrubbing = false
     @State private var scrubTime: Double = 0
@@ -94,23 +94,29 @@ struct LiveLyricsTransportFooter: View {
 
             Menu {
                 ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                    Button(String(format: "%.2g×", rate)) {
+                    Button(String(format: "%.3g×", rate)) {
                         audioEngine.setPlaybackRate(rate)
                     }
                 }
             } label: {
-                Text(String(format: "%.2g×", audioEngine.playbackRate))
+                Text(String(format: "%.3g×", audioEngine.playbackRate))
                     .font(.caption.monospacedDigit())
                     .frame(minWidth: 32)
             }
             .controlSize(.small)
 
-            Button("跟随当前") {
-                state.lyricsController.followCurrentLyrics()
+            if showsLyricsFollow {
+                HStack(spacing: 4) {
+                    Button("跟随当前") {
+                        state.lyricsController.followCurrentLyrics()
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .help("手动滚动歌词后，回到正在播放的这一行并恢复自动跟随。")
+                    ParameterInfoBadge(text: "手动滚动歌词后，回到正在播放的这一行并恢复自动跟随。不会改变播放进度。")
+                }
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

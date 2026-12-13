@@ -156,6 +156,7 @@ struct PlaygroundScrubbableNumberField: View {
     var fractionDigits: Int = 2
     var isModified: Bool = false
     var freeRange: ClosedRange<Double>? = nil
+    var pointsPerUnit: Double? = nil
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     private var inputRange: ClosedRange<Double> { freeRange ?? range }
@@ -256,7 +257,7 @@ struct PlaygroundScrubbableNumberField: View {
                 let fineFactor = 1.0
                 #endif
                 let travel = Double(deltaX - (deltaX > 0 ? clickTolerance : -clickTolerance)) * fineFactor
-                let perPoint = max(step / 3.0, (range.upperBound - range.lowerBound) / 260.0)
+                let perPoint = pointsPerUnit.map { 1 / $0 } ?? max(step / 3.0, (range.upperBound - range.lowerBound) / 260.0)
                 let raw = start + travel * perPoint
                 let next = Self.quantize(raw, range: inputRange, step: step, fractionDigits: fractionDigits)
                 if next != value { value = next }
@@ -365,7 +366,8 @@ struct SnapSliderRow: View {
     var info: String? = nil
     var onEditingChanged: (Bool) -> Void = { _ in }
 
-    static let sliderWidth: CGFloat = 114
+    static let minimumSliderWidth: CGFloat = 114
+    static let labelWidth: CGFloat = 145
     static let valueWidth: CGFloat = 62
 
     private var effectiveStep: Double {
@@ -408,7 +410,7 @@ struct SnapSliderRow: View {
                     ParameterInfoBadge(text: info)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: Self.labelWidth, alignment: .leading)
 
             DefaultSnapSlider(
                 value: quantizedSliderBinding,
@@ -419,7 +421,7 @@ struct SnapSliderRow: View {
                 snapsOnlyWhileEditing: true,
                 editingChanged: onEditingChanged
             )
-            .frame(width: Self.sliderWidth)
+            .frame(minWidth: Self.minimumSliderWidth, maxWidth: .infinity)
             .accessibilityLabel(title)
 
             PlaygroundScrubbableNumberField(

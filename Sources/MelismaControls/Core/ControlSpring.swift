@@ -43,10 +43,15 @@ internal struct ControlSpring: Equatable, Hashable, Sendable {
 
     /// Analytical normalized displacement `f(t)` transitioning from `0` to `1`.
     func normalizedValue(at time: TimeInterval, initialVelocity: Double = 0) -> Double {
-        guard time.isFinite else { return 1 }
-        if time <= 0 { return 0 }
+        value(at: time, from: 0, velocity: Self.clampVelocity(initialVelocity))
+    }
 
-        let v0 = Self.clampVelocity(initialVelocity)
+    /// Solve towards 1 using absolute units. A quick tap may start at 1 with
+    /// nonzero velocity, where a velocity relative to the travel is undefined.
+    private func value(at time: TimeInterval, from start: Double, velocity v0: Double) -> Double {
+        guard time.isFinite else { return 1 }
+        if time <= 0 { return start }
+        let gap = 1 - start
         let w0 = angularFrequency
         let zeta = dampingRatio
         let epsilon = 1e-6
@@ -56,24 +61,50 @@ internal struct ControlSpring: Equatable, Hashable, Sendable {
             // Underdamped
             let wd = w0 * sqrt(1.0 - zeta * zeta)
             let decay = exp(-zeta * w0 * time)
-            let sinCoeff = (zeta * w0 - v0) / wd
-            error = decay * (cos(wd * time) + sinCoeff * sin(wd * time))
+            let sinCoeff = (gap * zeta * w0 - v0) / wd
+            error = decay * (gap * cos(wd * time) + sinCoeff * sin(wd * time))
         } else if abs(zeta - 1.0) <= epsilon {
             // Critically damped
             let decay = exp(-w0 * time)
-            error = decay * (1.0 + (w0 - v0) * time)
+            error = decay * (gap + (gap * w0 - v0) * time)
         } else {
             // Overdamped
             let s = w0 * sqrt(zeta * zeta - 1.0)
             let r1 = -zeta * w0 + s
             let r2 = -zeta * w0 - s
-            let c1 = (-v0 - r2) / (2.0 * s)
+            let c1 = (-v0 - gap * r2) / (2.0 * s)
             let c2 = (r1 + v0) / (2.0 * s)
             error = c1 * exp(r1 * time) + c2 * exp(r2 * time)
         }
 
         let value = 1.0 - error
         return value.isFinite ? value : 1.0
+    }
+
+    /// Complete the untravelled part of a tap as an inward impulse while
+    /// the relay is already moving. A held button simply springs back.
+    func skipRebound(from scale: Double, pressedScale: Double) -> CAKeyframeAnimation {
+        let remaining = max(0, min(1, scale) - pressedScale)
+        // Peak of a unit-velocity damped oscillator is exp(-ζωtPeak) / ω.
+        let zeta = dampingRatio
+        let peakPhase: Double
+        if zeta < 1 {
+            peakPhase = acos(zeta) / sqrt(1 - zeta * zeta)
+        } else if zeta > 1 {
+            peakPhase = acosh(zeta) / sqrt(zeta * zeta - 1)
+        } else {
+            peakPhase = 1
+        }
+        let velocity = -remaining * angularFrequency * exp(zeta * peakPhase)
+        let animation = CAKeyframeAnimation(keyPath: "transform.scale")
+        animation.duration = coreAnimationSettlingDuration()
+        let steps = max(2, Int(ceil(animation.duration * 120)))
+        animation.values = (0...steps).map { index -> Double in
+            if index == steps { return 1 }
+            let time = animation.duration * Double(index) / Double(steps)
+            return value(at: time, from: scale, velocity: velocity)
+        }
+        return animation
     }
 
     /// Builds a configured `CASpringAnimation` matching perceptual `duration` and `bounce`.

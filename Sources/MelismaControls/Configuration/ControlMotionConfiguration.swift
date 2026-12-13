@@ -60,7 +60,7 @@ public struct ControlSpringParameters: Equatable, Hashable, Codable, Sendable {
 /// Motion timing and spring tuning for transport control interactions.
 public struct ControlMotionConfiguration: Equatable, Hashable, Sendable {
     private static let defaultPlayPausePressScale: CGFloat = 0.56
-    private static let defaultSkipPressScale: CGFloat = 0.68
+    private static let defaultSkipPressScale: CGFloat = 0.84
     private static let defaultPressOpacity: CGFloat = 0.88
     private static let defaultSymbolHandoffDelay: TimeInterval = 0.04
     private static let defaultActionCommitDelay: TimeInterval = 0.016
@@ -69,6 +69,10 @@ public struct ControlMotionConfiguration: Equatable, Hashable, Sendable {
     public var press: ControlSpringParameters
     /// Spring returning the symbol when a drag-out cancels the press.
     public var cancel: ControlSpringParameters
+    /// Skip buttons inherit press and cancel unless independently tuned.
+    public var skipPress: ControlSpringParameters?
+    public var skipCancel: ControlSpringParameters?
+
     /// Exit spring for the outgoing Play/Pause symbol.
     public var symbolExit: ControlSpringParameters
     /// Entry spring for the incoming Play/Pause symbol.
@@ -119,14 +123,14 @@ public struct ControlMotionConfiguration: Equatable, Hashable, Sendable {
     public var reduceMotionBehavior: ControlReduceMotionBehavior
 
     public init(
-        press: ControlSpringParameters = ControlSpringParameters(duration: 0.16, bounce: 0.0),
-        cancel: ControlSpringParameters = ControlSpringParameters(duration: 0.34, bounce: 0.12),
-        symbolExit: ControlSpringParameters = ControlSpringParameters(duration: 0.16, bounce: 0.0),
-        symbolEnter: ControlSpringParameters = ControlSpringParameters(duration: 0.38, bounce: 0.28),
-        skipRelease: ControlSpringParameters = ControlSpringParameters(duration: 0.36, bounce: 0.28),
-        skipRelay: ControlSpringParameters = ControlSpringParameters(duration: 0.54, bounce: 0.32),
+        press: ControlSpringParameters = ControlSpringParameters(duration: 0.19, bounce: 0.12),
+        cancel: ControlSpringParameters = ControlSpringParameters(duration: 0.40, bounce: 0.24),
+        symbolExit: ControlSpringParameters = ControlSpringParameters(duration: 0.19, bounce: 0.12),
+        symbolEnter: ControlSpringParameters = ControlSpringParameters(duration: 0.45, bounce: 0.40),
+        skipRelease: ControlSpringParameters = ControlSpringParameters(duration: 0.60, bounce: 0.40),
+        skipRelay: ControlSpringParameters = ControlSpringParameters(duration: 0.48, bounce: 0.45),
         playPausePressScale: CGFloat = 0.56,
-        skipPressScale: CGFloat = 0.68,
+        skipPressScale: CGFloat = 0.84,
         pressOpacity: CGFloat = 0.88,
         symbolHandoffDelay: TimeInterval = 0.04,
         actionCommitDelay: TimeInterval = 0.016,
@@ -148,6 +152,32 @@ public struct ControlMotionConfiguration: Equatable, Hashable, Sendable {
 
     /// Standard 1.0 default motion configuration with restrained bounce for crisp rapid-tap redirection.
     public static let standard = ControlMotionConfiguration()
+
+    /// Each button family keeps its own timing ratios. Both skip directions
+    /// share a physical rebound and a separately timed arrow relay.
+    public static func tuned(
+        playPause: ControlSpringParameters = standard.symbolEnter,
+        skipRelease: ControlSpringParameters = standard.skipRelease,
+        skipRelay: ControlSpringParameters = standard.skipRelay
+    ) -> Self {
+        func adjusted(_ base: ControlSpringParameters, from reference: ControlSpringParameters,
+                      to target: ControlSpringParameters) -> ControlSpringParameters {
+            .init(duration: base.duration * (target.duration / reference.duration),
+                  bounce: base.bounce + (target.bounce - reference.bounce))
+        }
+        var motion = standard
+        motion.press = adjusted(standard.press, from: standard.symbolEnter, to: playPause)
+        motion.cancel = adjusted(standard.cancel, from: standard.symbolEnter, to: playPause)
+        motion.symbolExit = adjusted(standard.symbolExit, from: standard.symbolEnter, to: playPause)
+        motion.symbolEnter = playPause
+        motion.skipRelease = skipRelease
+        motion.skipRelay = skipRelay
+        let press = adjusted(standard.press, from: standard.skipRelease, to: skipRelease)
+        let cancel = adjusted(standard.cancel, from: standard.skipRelease, to: skipRelease)
+        motion.skipPress = press == motion.press ? nil : press
+        motion.skipCancel = cancel == motion.cancel ? nil : cancel
+        return motion
+    }
 
     private static func sanitizeUnitClamped(
         _ value: CGFloat,

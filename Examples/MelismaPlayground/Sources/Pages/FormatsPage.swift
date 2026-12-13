@@ -1,127 +1,94 @@
 import MelismaFormats
 import MelismaKit
+import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum FormatsPipelinePreset: String, CaseIterable, Identifiable {
-    case raw = "Raw (无损原样)"
-    case standard = "Standard (仅修复)"
-    case playback = "Playback (修复 + 清洗)"
+private enum FormatsPipelinePreset: String, CaseIterable {
+    case raw = "Raw"
+    case standard = "Standard"
+    case playback = "Playback"
 
-    var id: String { rawValue }
-}
-
-struct FormatsPage: View {
-    @ObservedObject var state: PlaygroundState
-
-    @State private var selectedDirtySampleIndex: Int = 0
-    @State private var rawInputText: String = PlaygroundLyricSample.dirtyFormatSamples[0].content
-    @State private var pipelinePreset: FormatsPipelinePreset = .playback
-
-    @State private var applyOffset = true
-    @State private var closeOpenLines = true
-    @State private var fixOverlaps = true
-    @State private var foldBilingual = true
-    @State private var stripCredits = true
-    @State private var truncateInterludes = true
-    @State private var inferSpeakerDuet = true
-    @State private var inferBracketBackground = true
-
-    @State private var exportFormat: LyricsExportFormat = .ttml
-    @State private var prettyPrintXML = true
-    @State private var showFileImporter = false
-
-    @State private var detectedFormat: LyricsFormat?
-    @State private var pipelineResult: LyricsPipelineResult?
-    @State private var exportResult: LyricsExportResult?
-    @State private var parseErrorMessage: String?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
-            contentSplit
-        }
-        .onAppear { runPipeline() }
-        .onChange(of: rawInputText) { _, _ in runPipeline() }
-        .onChange(of: pipelinePreset) { _, newValue in
-            applyPresetToggles(newValue)
-            runPipeline()
-        }
-        .onChange(of: exportFormat) { _, _ in refreshExport() }
-        .onChange(of: prettyPrintXML) { _, _ in refreshExport() }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.plainText, .xml, .data],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                loadExternalFile(url)
-            }
+    var config: LyricsPipelineConfiguration {
+        switch self {
+        case .raw: return .raw
+        case .standard: return .standard
+        case .playback:
+            var config = LyricsPipelineConfiguration.playback
+            config.clean.inferSpeakerDuet = true
+            config.clean.inferBracketBackground = true
+            return config
         }
     }
 
-    private var toolbar: some View {
-        FlowLayout(spacing: 8, lineSpacing: 6) {
-            Menu {
-                ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { idx, sample in
-                    Button("[\(sample.format)] \(sample.title)") {
-                        selectedDirtySampleIndex = idx
-                        rawInputText = sample.content
-                    }
-                }
-            } label: {
-                let current = PlaygroundLyricSample.dirtyFormatSamples.indices.contains(selectedDirtySampleIndex)
-                    ? PlaygroundLyricSample.dirtyFormatSamples[selectedDirtySampleIndex].title
-                    : "自定义文本"
-                Label(current, systemImage: "doc.badge.gearshape")
-            }
-            .controlSize(.small)
-
-            Button("导入文件", systemImage: "square.and.arrow.down") {
-                showFileImporter = true
-            }
-            .controlSize(.small)
-
-            CapsuleSegmentedPicker(
-                options: Array(FormatsPipelinePreset.allCases),
-                selection: $pipelinePreset
-            ) { $0.rawValue }
-
-            if let detectedFormat {
-                Text("检测: \(detectedFormat.rawValue.uppercased())")
-                    .font(.caption.monospaced().weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.15))
-                    .clipShape(Capsule())
-            }
-
-            Button {
-                guard let doc = pipelineResult?.document else { return }
-                let duration = doc.mediaDuration ?? ((doc.lastKnownLyricTime ?? 25) + 6)
-                state.installDocument(
-                    doc,
-                    title: doc.resolvedTitle ?? "Formats 实验室文档",
-                    mediaDuration: duration,
-                    initialTime: 0,
-                    switchToLyricsPage: true
-                )
-            } label: {
-                Label("在 Lyrics 页实时播放", systemImage: "play.circle.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(pipelineResult == nil)
+    var hint: String {
+        switch self {
+        case .raw: "仅解析，保留原始时间与内容。"
+        case .standard: "修复时间与结构，保留署名和原始分行。"
+        case .playback: "启用下方全部处理项，包括推断对唱和括号转伴唱。"
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FormatsInput: Equatable, Sendable {
+    var text = PlaygroundLyricSample.dirtyFormatSamples[0].content
+    var sourceTitle = PlaygroundLyricSample.dirtyFormatSamples[0].title
+    var config = FormatsPipelinePreset.playback.config
+}
+
+struct FormatsPage: View {
+    @Binding var input: FormatsInput
+    @State private var audit: FormatsAudit?
+    @State private var filter: FormatMark?
+    @AppStorage("Formats.highlightSource") private var showHighlights = true
+    @State private var exportFormat: LyricsExportFormat? = .ttml
+    @State private var prettyPrintXML = true
+    @State private var showFileImporter = false
+    @State private var exportResult: LyricsExportResult?
+    @State private var parseErrorMessage: String?
+    @State private var exportError: String?
+    @State private var importError: String?
+
+    private var preset: FormatsPipelinePreset? {
+        FormatsPipelinePreset.allCases.first { $0.config == input.config }
+    }
+
+    var body: some View {
+        contentSplit
+            .task(id: input) { await runPipeline(input) }
+            .onChange(of: exportFormat) { _, _ in refreshExport() }
+            .onChange(of: prettyPrintXML) { _, _ in refreshExport() }
+            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.plainText, .xml, .data]) { result in
+                do {
+                    let url = try result.get()
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    guard let decoded = LyricsTextDecoder.decode(try Data(contentsOf: url)) else {
+                        importError = "无法识别文件编码，已保留当前原文。"
+                        return
+                    }
+                    load(decoded, title: url.lastPathComponent)
+                } catch { importError = error.localizedDescription }
+            }
+    }
+
+    private func load(_ text: String, title: String) {
+        input.sourceTitle = title
+        input.text = text
+        importError = nil
+        filter = nil
     }
 
     private var contentSplit: some View {
         GeometryReader { proxy in
-            if proxy.size.width >= 900 {
+            if proxy.size.width >= 860 {
+                #if os(macOS)
+                HSplitView {
+                    inputPane.frame(minWidth: 250, maxWidth: .infinity)
+                    parsedInspectionPane.frame(minWidth: 275, maxWidth: .infinity)
+                    exportPane.frame(minWidth: 260, maxWidth: .infinity)
+                }
+                #else
                 HStack(spacing: 0) {
                     inputPane.frame(width: proxy.size.width * 0.34)
                     Divider()
@@ -129,123 +96,174 @@ struct FormatsPage: View {
                     Divider()
                     exportPane.frame(maxWidth: .infinity)
                 }
+                #endif
             } else {
                 ScrollView {
-                    VStack(spacing: 16) {
-                        inputPane.frame(minHeight: 260)
+                    VStack(spacing: 8) {
+                        inputPane.frame(height: 370)
                         Divider()
-                        parsedInspectionPane.frame(minHeight: 300)
+                        parsedInspectionPane.frame(height: 520)
                         Divider()
-                        exportPane.frame(minHeight: 280)
+                        exportPane.frame(height: 420)
                     }
-                    .padding(12)
                 }
             }
         }
     }
 
     private var inputPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("原始歌词文本")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("\(rawInputText.utf8.count) B")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            TextEditor(text: $rawInputText)
-                .font(.system(.caption, design: .monospaced))
-                .padding(6)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("管线开关")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
-                    pipelineToggle("应用 offset", $applyOffset)
-                    pipelineToggle("闭合开放行", $closeOpenLines)
-                    pipelineToggle("修复重叠", $fixOverlaps)
-                    pipelineToggle("双语折叠", $foldBilingual)
-                    pipelineToggle("清理制作人行", $stripCredits)
-                    pipelineToggle("间奏截断", $truncateInterludes)
-                    pipelineToggle("说话人对唱推断", $inferSpeakerDuet)
-                    pipelineToggle("括号背景人声", $inferBracketBackground)
+                Text("原始歌词").font(.headline)
+                if let format = audit?.result.detectedFormat {
+                    badge(format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased(), .secondary)
                 }
+                Spacer()
+                Button("导入文件", systemImage: "square.and.arrow.down") { showFileImporter = true }
+                    .controlSize(.small)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-        }
-    }
-
-    private func pipelineToggle(_ title: String, _ binding: Binding<Bool>) -> some View {
-        Toggle(title, isOn: binding)
-            .controlSize(.mini)
+            Menu {
+                ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { _, sample in
+                    Button("[\(sample.format)] \(sample.title)") { load(sample.content, title: sample.title) }
+                }
+            } label: {
+                Label(input.sourceTitle, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
+            }
+            .controlSize(.small)
+            if let importError { Text(importError).foregroundStyle(.red).font(.caption) }
+            FormatsSourceEditor(text: Binding(get: { input.text }, set: {
+                input.text = $0
+                input.sourceTitle = "自定义文本"
+                importError = nil
+            }), highlights: showHighlights ? audit?.highlights(filter: filter) ?? [] : [])
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Toggle("原文高亮", isOn: $showHighlights)
+                    .toggleStyle(.switch).controlSize(.small)
+                if showHighlights, let filter {
+                    Button("清除筛选", systemImage: "xmark.circle") { self.filter = nil }
+                        .foregroundStyle(filter.color).buttonStyle(.plain)
+                }
+                Spacer()
+                Text("\(input.text.utf8.count) B").foregroundStyle(.secondary)
+            }
             .font(.caption)
-            .onChange(of: binding.wrappedValue) { _, _ in runPipeline() }
+            .onChange(of: showHighlights) { _, _ in filter = nil }
+            if showHighlights, audit?.sourceMapped == false {
+                Text("无法准确定位原文，已暂停高亮。").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
     }
 
     private var parsedInspectionPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("解析与清洗结果")
-                    .font(.subheadline.weight(.semibold))
+                Text("歌词处理").font(.headline)
                 Spacer()
-                if let doc = pipelineResult?.document {
-                    Text("\(doc.groups.count) 行 · \(doc.effectiveTimingMode.rawValue)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
+                if preset == nil { badge("自定义", .orange) }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            if let parseErrorMessage {
-                Text(parseErrorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(12)
-            } else if let result = pipelineResult {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        reportSummaryCard(result)
-
-                        ForEach(Array(result.document.groups.enumerated()), id: \.offset) { idx, group in
-                            groupRowCard(index: idx, group: group)
-                        }
+            CapsuleSegmentedPicker(
+                options: FormatsPipelinePreset.allCases.map { Optional($0) },
+                selection: Binding<FormatsPipelinePreset?>(get: { preset }, set: {
+                    if let choice = $0 { input.config = choice.config }
+                }),
+                horizontalPadding: 3, expandsToFill: true
+            ) { $0?.rawValue ?? "" }
+            Text("网络歌词可能缺少结束时间、出现时间重叠，或不符合 TTML 规范，因此我们提供了以下处理选项。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(preset?.hint ?? "已调整处理规则，点击上方预设可恢复。")
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 6)], alignment: .leading, spacing: 6) {
+                        pipelineToggle("应用时间偏移", $input.config.repair.applyOffsetMetadata,
+                                       "读取文件的 offset 标签。比如 +250 毫秒会把 3.00 秒的歌词提前到 2.75 秒。已调整过时间的歌词可关闭。")
+                        pipelineToggle("补全结束时间", $input.config.repair.closeOpenLines,
+                                       "根据下一句、词尾或歌曲时长补全缺失的结束时间。估算值以品红色标记，末句没有依据时仍保留未知。")
+                        pipelineToggle("修复重叠", $input.config.repair.fixOverlaps,
+                                       "当前词唱到下一词或下一句开始之后时，缩短前一个词的结束时间。不会删除同时演唱的两行。")
+                        pipelineToggle("转为译文", $input.config.clean.foldPairedBilingualLines,
+                                       "将同一时间的第二行作为译文。至少需要两对，且成对时间点占一半以上，任何时间点都不能有三行或更多。此规则在移除署名前执行。")
+                        pipelineToggle("移除署名", $input.config.clean.stripCreditLines,
+                                       "移除识别出的作词、作曲、版权、水印及开头的歌名与歌手信息。原文仍会保留。")
+                        pipelineToggle("留出间奏", $input.config.clean.truncateLongInterludes,
+                                       "行级歌词没有结束时间，且到下一句的间隔比估计演唱时长多出 4 秒以上时，提前结束这一行，留出间奏。")
+                        pipelineToggle("推断对唱", $input.config.clean.inferSpeakerDuet,
+                                       "识别男、女或歌手名等前缀。出现至少两种角色后，去掉前缀并分配对唱位置。")
+                        pipelineToggle("括号转伴唱", $input.config.clean.inferBracketBackground,
+                                       "尝试把句内圆括号中的人声拆成伴唱。例如「再见（再见）」会保留主句，并单独显示括号中的回应。")
+                        pipelineToggle("移除纯音乐占位", Binding(
+                            get: { input.config.clean.dropInstrumentalPlaceholder },
+                            set: { enabled in
+                                input.config.clean.detectInstrumentalPlaceholder = enabled
+                                input.config.clean.dropInstrumentalPlaceholder = enabled
+                            }
+                        ),
+                                       "当整份歌词只包含「纯音乐，请欣赏」一类提示时，清空展示内容。原始文本仍可查看。")
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    Divider()
+                    if let parseErrorMessage {
+                        Text(parseErrorMessage).font(.caption).foregroundStyle(.red)
+                    } else if let audit {
+                        reportSummaryCard(audit)
+                        LazyVStack(spacing: 8) {
+                            ForEach(Array(audit.result.document.groups.enumerated()), id: \.offset) { idx, group in
+                                groupRowCard(index: idx, group: group)
+                            }
+                        }
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .padding(12)
+    }
+
+    private func pipelineToggle(_ title: String, _ binding: Binding<Bool>, _ info: String) -> some View {
+        HStack(spacing: 4) {
+            Toggle(title, isOn: binding).toggleStyle(.automatic).controlSize(.mini).font(.caption)
+            ParameterInfoBadge(text: info)
         }
     }
 
-    private func reportSummaryCard(_ result: LyricsPipelineResult) -> some View {
-        let r = result.repairReport
-        let c = result.cleanReport
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Repair / Clean 审计报告")
-                .font(.caption.weight(.semibold))
-            Text("offset: \(String(format: "%.2fs", r.appliedOffsetSeconds)) · 闭合: \(r.closedOpenLineCount) · 重叠修复: \(r.fixedOverlapCount) · 背景挂载: \(r.attachedBackgroundCount)")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-            Text("双语折叠: \(c.foldedBilingualLineCount) · 移除行数: \(c.removedLines.count) · 间奏截断: \(c.truncatedInterludeLineCount) · 纯音乐占位: \(c.isInstrumentalPlaceholder ? "是" : "否")")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-            Text("lastKnown: \(formatOptional(result.document.lastKnownLyricTime)) · reliableEnd: \(formatOptional(result.document.reliableLyricEndTime))")
-                .font(.caption2.monospaced())
-                .foregroundStyle(result.document.reliableLyricEndTime == nil ? .orange : .green)
+    private func reportSummaryCard(_ audit: FormatsAudit) -> some View {
+        let doc = audit.result.document
+        let offset = audit.result.repairReport.appliedOffsetSeconds
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("处理报告").fontWeight(.semibold)
+                Spacer()
+                Text("\(doc.groups.count) 组 · \(doc.effectiveTimingMode == .word ? "逐字" : "逐行")")
+            }
+            FlowLayout(spacing: 5, lineSpacing: 5) {
+                ForEach(FormatMark.allCases, id: \.self) { kind in
+                    let count = audit.marks.values.filter { $0.contains(kind) }.count
+                    if count > 0 {
+                        Button {
+                            filter = filter == kind ? nil : kind
+                        } label: {
+                            Text(kind == .offset ? String(format: "%@ %.3g s", offset > 0 ? "提前" : "延后", abs(offset)) : "\(kind.rawValue) \(count)")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6).padding(.vertical, 4)
+                                .background(kind.color.opacity(filter == kind ? 0.45 : 0.2), in: Capsule())
+                                .overlay(Capsule().stroke(kind.color, lineWidth: filter == kind ? 1 : 0))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!showHighlights || !audit.sourceMapped)
+                    }
+                }
+            }
+            Text("最后时间点 \(formatOptional(doc.lastKnownLyricTime)) · 可靠结束 \(formatOptional(doc.reliableLyricEndTime))")
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
         }
-        .padding(10)
+        .font(.caption)
+        .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func groupRowCard(index: Int, group: LyricGroup) -> some View {
@@ -258,13 +276,13 @@ struct FormatsPage: View {
                     .font(.caption2.monospaced())
                     .foregroundStyle(.blue)
                 if group.main.range.isOpen {
-                    badge("OPEN", .orange)
+                    badge("结束未知", .orange)
                 }
                 if group.main.isEndEstimated {
-                    badge("ESTIMATED", .purple)
+                    badge("估算结束", FormatMark.estimated.color)
                 }
                 if group.main.isDuet {
-                    badge("DUET", .teal)
+                    badge("对唱", .teal)
                 }
                 if group.main.isWordTimed {
                     badge("\(group.main.words.count)词", .green)
@@ -290,64 +308,83 @@ struct FormatsPage: View {
     }
 
     private var exportPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("导出与损益诊断")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                CapsuleSegmentedPicker(
-                    options: [LyricsExportFormat.ttml, .lrc, .lrcA2],
-                    selection: $exportFormat
-                ) { fmt in
-                    switch fmt {
-                    case .ttml: return "TTML"
-                    case .lrc: return "LRC"
-                    case .lrcA2: return "LRC-A2"
-                    }
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("导出预览").font(.headline)
+            CapsuleSegmentedPicker(options: [.ttml, .lrc, .lrcA2, nil],
+                                   selection: $exportFormat, horizontalPadding: 3, expandsToFill: true) { format in
+                guard let format else { return "Lyrics" }
+                return format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased()
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            if exportFormat == .ttml {
-                Toggle("格式化 XML (prettyPrintXML)", isOn: $prettyPrintXML)
-                    .controlSize(.mini)
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-            }
-
-            if let exportResult {
-                if exportResult.isLossless {
-                    Text("无损导出（0 项特性丢失）")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 12)
+            if exportFormat == nil {
+                if let doc = audit?.result.document, !doc.groups.isEmpty {
+                    FormatsLyricsPreview(document: doc)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(exportResult.diagnostics.enumerated()), id: \.offset) { _, diag in
-                            HStack(spacing: 6) {
-                                badge(diag.kind.rawValue, .orange)
-                                Text("×\(diag.affectedCount) \(diag.message)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
+                    Text(parseErrorMessage ?? (audit == nil ? "正在解析…" : "处理后没有可播放的歌词"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            } else {
+                exportText
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(12)
+    }
 
-                ScrollView {
+    @ViewBuilder
+    private var exportText: some View {
+        if exportFormat == .ttml {
+            Toggle("缩进与换行", isOn: $prettyPrintXML).controlSize(.mini).font(.caption)
+        }
+        if let exportError {
+            Text(exportError).foregroundStyle(.red).font(.caption)
+        } else if let exportResult {
+            if exportResult.isLossless {
+                Text("导出未发现额外损失").font(.caption).foregroundStyle(.green)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(exportResult.diagnostics.enumerated()), id: \.offset) { _, diag in
+                        Text("\(diag.kind.rawValue) ×\(diag.affectedCount) · \(diag.message)")
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
                     Text(exportResult.text)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
                 }
-                .background(Color.primary.opacity(0.04))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func runPipeline(_ request: FormatsInput) async {
+        audit = nil
+        exportResult = nil
+        parseErrorMessage = nil
+        exportError = nil
+        do {
+            try await Task.sleep(for: .milliseconds(100))
+            let output = try await Task.detached(priority: .userInitiated) {
+                try FormatsAudit(request.text, configuration: request.config)
+            }.value
+            guard !Task.isCancelled, request == input else { return }
+            audit = output
+            if let filter, !output.marks.values.contains(where: { $0.contains(filter) }) { self.filter = nil }
+            refreshExport()
+        } catch {
+            if !Task.isCancelled { parseErrorMessage = error.localizedDescription }
+        }
+    }
+
+    private func refreshExport() {
+        exportError = nil
+        guard let exportFormat, let doc = audit?.result.document else { exportResult = nil; return }
+        do {
+            exportResult = try LyricsExporter().export(doc, as: exportFormat, options: .init(prettyPrintXML: prettyPrintXML))
+        } catch {
+            exportResult = nil
+            exportError = error.localizedDescription
         }
     }
 
@@ -360,90 +397,6 @@ struct FormatsPage: View {
             .foregroundStyle(color)
             .clipShape(Capsule())
     }
-
-    private func applyPresetToggles(_ preset: FormatsPipelinePreset) {
-        switch preset {
-        case .raw:
-            applyOffset = false
-            closeOpenLines = false
-            fixOverlaps = false
-            foldBilingual = false
-            stripCredits = false
-            truncateInterludes = false
-            inferSpeakerDuet = false
-            inferBracketBackground = false
-        case .standard:
-            applyOffset = true
-            closeOpenLines = true
-            fixOverlaps = true
-            foldBilingual = false
-            stripCredits = false
-            truncateInterludes = false
-            inferSpeakerDuet = false
-            inferBracketBackground = false
-        case .playback:
-            applyOffset = true
-            closeOpenLines = true
-            fixOverlaps = true
-            foldBilingual = true
-            stripCredits = true
-            truncateInterludes = true
-            inferSpeakerDuet = true
-            inferBracketBackground = true
-        }
-    }
-
-    private func runPipeline() {
-        detectedFormat = LyricsFormatDetector.detect(in: rawInputText)
-        var repair = LyricsRepairOptions.standard
-        repair.applyOffsetMetadata = applyOffset
-        repair.closeOpenLines = closeOpenLines
-        repair.fixOverlaps = fixOverlaps
-
-        var clean = LyricsCleanOptions.playback
-        clean.foldPairedBilingualLines = foldBilingual
-        clean.stripCreditLines = stripCredits
-        clean.truncateLongInterludes = truncateInterludes
-        clean.inferSpeakerDuet = inferSpeakerDuet
-        clean.inferBracketBackground = inferBracketBackground
-
-        let config = LyricsPipelineConfiguration(parse: .init(), repair: repair, clean: clean)
-        do {
-            pipelineResult = try LyricsPipeline(config).process(rawInputText)
-            parseErrorMessage = nil
-            refreshExport()
-        } catch {
-            pipelineResult = nil
-            exportResult = nil
-            parseErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func refreshExport() {
-        guard let doc = pipelineResult?.document else {
-            exportResult = nil
-            return
-        }
-        let options = LyricsExportOptions(prettyPrintXML: prettyPrintXML)
-        exportResult = try? LyricsExporter().export(doc, as: exportFormat, options: options)
-    }
-
-    private func loadExternalFile(_ url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            if let decoded = LyricsTextDecoder.decode(data) {
-                rawInputText = decoded
-                state.statusBanner = "已载入歌词文本 \(url.lastPathComponent)"
-            } else {
-                parseErrorMessage = "无法识别该文件的字符编码"
-            }
-        } catch {
-            parseErrorMessage = error.localizedDescription
-        }
-    }
-
     private func formatRange(_ range: LyricRange) -> String {
         let s = String(format: "%.2f", range.start)
         if let end = range.end {
@@ -453,6 +406,82 @@ struct FormatsPage: View {
     }
 
     private func formatOptional(_ value: Double?) -> String {
-        value.map { String(format: "%.2fs", $0) } ?? "nil"
+        value.map { String(format: "%.2fs", $0) } ?? "未知"
+    }
+}
+
+/// A silent transport local to Formats. The renderer advances its own clock between seeks.
+private struct FormatsLyricsPreview: View {
+    let document: LyricsDocument
+    @State private var controller = LyricsController()
+    @State private var position = 0.0
+    @State private var startHost: Double?
+    @State private var resumeAfterDrag = false
+
+    private var duration: Double {
+        max(1, document.mediaDuration ?? ((document.lastKnownLyricTime ?? 25) + 6))
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            LyricsPlayer(controller: controller)
+                .onLineTap { event in
+                    seek(event.seekTime, playing: startHost != nil, motion: .cascade)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(red: 0.08, green: 0.09, blue: 0.12))
+                .environment(\.colorScheme, .dark)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 6) {
+                Button {
+                    if let startHost {
+                        seek(CACurrentMediaTime() - startHost, playing: false)
+                    } else {
+                        seek(position >= duration ? 0 : position, playing: true)
+                    }
+                } label: {
+                    Image(systemName: startHost == nil ? "play.fill" : "pause.fill").frame(width: 20)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(startHost == nil ? "播放" : "暂停")
+                Text(timestamp(position))
+                Slider(value: Binding(get: { position }, set: { seek($0, playing: startHost != nil) }),
+                       in: 0...duration, onEditingChanged: { editing in
+                    if editing {
+                        resumeAfterDrag = startHost != nil
+                        seek(position, playing: false)
+                    } else if resumeAfterDrag {
+                        seek(position, playing: position < duration)
+                    }
+                })
+                .accessibilityLabel("歌词播放进度")
+                Text(timestamp(duration))
+            }
+            .font(.caption.monospacedDigit())
+        }
+        .onAppear { controller.install(document: document, mediaDuration: duration, time: position) }
+        .onDisappear { startHost = nil }
+        .task(id: startHost) {
+            guard let startHost else { return }
+            while !Task.isCancelled {
+                position = min(duration, CACurrentMediaTime() - startHost)
+                if position >= duration {
+                    seek(duration, playing: false)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+    }
+
+    private func seek(_ time: Double, playing: Bool, motion: LyricsSeekMotion = .immediate) {
+        position = min(duration, max(0, time))
+        let now = CACurrentMediaTime()
+        startHost = playing ? now - position : nil
+        controller.synchronize(time: position, playing: playing, seek: true, motion: motion, hostTime: now)
+    }
+
+    private func timestamp(_ seconds: Double) -> String {
+        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
     }
 }

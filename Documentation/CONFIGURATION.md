@@ -46,7 +46,7 @@
 | `alignOffset` | `Double` | `0` | 叠加在焦点几何后的固定偏移（point），不触发二次弹簧 |
 | `alignAnchor` | `LyricAlignment` | `.center` | 焦点行贴合参考线的垂直锚点（`.top` / `.center` / `.bottom`） |
 | `wordFadeWidth` | `Double` | `0.5` | 逐字扫亮边缘的柔化宽度 |
-| `overscan` | `Double` | `300` | 视口外保留的布局与图层预渲染范围（point） |
+| `overscan` | `Double` | `100` | 可见区域上、下各自提前准备歌词的距离（pt） |
 | `hidePassedLines` | `Bool` | `false` | 播放时隐藏已经过去的行 |
 | `interludeDotScale` | `Double` | `1.15` | 间奏三点指示器的相对直径倍率 |
 
@@ -70,28 +70,35 @@
 | `blendMode` | `LyricsBlendMode` | `.automatic` | 整体墨水混合模式 |
 | `channelBlend` | `LyricsChannelBlendConfiguration` | 全 `nil` | 按 `inactive` / `current` / `highlight` 通道单独覆盖混合模式 |
 | `highlightMode` | `HighlightMode` | `.smooth` | `.smooth` 平滑扫亮或 `.discrete` 离散逐字 |
-| `emphasis` | `Bool` | `true` | 长音节重音缩放与上浮 |
+| `isEmphasisEnabled` | `Bool` | `true` | 长音节重音缩放与上浮 |
+| `groupsEmphasisByWord` | `Bool` | `true` | 按分词结果整词强调。关闭后独立判断原始时间片，持续至少 1 秒的字或字组才触发强调，不改变换行和扫色 |
 | `glow` | `Bool` | `true` | 长音节重音辉光 |
-| `glowRadiusScale` | `Double` | `1` | 辉光半径倍率 |
-| `glowSourceRadius` | `Double` | `2` | 有限光源半径，单位 pt，范围 `0.5...18` |
-| `glowReach` | `Double` | `150` | 反平方余光的渐隐距离，单位 pt，范围 `16...200` |
-| `glowExposure` | `Double` | `2.60` | 辉光强度，范围 `0...6` |
+| `glowExposure` | `Double` | `5.00` | 发光强度，范围 `0...6` |
+| `glowRadiusScale` | `Double` | `1.00` | 扩散，范围 `0...3`。向下收紧，向上柔化并延伸，0 关闭辉光。 |
 | `blur` | `Bool` | `true` | 非焦点行景深模糊 |
 | `effects.blurRowStep` | `Double` | `1.25` | 每远离焦点一行增加的模糊半径，单位 pt |
 | `bakesSettledBlur` | `Bool` | `true` | 稳定行复用已滤波的 GPU 纹理。关闭后每帧重算，便于对照画面和性能 |
 | `effects.isInactiveRowScaleEnabled` | `Bool` | `true` | 播放时缩小非焦点行，焦点行保持原始字号；只改变字号，不影响非焦点行的明暗 |
-| `effects.inactiveRowScale` | `Double` | `0.97` | 非焦点行相对焦点行的大小，范围 `0.80...1.0`；`1.0` 时两行同高 |
+| `effects.inactiveRowScale` | `Double` | `0.98` | 非焦点行相对焦点行的大小，范围 `0.80...1.0`；`1.0` 时两行同高 |
 | `spring` | `Bool` | `true` | 使用弹簧滚动；关闭时直接定位 |
+
+### 辉光曲线
+
+扩散联动光源半径、核心过渡、衰减指数和扩散距离。默认 1× 对应 0.50 pt、3.00、2.60 和 120 pt。旧版 JSON 按实际扩散距离换算，原先独立调节的曲线形状只做近似还原。Swift 调用统一使用 `effects.glowRadiusScale`。
+
+`configuration.glowIntensity(atDistance:)` 返回单个光源在指定距离（pt）的目标光强，供 Playground 绘制预览。渲染器拟合并归一化整条曲线。在支持读取背景的 Metal 共用画布上，亮色辉光先按背景亮度衰减，再以 Plus Lighter 合成，最后绘制歌词。透明图层由宿主混合，无法读取外部背景亮度。
 
 ### 位置弹簧
 
-日常调优优先调节 `springDuration` 与 `springBounce`。当 `motion.dynamicSpringDuration` 为 `true`（默认）时，组件会按当前活跃行的实际折行数微调弹簧时长（单行更轻快，多行更从容）。需要完全控制物理参数时再设置 `positionSpring`。
+日常调优优先调节 `springDuration` 与 `springBounce`。当 `motion.dynamicSpringDuration` 为 `true`（默认）时，组件会根据主句间的停顿和前后切行间隔调整时长与阻尼。连续快句增加阻尼，时长最低为基准值的 82%，长停顿最高为 120%。仍受 0.2–1.5 秒范围约束。每行的缩放、焦点亮度和位移使用相同的起步时间和弹簧，清晰度从该行起步时开始恢复。需要完全控制物理参数时再设置 `customPositionSpring`。
+
+`behavior.timing.backgroundYieldsToNextLine` 默认开启。附属伴唱可以在主句结束后继续唱，最迟在下一句取得焦点时开始退场，包含提前切行的时间。末句伴唱可以唱完。设为 `false` 后，重叠伴唱可保留本组焦点。独立对唱仍可同时高亮。
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `springDuration` | `Double` | `0.55` | 位置弹簧基准时长（秒） |
-| `springBounce` | `Double` | `0.75` | 位置弹簧弹性系数 |
-| `positionSpring` | `SpringParameters?` | `nil` | 底层弹簧参数覆盖；非 `nil` 时优先于前两项且不参与动态时长缩放 |
+| `springDuration` | `Double` | `0.50` | 位置弹簧基准时长（秒） |
+| `springBounce` | `Double` | `0.60` | 位置弹簧弹性系数 |
+| `customPositionSpring` | `SpringParameters?` | `nil` | 底层弹簧参数覆盖；非 `nil` 时优先于前两项且不参与动态时长缩放 |
 
 ### 性能
 
@@ -109,7 +116,6 @@
 |---|---|---|---|
 | `coverBlurProfile` | `LyricsCoverBlurProfile` | `.lighter` | 封面模糊明暗通道 |
 | `coverBlurRenderLayer` | `LyricsRenderLayer` | `.full` | 单层完整输出或拆分为 `.base` / `.highlight` 两层 |
-| `coverBlurHideActiveMainLine` | `Bool` | `false` | `.base` 层隐藏当前主行，交由 `.highlight` 层绘制 |
 | `coverBlurSuppressEmphasisGlow` | `Bool` | `false` | 封面模糊模式下关闭重音辉光 |
 | `coverBlurGenericMode` | `Bool` | `false` | 启用通用封面模糊合成路径 |
 | `fullscreenLyricDodgeMode` | `Bool` | `false` | 全屏避让实色合成模式 |
@@ -149,33 +155,43 @@ LyricsColor(0.95, 0.98, 1.0, alpha: 1, displayP3: true)
 | `blurTransition` | `0.42` | 模糊渐入/渐出过渡时长（秒） |
 | `pointerExitDelay` | `0.1` | 指针移出后恢复模糊的延迟（秒，macOS） |
 | `browseResumeDelay` | `4.0` | 手动滚动停止后恢复自动跟随与模糊的等待时长（秒） |
-| `dynamicSpringDuration` | `true` | 按当前活跃行折行数动态调节滚动弹簧时长 |
+| `dynamicSpringDuration` | `true` | 按停顿与前后切行间隔调节弹簧时长和阻尼 |
 | `focusInterludeSlot` | `true` | 间奏期间将已唱完的上一行向上推离焦点，让间奏点占据主焦点位（贴近 iOS Apple Music 风格） |
 | `clickStagger` | `0.04` | 点击跳转时逐行级联启动间隔（秒） |
-| `backgroundTransition` | `0.35` | 伴唱行展开/收缩时长（秒） |
+| `backgroundTransition` | `0.35` | 伴唱过渡基准（秒），展开用时 110% 并跟随较慢的主行弹簧，收拢用时 85%，淡出用时 60% |
 | `resizeSpring` | `SpringParameters(mass: 1, damping: 22, stiffness: 120, soft: true)` | 尺寸变化重排时使用的临界阻尼弹簧 |
 | `exitFade` | `0.15` | 行退场高亮淡出时长（秒） |
 | `exitFadeDelay` | `0.08` | 从歌词开始退场到高亮开始淡出的延迟（秒，`0...2`） |
 | `exitBlurDelay` | `0.2` | 从歌词开始退场到开始模糊的延迟（秒，`0...2`） |
 | `catchUpMinimum` | `0.12` | 行尾高亮补齐最短时长（秒） |
 | `catchUpMaximum` | `0.28` | 行尾高亮补齐最长时长（秒） |
-| `highlightAnticipation` | `0.12` | 词间标注空隙内的有界前向预测上限（秒） |
 
 `SpringParameters` 支持自定义 `mass`、`damping`、`stiffness`、`soft`（抑制过冲），并提供 `.position`、`.scale`、`.background`、`.nonBouncyPosition(from:)` 与 `.position(duration:bounce:)` 辅助构造。
 
-## 4. 计时配置（`LyricsTimingConfiguration`）
+## 4. 计时配置（`LyricsConfiguration.TimingBehavior`）
 
-通过 `configuration.timing` 访问：
+通过 `configuration.behavior.timing` 访问。以下时间均以秒计。
 
 | 属性 | 默认值 | 说明 |
 |---|---|---|
-| `enabled` | `true` | 是否启用计时预处理；关闭后按原始时间轴呈现 |
-| `trackOffset` | `0` | 展示时间校正（秒）；正值延迟歌词，负值提前 |
-| `seekOffset` | `0` | 仅应用于 `onSeek` 回传时间的校正（秒） |
-| `globalAdvance` | `0` | 从 `trackOffset` 中扣除的全局提前量；新接入建议只使用 `trackOffset` |
-| `leadIn` | `0.6` | 相邻行切换提前量（秒） |
-| `nearSwitchGap` | `0.16` | 判定“近切换”的间隙阈值（秒） |
-| `bridgeShortGap` | `0` | 桥接短行间空隙的最大阈值（秒，上限 `3.5s`）；将上一行结束延长至下一行开始，即使 `enabled == false` 也生效，用于避免相邻行之间出现短暂空焦点闪烁 |
+| `trackOffset` | `0` | 单曲校正。正值让行与词一起延后，负值提前 |
+| `highlightAdvance` | `0` | 只调整主唱和伴唱的连续扫亮，范围为 ±2 秒。正值提前，负值延后 |
+| `seekOffset` | `0` | 点击和长按回传原始行起点加此值，最早为 0 |
+| `isLeadInEnabled` | `true` | 启用提前切行，关闭后仍可桥接短间隙 |
+| `advanceStrategy` | `.adaptive` | 自适应模式会适度提前前两个词，保守模式只提前行 |
+| `leadIn` | `0.6` | 紧邻切行最大提前量 |
+| `nearSwitchGap` | `0.16` | 判定紧邻切行的间隙阈值 |
+| `bridgeShortGap` | `1.0` | 桥接短行间空隙的最大阈值 |
+| `highlightAnticipation` | `0.20` | 在词间空隙内适当推进，不整体移动扫亮时间 |
+| `preservesCompletedParallelHighlight` | `true` | 同时演唱的句子结束后保留高亮至整组结束 |
+
+预处理先按 `trackOffset` 平移行与词，再计算切行。整体偏移不修改点击落点。旧版 JSON 预设会自动合并两个偏移值。迁移旧 Swift 调用时，使用 `trackOffset = 原整体偏移 - 原视觉提前量`。例如原来延后 0.30 秒并提前 0.10 秒，现在只需填 0.20 秒。
+
+当行已经激活时，`highlightAdvance = 0.10` 让扫亮相对默认效果提前 100 毫秒，不改变切行、上浮、辉光、离散高亮或整行高亮。提前量过大会使首字在激活时已部分亮起。自适应切行时，延后的扫亮会在退场窗口内加速补完，不推迟下一行。
+
+开启自适应弹簧后，每行的逐字上浮、字母错峰与辉光起势采用切行时长变化量的一半，回落和辉光衰减采用完整变化量。换行后仍沿用各自的节奏。关闭弹簧、自适应或设置自定义位置弹簧时，逐字动画恢复原速。
+
+提前切行后，上一行的普通上浮和强调上浮继续按播放时间运动，到末词结束时再一起回落。强调缩放和横向展开也按原节奏完成，高亮和辉光仍按退场配置淡出。暂停会停住上浮，跳转会按新位置重新采样。
 
 ## 5. 通道混合（`LyricsChannelBlendConfiguration`）
 
@@ -243,7 +259,7 @@ configuration.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
 configuration.palette.translation = LyricsColor(1, 1, 1, alpha: 0.55)
 configuration.inactiveRowOpacity = 0.85
 configuration.motion.focusInterludeSlot = true
-configuration.timing.bridgeShortGap = 0.5
+configuration.behavior.timing.bridgeShortGap = 0.5
 ```
 
 ### macOS 紧凑窗口面板

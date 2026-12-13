@@ -2,11 +2,10 @@ import Foundation
 
 /// Pure-Swift, deterministic animation, 3-stage musical audio envelope, crossfade, and idle-power state machine.
 internal struct FluidBackdropState: Equatable, Sendable {
-    /// Rolling 4-sample window interval (~66.7ms) to reject single-buffer FFT spikes frame-rate-independently.
-    static let audioSampleInterval: Double = 1.0 / 60.0
+    /// Reject isolated spikes without waiting for a full display-rate window.
+    static let inputTau: Double = 0.025
     /// Leaky peak-hold decay time constants (seconds) per musical band.
     /// Short enough that consecutive beats read as separate pulses.
-    static let bassDecayTau: Double = 0.5
     static let lowMidDecayTau: Double = 0.9
     static let midHighDecayTau: Double = 2.5
     static let presenceDecayTau: Double = 0.9
@@ -14,7 +13,7 @@ internal struct FluidBackdropState: Equatable, Sendable {
     static let pauseAudioDecayTau: Double = 0.28
     /// Follower time constants (seconds). A short attack brings a hit to the screen within
     /// a couple of frames; the longer release keeps the fall silky instead of twitchy.
-    static let audioAttackTau: Double = 0.022
+    static let audioAttackTau: Double = 0.008
     static let audioReleaseTau: Double = 0.12
     /// Motion velocity smoothing time constants (seconds) for smooth ~1.0s exhale/inhale on pause/resume.
     static let motionAccelerateTau: Double = 0.28
@@ -26,9 +25,7 @@ internal struct FluidBackdropState: Equatable, Sendable {
     var simulationTime: Double = 0
     /// Current playback motion scale in `0...1` (`1.0` playing, `0.0` settled pause).
     var motionVelocity: Float = 1.0
-    /// Stage 1 rolling average buffer (up to 4 samples) for spike rejection.
-    private var recentAudio: [BackdropAudioEnergy] = [.zero, .zero, .zero, .zero]
-    private var audioSampleAccumulator: Double = 0
+    private var filteredAudio: BackdropAudioEnergy = .zero
     /// Stage 2 leaky peak-hold audio envelope.
     var heldAudio: BackdropAudioEnergy = .zero
     /// Stage 3 smooth follower before quintic shaping.
@@ -162,35 +159,34 @@ internal struct FluidBackdropState: Equatable, Sendable {
             randomizeMeshVariant()
         }
 
-        // 3. 3-stage musical audio envelope (4-sample rolling avg -> leaky peak-hold -> 0.085s follower)
+        // 3. Filter on every display tick, including sub-16 ms frames.
         let audioActive = isPlaying || !configuration.pauseWhenIdle
-        let effectiveTargetAudio = audioActive ? targetAudio : .zero
-
-        // Stage 1: Frame-rate-independent 4-sample rolling average (~66.7ms window)
-        audioSampleAccumulator += dt
-        while audioSampleAccumulator + 1e-9 >= Self.audioSampleInterval {
-            audioSampleAccumulator -= Self.audioSampleInterval
-            recentAudio.removeFirst()
-            recentAudio.append(effectiveTargetAudio)
+        if audioActive {
+            let alpha = Float(1 - exp(-dt / Self.inputTau))
+            filteredAudio.bass += alpha * (configuration.audioResponse.gatedBass(targetAudio.bass) - filteredAudio.bass)
+            filteredAudio.lowMid += alpha * (targetAudio.lowMid - filteredAudio.lowMid)
+            filteredAudio.midHigh += alpha * (targetAudio.midHigh - filteredAudio.midHigh)
+            filteredAudio.presence += alpha * (targetAudio.presence - filteredAudio.presence)
+        } else {
+            filteredAudio = .zero
         }
-        let avg = averagedRecentAudio()
 
         // Stage 2: Slow leaky peak-hold envelope (or faster decay while idle-paused)
         if audioActive {
             heldAudio = BackdropAudioEnergy(
-                bass: Self.leakyPeakHold(current: heldAudio.bass, input: avg.bass, dt: dt, decayTau: Self.bassDecayTau),
-                lowMid: Self.leakyPeakHold(current: heldAudio.lowMid, input: avg.lowMid, dt: dt, decayTau: Self.lowMidDecayTau),
-                midHigh: Self.leakyPeakHold(current: heldAudio.midHigh, input: avg.midHigh, dt: dt, decayTau: Self.midHighDecayTau),
-                presence: Self.leakyPeakHold(current: heldAudio.presence, input: avg.presence, dt: dt, decayTau: Self.presenceDecayTau)
+                bass: Self.leakyPeakHold(current: heldAudio.bass, input: filteredAudio.bass, dt: dt, decayTau: configuration.audioResponse.decaySeconds),
+                lowMid: Self.leakyPeakHold(current: heldAudio.lowMid, input: filteredAudio.lowMid, dt: dt, decayTau: Self.lowMidDecayTau),
+                midHigh: Self.leakyPeakHold(current: heldAudio.midHigh, input: filteredAudio.midHigh, dt: dt, decayTau: Self.midHighDecayTau),
+                presence: Self.leakyPeakHold(current: heldAudio.presence, input: filteredAudio.presence, dt: dt, decayTau: Self.presenceDecayTau)
             )
         } else {
             heldAudio = BackdropAudioEnergy(
-                bass: Self.smoothStep(current: heldAudio.bass, target: avg.bass, dt: dt, tau: Self.pauseAudioDecayTau),
-                lowMid: Self.smoothStep(current: heldAudio.lowMid, target: avg.lowMid, dt: dt, tau: Self.pauseAudioDecayTau),
-                midHigh: Self.smoothStep(current: heldAudio.midHigh, target: avg.midHigh, dt: dt, tau: Self.pauseAudioDecayTau),
-                presence: Self.smoothStep(current: heldAudio.presence, target: avg.presence, dt: dt, tau: Self.pauseAudioDecayTau)
+                bass: Self.smoothStep(current: heldAudio.bass, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                lowMid: Self.smoothStep(current: heldAudio.lowMid, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                midHigh: Self.smoothStep(current: heldAudio.midHigh, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                presence: Self.smoothStep(current: heldAudio.presence, target: 0, dt: dt, tau: Self.pauseAudioDecayTau)
             )
-            if avg == .zero && heldAudio.peak < Self.settleThreshold {
+            if heldAudio.peak < Self.settleThreshold {
                 heldAudio = .zero
             }
         }
@@ -257,18 +253,6 @@ internal struct FluidBackdropState: Equatable, Sendable {
         guard count > 1 else { return 0 }
         let choice = Int.random(in: 0..<(count - 1))
         return choice >= current ? choice + 1 : choice
-    }
-
-    private func averagedRecentAudio() -> BackdropAudioEnergy {
-        let invCount: Float = 0.25
-        var b: Float = 0, lm: Float = 0, mh: Float = 0, p: Float = 0
-        for s in recentAudio {
-            b += s.bass
-            lm += s.lowMid
-            mh += s.midHigh
-            p += s.presence
-        }
-        return BackdropAudioEnergy(bass: b * invCount, lowMid: lm * invCount, midHigh: mh * invCount, presence: p * invCount)
     }
 
     internal static func leakyPeakHold(current: Float, input: Float, dt: Double, decayTau: Double) -> Float {

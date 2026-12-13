@@ -243,6 +243,64 @@ internal final class ControlButtonSupport {
         #endif
     }
 
+    // MARK: - Press feedback
+
+    // A sibling of the symbol so compression and the skip relay never distort the circle.
+    private(set) var highlightLayer: CALayer?
+
+    func layoutHighlight(behind symbol: CALayer, configuration: ControlConfiguration, color: CGColor) {
+        guard configuration.style.showsPressHighlight else {
+            highlightLayer?.removeFromSuperlayer()
+            highlightLayer = nil
+            return
+        }
+        let circle = highlightLayer ?? CALayer()
+        if highlightLayer == nil {
+            circle.opacity = 0
+            symbol.superlayer?.insertSublayer(circle, below: symbol)
+            highlightLayer = circle
+        }
+        let metrics = configuration.metrics
+        let diameter = metrics.hitSize
+        circle.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        circle.position = symbol.position
+        circle.cornerRadius = diameter / 2
+        circle.backgroundColor = color.copy(alpha: color.alpha * 0.10)
+    }
+
+    func setHighlighted(_ highlighted: Bool, spring: ControlSpringParameters, reduced: Bool) {
+        guard let circle = highlightLayer else { return }
+        let target: Float = highlighted ? 1 : 0
+        let current = circle.presentation()?.opacity ?? circle.opacity
+        // A bouncing opacity crosses zero early and can flash again on the rebound.
+        // Keep the release tied to the button timing with a longer, critically damped tail.
+        let parameters: ControlSpringParameters
+        if reduced {
+            parameters = spring.reducedMotionParameters()
+        } else if highlighted {
+            parameters = spring
+        } else {
+            parameters = ControlSpringParameters(duration: spring.duration * 1.65, bounce: 0)
+        }
+        let animation = ControlSpring(parameters: parameters).makeCoreAnimation(
+            keyPath: "opacity", fromValue: current, toValue: target
+        )
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        circle.opacity = target
+        circle.add(animation, forKey: "press.opacity")
+        CATransaction.commit()
+    }
+
+    func resetHighlight() {
+        guard let circle = highlightLayer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        circle.removeAllAnimations()
+        circle.opacity = 0
+        CATransaction.commit()
+    }
+
     // MARK: - Core Animation Helpers
 
     static func presentedScale(of layer: CALayer) -> CGFloat {

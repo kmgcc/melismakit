@@ -182,11 +182,16 @@ final class IOSRenderingTests: XCTestCase {
         snapshot.glyphs = [glyph]
         let ink = try capture(snapshot, renderer: renderer)
         snapshot.glowGlyphs = [glyph]
-        snapshot.glowExposure = 2.4
-        snapshot.glowReach = 16
-        let tight = try capture(snapshot, renderer: renderer)
-        snapshot.glowReach = 78
-        let broad = try capture(snapshot, renderer: renderer)
+        func render(spread: Double) throws -> [UInt8] {
+            let effects = LyricsConfiguration.Effects(glowRadiusScale: spread)
+            snapshot.glowSourceRadius = effects.glowSourceRadius
+            snapshot.glowTransition = effects.glowTransition
+            snapshot.glowFalloff = effects.glowFalloff
+            snapshot.glowReach = effects.glowReach
+            return try capture(snapshot, renderer: renderer)
+        }
+        let tight = try render(spread: 0.5)
+        let broad = try render(spread: 2)
         let width = Int(size.width)
         let tightOuter = brightnessGain(tight, over: ink, width: width, columns: 68..<98)
         let broadOuter = brightnessGain(broad, over: ink, width: width, columns: 68..<98)
@@ -194,6 +199,51 @@ final class IOSRenderingTests: XCTestCase {
         let strokes = stride(from: 0, to: ink.count, by: 4).filter { ink[$0] == 255 }
         XCTAssertFalse(strokes.isEmpty)
         XCTAssertTrue(strokes.allSatisfy { broad[$0] == ink[$0] })
+    }
+
+    func testShrinkingGlowDoesNotReigniteOuterHalo() throws {
+        let (renderer, glyph) = try metalFixture()
+        var snapshot = emptySnapshot(size: CGSize(width: 293, height: 237))
+        snapshot.glyphs = [glyph]
+        let ink = try capture(snapshot, renderer: renderer)
+        snapshot.glowGlyphs = [glyph]
+        snapshot.glowExposure = 5
+        let bands = [75..<100, 100..<118, 118..<130]
+        var previous = Array(repeating: 255, count: bands.count)
+        for step in (0...20).reversed() {
+            let spread = Double(step) / 20
+            let effects = LyricsConfiguration.Effects(glowRadiusScale: spread)
+            snapshot.glowSourceRadius = effects.glowSourceRadius
+            snapshot.glowTransition = effects.glowTransition
+            snapshot.glowFalloff = effects.glowFalloff
+            snapshot.glowReach = effects.glowReach
+            let image = try capture(snapshot, renderer: renderer)
+            for (index, band) in bands.enumerated() {
+                let gain = brightnessGain(image, over: ink, width: 293, columns: band)
+                XCTAssertLessThanOrEqual(gain, previous[index] + 1, "spread \(spread), band \(band)")
+                previous[index] = min(previous[index], gain)
+            }
+        }
+        XCTAssertEqual(previous, [0, 0, 0])
+    }
+
+    func testGlowFalloffRedistributesLightContinuously() throws {
+        let (renderer, glyph) = try metalFixture()
+        var snapshot = emptySnapshot(size: CGSize(width: 293, height: 237))
+        let background = try capture(snapshot, renderer: renderer)
+        snapshot.glowGlyphs = [glyph]
+        var previousNear = 0
+        var previousFar = 255
+        for exponent in [1.5, 2.0, 2.5, 3.0] {
+            snapshot.glowFalloff = exponent
+            let image = try capture(snapshot, renderer: renderer)
+            let near = brightnessGain(image, over: background, width: 293, columns: 125..<154)
+            let far = brightnessGain(image, over: background, width: 293, columns: 70..<105)
+            XCTAssertGreaterThan(near, previousNear)
+            XCTAssertLessThan(far, previousFar)
+            previousNear = near
+            previousFar = far
+        }
     }
 
     func testGlowSourceRadiusChangesFalloffWithFixedReach() throws {
@@ -219,8 +269,8 @@ final class IOSRenderingTests: XCTestCase {
                              brightnessGain(tight, over: ink, width: width, columns: far))
     }
 
-    func testStageGlowMaintainsContrastWithoutClippingOverBrightBackdrops() throws {
-        let (renderer, glyph) = try metalFixture()
+    func testStagePlusLighterAndGlowAttenuationOverBrightBackdrops() throws {
+        let (renderer, fixtureGlyph) = try metalFixture()
         guard renderer.device.supportsFamily(.apple7) else { throw XCTSkip("Framebuffer fetch required") }
         let size = CGSize(width: 293, height: 237)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -230,11 +280,27 @@ final class IOSRenderingTests: XCTestCase {
         descriptor.storageMode = .shared
         let target = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
 
-        func render(over background: Double) throws -> (center: Double, outerGain: Double) {
+        func render(over background: Double, inkAlpha: Float = 0, glowRed: Float = 1, inset: Bool = false) throws -> (center: Double, outerGain: Double) {
             var snapshot = emptySnapshot(size: size)
+            var glyph = fixtureGlyph
+            if inset {
+                glyph.dest.x -= 130
+                glyph.dest.y -= 80
+                snapshot.size = CGSize(width: 100, height: 80)
+                snapshot.placeLyrics(at: CGPoint(x: 130, y: 80), in: size)
+            }
             snapshot.backdrop = nil
             snapshot.surfaceBlend = .plusLighter
-            snapshot.glowGlyphs = [glyph]
+            if inkAlpha > 0 {
+                var ink = glyph
+                ink.active.w = inkAlpha
+                snapshot.glyphs = [ink]
+            }
+            if glowRed > 0 {
+                var emitter = glyph
+                emitter.active.x = glowRed
+                snapshot.glowGlyphs = [emitter]
+            }
             let queueBuffer = try XCTUnwrap(renderer.commandQueueHandle.makeCommandBuffer())
             let clearPass = MTLRenderPassDescriptor()
             let attachment = clearPass.colorAttachments[0]!
@@ -253,15 +319,86 @@ final class IOSRenderingTests: XCTestCase {
                 target.getBytes(&bits, bytesPerRow: 8, from: MTLRegionMake2D(x, 118, 1, 1), mipmapLevel: 0)
                 return Double(Float16(bitPattern: bits.x))
             }
-            let perceptualBaseline = sqrt(background + 0.055)
-            return (red(at: 146), sqrt(red(at: 130) + 0.055) - perceptualBaseline)
+            func display(_ value: Double) -> Double {
+                1.055 * pow(value, 1 / 2.4) - 0.055
+            }
+            if inset { XCTAssertEqual(red(at: 129), background, accuracy: 0.001) }
+            let peak = try XCTUnwrap((130..<162).map { red(at: $0) }.max())
+            return (display(peak), display(red(at: 130)) - display(background))
         }
 
+        // Compare a fully covered, translucent lyric stroke to Apple's blend.
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let pixel = CGRect(x: 0, y: 0, width: 1, height: 1)
+        context.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+        context.fill(pixel)
+        context.setBlendMode(.plusLighter)
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.25)
+        context.fill(pixel)
+        let reference = try XCTUnwrap(context.data).load(as: UInt8.self)
+        let ink = try render(over: 0.214041, inkAlpha: 0.25, glowRed: 0)
+        XCTAssertEqual(ink.center * 255, Double(reference), accuracy: 2)
+
         let dark = try render(over: 0.03)
+        let mid = try render(over: 0.214041)
         let bright = try render(over: 0.55)
-        XCTAssertGreaterThan(dark.outerGain, 0.01)
-        XCTAssertEqual(bright.outerGain, dark.outerGain, accuracy: dark.outerGain * 0.30)
-        XCTAssertLessThan(bright.center, 0.91)
+        let column = try render(over: 0.55, inset: true)
+        XCTAssertEqual(column.outerGain, bright.outerGain, accuracy: 0.001)
+        XCTAssertEqual(column.center, bright.center, accuracy: 0.001)
+        let nearWhite = try render(over: 0.92)
+        // Even a tint dimmer than the backdrop adds light. A normal blend
+        // would darken this channel. The red source is 25% in display space.
+        let tinted = try render(over: 0.214041, glowRed: 0.050876)
+        XCTAssertEqual(tinted.outerGain, mid.outerGain * 0.25, accuracy: 0.002)
+        // Glow must see the same background even under a partially lit stroke.
+        // The two independent contributions add until the display limit.
+        let combined = try render(over: 0.214041, inkAlpha: 0.25, glowRed: 0.050876)
+        XCTAssertEqual(combined.center, tinted.center + 0.25, accuracy: 0.003)
+        let full = try render(over: 0.214041, inkAlpha: 0.8)
+        XCTAssertEqual(full.center, 1, accuracy: 0.001)
+        XCTAssertGreaterThan(dark.outerGain, mid.outerGain)
+        XCTAssertGreaterThan(mid.outerGain, bright.outerGain)
+        XCTAssertGreaterThan(bright.outerGain, nearWhite.outerGain)
+        XCTAssertGreaterThan(bright.outerGain, 0.01)
+        XCTAssertLessThan(bright.center, 0.95)
+        XCTAssertLessThan(nearWhite.center, 0.995)
+    }
+
+    func testGlowCurveIsSmoothAcrossPyramidBoundaries() {
+        for density in [0.75, 1, 1.25] {
+            for octave in 4...7 {
+                let boundary = 0.9 * sqrt(2) * Double(1 << octave) / density
+                func weights(_ reach: Double) -> [Float] {
+                    let profile = GlowProfile(sourceRadius: 2, reach: reach, pixelsPerPoint: density,
+                                              transition: 2, falloff: 2.3)
+                    let result = profile.weights
+                    XCTAssertTrue(result.allSatisfy { $0.isFinite && $0 >= 0 })
+                    XCTAssertEqual(result.reduce(0, +), 1, accuracy: 0.0001)
+                    return result + Array(repeating: 0, count: 9 - result.count)
+                }
+                let before = weights(boundary - 0.001)
+                let after = weights(boundary + 0.001)
+                for (a, b) in zip(before, after) { XCTAssertEqual(a, b, accuracy: 0.001) }
+            }
+        }
+    }
+
+    func testGlowTransitionAndReachAffectPreviewAndFit() {
+        var config = LyricsConfiguration()
+        config.effects.glowRadiusScale = 0.5
+        let soft = config.glowIntensity(atDistance: 2)
+        config.effects.glowRadiusScale = 2
+        XCTAssertGreaterThan(config.glowIntensity(atDistance: 2), soft)
+        XCTAssertEqual(config.glowIntensity(atDistance: 0), config.effects.glowExposure)
+        config.effects.glowRadiusScale = 0
+        XCTAssertEqual(config.glowIntensity(atDistance: 0), 0)
+        var profile = GlowProfile(sourceRadius: 4, reach: 150, pixelsPerPoint: 1, transition: 1)
+        let softWeights = profile.weights
+        profile.transition = 4
+        XCTAssertNotEqual(profile.weights, softWeights)
     }
 
     func testGlowPointResponseUsesInverseSquareAwayFromTheSource() {
@@ -288,6 +425,8 @@ final class IOSRenderingTests: XCTestCase {
         snapshot.glowGlyphs = [emitter]
         snapshot.glowSourceRadius = 3
         snapshot.glowReach = 120
+        snapshot.glowFalloff = 2
+        snapshot.glowTransition = 2
         snapshot.glowExposure = 4
         let commands = try XCTUnwrap(renderer.commandQueueHandle.makeCommandBuffer())
         renderer.encode(snapshot, target: target, commandBuffer: commands)
@@ -307,6 +446,38 @@ final class IOSRenderingTests: XCTestCase {
         XCTAssertGreaterThan(far, 0.0001)
         XCTAssertEqual(near / far, 4, accuracy: 1.2)
         XCTAssertEqual(diagonal / far, 1, accuracy: 0.20)
+    }
+
+    func testInterludeDotCoverageAcrossFractionalRadii() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal required") }
+        let renderer = try LyricsMetalRenderer(device: device, atlas: nil)
+        for scale: CGFloat in [1, 2, 3] {
+            var snapshot = emptySnapshot(size: CGSize(width: 40, height: 40))
+            snapshot.drawableScale = scale
+            snapshot.backdrop = nil
+            let center = Int(20 * scale)
+            let edge = Int(5 * scale)
+            var previous = 0
+            for fraction: CGFloat in [0.25, 0.4, 0.6, 0.75] {
+                let radius = (CGFloat(edge) + fraction) / scale
+                let rect = CGRect(x: 20 - radius, y: 20 - radius, width: radius * 2, height: radius * 2)
+                snapshot.overlays = [ShapeDraw(rect: rect, color: SIMD4(repeating: 1),
+                    cornerRadius: Float(radius), isCircle: true, opacity: 1)]
+                let image = try XCTUnwrap(renderer.renderToCGImage(snapshot: snapshot, scale: scale))
+                let pixels = try pixels(of: image)
+                func alpha(_ x: Int, _ y: Int) -> Int {
+                    Int(pixels[(y * image.width + x) * 4 + 3])
+                }
+                let near = center - edge - 1, far = center + edge
+                let sides = [alpha(near, center), alpha(far, center), alpha(center, near), alpha(center, far)]
+                for value in sides {
+                    XCTAssertGreaterThan(value, previous)
+                    XCTAssertLessThan(value, 255)
+                    XCTAssertEqual(value, sides[0], accuracy: 2)
+                }
+                previous = sides[0]
+            }
+        }
     }
 
     private func metalFixture() throws -> (LyricsMetalRenderer, GlyphInstance) {
@@ -370,10 +541,10 @@ final class IOSRenderingTests: XCTestCase {
         XCTAssertGreaterThan(view.shadowGlowGlyphCount, 0, "A long emphasized word should carry a glow")
         try writePreview(view, name: "glow-emphasis")
         if ProcessInfo.processInfo.environment["MELISMA_PREVIEW_DIR"] != nil {
-            view.configuration.effects.glowReach = 22
+            view.configuration.effects.glowRadiusScale = 0.5
             view.render(at: 2.2)
             try writePreview(view, name: "glow-compact")
-            view.configuration.effects.glowReach = 104
+            view.configuration.effects.glowRadiusScale = 2
             view.render(at: 2.2)
             try writePreview(view, name: "glow-extended")
         }

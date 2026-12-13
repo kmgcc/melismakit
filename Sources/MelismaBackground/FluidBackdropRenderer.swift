@@ -400,8 +400,8 @@ internal final class FluidBackdropRenderer {
             encoder.setRenderPipelineState(orbitPipeline)
 
             let targetAspect = Float(targetTexture.width) / Float(max(targetTexture.height, 1))
-            let pulse = energy.bass * 0.85 + energy.lowMid * 0.15
-            let pulseScale = 1.0 + 0.28 * reactivity * (pulse * pulse)
+            let response = configuration.audioResponse
+            let pulseScale = 1.0 + reactivity * response.zoomFraction(for: energy)
             let dimAmount = configuration.dimAmount.isFinite ? min(max(configuration.dimAmount, 0), 0.95) : 0.30
             let saturation = configuration.saturation.isFinite ? max(configuration.saturation, 0) : 1.80
             let bassContrast = 1.0 + 0.07 * energy.bass * reactivity
@@ -409,7 +409,7 @@ internal final class FluidBackdropRenderer {
             var orbitUniforms = OrbitPassUniforms(
                 timingAndAspect: SIMD4<Float>(t, targetAspect, pulseScale, dimAmount),
                 grading: SIMD4<Float>(saturation, bassContrast, reactivity, 0),
-                audioEnergy: SIMD4<Float>(energy.bass, energy.lowMid, energy.midHigh, energy.presence)
+                audioEnergy: SIMD4<Float>(energy.bass, energy.lowMid, energy.midHigh * response.colorGain, energy.presence)
             )
             encoder.setVertexBytes(&orbitUniforms, length: MemoryLayout<OrbitPassUniforms>.stride, index: 0)
             encoder.setFragmentTexture(activeArtworkTex, index: 0)

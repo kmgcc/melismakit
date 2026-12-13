@@ -37,6 +37,10 @@ enum ControlTintChoice: String, CaseIterable, Identifiable {
 }
 
 struct ControlsPreviewOptions: Equatable {
+    var playPause = ControlMotionConfiguration.standard.symbolEnter
+    var skipRelease = ControlMotionConfiguration.standard.skipRelease
+    var skipRelay = ControlMotionConfiguration.standard.skipRelay
+    var showsPressHighlight = false
     var isPlaying = false
     var isEnabled = true
     var canSkipPrevious = true
@@ -58,15 +62,20 @@ struct ControlsPreviewOptions: Equatable {
                 disabledColor: nil,
                 disabledOpacity: disabledOpacity,
                 colorTransitionDuration: 0.35,
-                blendMode: blendMode
+                blendMode: blendMode,
+                showsPressHighlight: showsPressHighlight
             ),
-            motion: .standard
+            motion: .tuned(playPause: playPause, skipRelease: skipRelease, skipRelay: skipRelay)
         )
         config.motion.reduceMotionBehavior = reduceMotion
         return config
     }
 
     mutating func resetDefaults() {
+        playPause = ControlMotionConfiguration.standard.symbolEnter
+        skipRelease = ControlMotionConfiguration.standard.skipRelease
+        skipRelay = ControlMotionConfiguration.standard.skipRelay
+        showsPressHighlight = false
         isEnabled = true
         canSkipPrevious = true
         canSkipNext = true
@@ -90,7 +99,7 @@ struct ControlsPreviewOptions: Equatable {
 }
 
 struct ControlsPage: View {
-    @ObservedObject var state: PlaygroundState
+    @Bindable var state: PlaygroundState
     @Binding var options: ControlsPreviewOptions
 
     var body: some View {
@@ -166,15 +175,6 @@ struct ControlsPage: View {
                         }
                     }
                 }
-
-                if let latest = options.actionLog.first {
-                    Text(latest)
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Color.black.opacity(0.28), in: Capsule())
-                        .foregroundStyle(.white)
-                }
             }
         }
         .environment(\.colorScheme, options.backdropMode == .light ? .light : .dark)
@@ -183,6 +183,7 @@ struct ControlsPage: View {
 }
 
 struct ControlsInspectorView: View {
+    @State private var showsSprings = false
     @Binding var options: ControlsPreviewOptions
 
     var body: some View {
@@ -241,6 +242,7 @@ struct ControlsInspectorView: View {
 
                 Divider()
 
+                controlSwitchRow("按压圆形高亮", isOn: $options.showsPressHighlight)
                 controlSwitchRow("启用控件", isOn: $options.isEnabled)
                 controlSwitchRow("启用上一曲", isOn: $options.canSkipPrevious)
                 controlSwitchRow("启用下一曲", isOn: $options.canSkipNext)
@@ -300,6 +302,30 @@ struct ControlsInspectorView: View {
 
                 Divider()
 
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { showsSprings.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .rotationEffect(.degrees(showsSprings ? 90 : 0))
+                            .foregroundStyle(.secondary)
+                        Text("弹簧参数").font(.headline)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsSprings ? "已展开" : "已折叠")
+
+                if showsSprings {
+                    let defaults = ControlMotionConfiguration.standard
+                    springRows("播放 / 暂停", $options.playPause, defaults.symbolEnter)
+                    springRows("上一首、下一首 · 按钮回弹", $options.skipRelease, defaults.skipRelease)
+                    springRows("上一首、下一首 · 箭头接力", $options.skipRelay, defaults.skipRelay)
+                }
+                Divider()
+
                 HStack(spacing: 8) {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 12, weight: .semibold))
@@ -320,6 +346,19 @@ struct ControlsInspectorView: View {
             }
             .padding(14)
         }
+    }
+
+    @ViewBuilder
+    private func springRows(_ title: String, _ spring: Binding<ControlSpringParameters>,
+                            _ defaults: ControlSpringParameters) -> some View {
+        let radius = min(0.20, 0.60 - defaults.bounce)
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        SnapSliderRow(title: "时长", value: spring.duration,
+                      range: (defaults.duration - 0.22)...(defaults.duration + 0.22),
+                      defaultValue: defaults.duration, step: 0.01, fractionDigits: 2, unit: "s")
+        SnapSliderRow(title: "弹性", value: spring.bounce,
+                      range: (defaults.bounce - radius)...(defaults.bounce + radius),
+                      defaultValue: defaults.bounce, step: 0.01, fractionDigits: 2)
     }
 
     private func controlBlendModeLabel(_ mode: ControlBlendMode) -> String {

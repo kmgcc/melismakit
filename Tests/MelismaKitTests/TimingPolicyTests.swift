@@ -2,6 +2,25 @@ import XCTest
 @testable import MelismaKit
 
 final class TimingPolicyTests: XCTestCase {
+    func testOldTimingOffsetsMergeOnceAndOnlyTrackOffsetIsExported() throws {
+        typealias Timing = LyricsConfiguration.TimingBehavior
+        let data = try JSONEncoder().encode(Timing())
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        fields.removeValue(forKey: "highlightAdvance")
+        for (track, advance, expected) in [(0.3, 0.1, 0.2), (0, 0.2, -0.2), (21, 6, 15), (-20, 2, -20)] {
+            fields["trackOffset"] = track
+            fields["visualAdvance"] = advance
+            let oldData = try JSONSerialization.data(withJSONObject: fields)
+            let timing = try JSONDecoder().decode(Timing.self, from: oldData)
+            XCTAssertEqual(timing.trackOffset, expected, accuracy: 1e-9)
+            XCTAssertEqual(timing.highlightAdvance, 0)
+            let exported = try JSONEncoder().encode(timing)
+            let result = try XCTUnwrap(JSONSerialization.jsonObject(with: exported) as? [String: Any])
+            XCTAssertNil(result["visualAdvance"])
+            XCTAssertEqual(try JSONDecoder().decode(Timing.self, from: exported), timing)
+        }
+    }
+
     func testCurrentPlayerAppliesVisualOffsetLeadInNearGapAndCapsPreviousLine() {
         let first = LyricLine(
             sourceID: "first",
@@ -25,8 +44,7 @@ final class TimingPolicyTests: XCTestCase {
             diagnostics: []
         )
         var configuration = LyricsConfiguration()
-        configuration.behavior.timing.trackOffset = 0.2
-        configuration.behavior.timing.visualAdvance = 0.1
+        configuration.behavior.timing.trackOffset = 0.1
         configuration.behavior.timing.leadIn = 0.6
         configuration.behavior.timing.nearSwitchGap = 0.16
 
@@ -53,16 +71,15 @@ final class TimingPolicyTests: XCTestCase {
         )
         var configuration = LyricsConfiguration()
         configuration.behavior.timing.isLeadInEnabled = false
-        configuration.behavior.timing.trackOffset = 1
-        configuration.behavior.timing.visualAdvance = 0.5
+        configuration.behavior.timing.trackOffset = 0.5
         let prepared = TimingPolicy.prepare(document, configuration)
-        // The explicit track/global correction is presentation state; the
+        // The explicit track correction is presentation state; the
         // `enabled` switch only disables lead-in/near-switch preprocessing.
         XCTAssertEqual(prepared[0].range, .init(2.5, 4.5))
         XCTAssertEqual(prepared[0].main.words[0].range, .init(2.5, 4.5))
     }
 
-    func testCombinedVisualOffsetKeepsTheDocumentedTwentySecondBound() {
+    func testTrackOffsetKeepsTheDocumentedTwentySecondBound() {
         let line = LyricLine(
             sourceID: "line",
             range: .init(30, 32),
@@ -116,6 +133,26 @@ final class TimingPolicyTests: XCTestCase {
         XCTAssertEqual(prepared[1].range.resolvedEnd, 33.277, accuracy: 0.0001)
         XCTAssertEqual(prepared[2].range.start, 33.277, accuracy: 0.0001)
         XCTAssertEqual(prepared[1].range.resolvedEnd, prepared[2].range.start, accuracy: 0.0001)
+    }
+
+    func testBackingTailFillsOnlyItsAuthoredRestWithoutGapBridging() {
+        func line(_ start: Double, _ end: Double, backing: Bool = false) -> LyricLine {
+            LyricLine(range: .init(start, end), words: [LyricWord(text: "Voice", range: .init(start, end))], isBackground: backing)
+        }
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: line(0, 2), background: line(1, 3, backing: true)),
+            LyricGroup(main: line(5, 6), background: line(5, 9, backing: true)),
+            LyricGroup(main: line(8, 10))
+        ])
+        var config = LyricsConfiguration()
+        config.behavior.timing.isLeadInEnabled = false
+        config.behavior.timing.bridgeShortGap = 0
+        let prepared = TimingPolicy.prepare(doc, config)
+        XCTAssertEqual(prepared[0].range.end, 3)
+        XCTAssertEqual(prepared[0].background?.range.end, 3)
+        XCTAssertEqual(prepared[1].range.end, 8)
+        XCTAssertEqual(prepared[1].background?.range.end, 8)
+        XCTAssertEqual(doc.groups[1].background?.range.end, 9)
     }
 
     func testBackgroundIsSkippedWhenFindingPreviousMainForNearSwitch() {

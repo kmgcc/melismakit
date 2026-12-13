@@ -6,7 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LyricsPage: View {
-    @ObservedObject var state: PlaygroundState
+    @Bindable var state: PlaygroundState
     @Binding var showCodeSheet: Bool
 
     @State private var viewportPreset: PlaygroundViewportPreset = .custom
@@ -23,7 +23,7 @@ struct LyricsPage: View {
             Divider()
             stageArea
             Divider()
-            LiveLyricsTransportFooter(state: state, audioEngine: state.audioEngine)
+            LiveTransportFooter(state: state, audioEngine: state.audioEngine, showsLyricsFollow: true)
         }
         .sheet(isPresented: $showCodeSheet) {
             SwiftCodeExportSheet(configuration: state.lyricsConfiguration)
@@ -152,16 +152,6 @@ struct LyricsPage: View {
                 selection: $state.stageBackdrop
             ) { $0.rawValue }
 
-            if state.stageBackdrop == .fluid {
-                Picker("背景帧率", selection: $state.stageBackdropStride) {
-                    Text("同步").tag(1)
-                    Text("半速").tag(2)
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-            }
-
             Menu {
                 Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
                     showFolderImporter = true
@@ -199,19 +189,11 @@ struct LyricsPage: View {
 
     // MARK: - Stage
 
-    private var effectiveStageLyricsConfiguration: LyricsConfiguration {
-        var config = state.lyricsConfiguration
-        if config.appearance.palette == nil {
-            config.appearance.palette = (state.stageBackdrop == .light) ? .light : .dark
-        }
-        return config
-    }
-
     private var stageArea: some View {
         ViewportSimulatorContainer(preset: viewportPreset, customSize: $customViewportSize) {
             ZStack {
                 if state.stageBackdrop == .fluid {
-                    stageCanvas
+                    state.fluidLyricsStage()
                 } else {
                     stageBackdropView
                     lyricsCanvas
@@ -285,40 +267,9 @@ struct LyricsPage: View {
         .allowsHitTesting(false)
     }
 
-    /// Backdrop and lyrics on one Metal canvas.
-    private var stageCanvas: some View {
-        let engine = state.audioEngine
-        return MelismaStage(
-            controller: state.lyricsController,
-            configuration: effectiveStageLyricsConfiguration,
-            stageConfiguration: MelismaStageConfiguration(
-                backdrop: state.backdropConfiguration,
-                backdropFrameStride: state.stageBackdropStride,
-                isPlaying: engine.isPlaying
-            ),
-            artwork: state.artworkImage,
-            audioEnergyProvider: { engine.energyBox.load() }
-        )
-        .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
-        .onRowVisibilityChange { visibility in
-            state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
-            state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
-        }
-        .onLineTap { event in
-            state.seek(to: event.seekTime, motion: .cascade, playAfter: engine.isPlaying)
-        }
-        .onOutroStateChange { outroState in
-            state.activeOutroState = outroState
-        }
-        .onFrame { frame in
-            guard state.showsPerformanceHUD else { return }
-            state.performanceStore.record(frame)
-        }
-    }
-
     /// Lyrics over a plain colour, exercising the standalone `LyricsView` path.
     private var lyricsCanvas: some View {
-        state.lyricsPlayer(configuration: effectiveStageLyricsConfiguration)
+        state.lyricsPlayer(configuration: state.stageLyricsConfiguration(light: state.stageBackdrop == .light))
             .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
             .onRowVisibilityChange { visibility in
                 state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
@@ -352,6 +303,49 @@ struct LyricsPage: View {
         switch state.stageBackdrop {
         case .fluid, .dark: return .dark
         case .light: return .light
+        }
+    }
+}
+
+@MainActor
+extension PlaygroundState {
+    func stageLyricsConfiguration(light: Bool) -> LyricsConfiguration {
+        var config = lyricsConfiguration
+        if config.appearance.palette == nil {
+            config.appearance.palette = light ? .light : .dark
+        }
+        return config
+    }
+
+    /// Backdrop and lyrics on one Metal canvas.
+    func fluidLyricsStage(lyricsFrame: CGRect? = nil) -> MelismaStage {
+        let engine = audioEngine
+        return MelismaStage(
+            controller: lyricsController,
+            configuration: stageLyricsConfiguration(light: false),
+            stageConfiguration: MelismaStageConfiguration(
+                backdrop: backdropConfiguration,
+                backdropFrameStride: stageBackdropStride,
+                isPlaying: stageIsPlaying,
+                lyricsFrame: lyricsFrame
+            ),
+            artwork: artworkImage,
+            audioEnergyProvider: { engine.currentEnergy() }
+        )
+        .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
+        .onRowVisibilityChange { visibility in
+            self.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
+            self.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization
+        }
+        .onLineTap { event in
+            self.seek(to: event.seekTime, motion: .cascade, playAfter: engine.isPlaying)
+        }
+        .onOutroStateChange { outroState in
+            self.activeOutroState = outroState
+        }
+        .onFrame { frame in
+            guard self.showsPerformanceHUD else { return }
+            self.performanceStore.record(frame)
         }
     }
 }

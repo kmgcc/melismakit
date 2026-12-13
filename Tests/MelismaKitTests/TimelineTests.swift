@@ -50,6 +50,28 @@ final class TimelineTests: XCTestCase {
         let t = LyricsTimeline(bounds: [.init(1, 15), .init(2, 3), .init(10, 18), .init(24, 26)], advanceStrategy: .conservative)
         XCTAssertEqual(t.interludes,[.init(range:.init(18,24),anchor:2)])
     }
+    func testInterludeSlotInheritsParallelFocusThroughMarkerFade() {
+        for retain in [true, false] {
+            var timeline = LyricsTimeline(
+                bounds: [.init(5, 8), .init(6, 10), .init(16, 18), .init(25, 28)],
+                preserveParallelHighlight: retain
+            )
+            _ = timeline.update(3)
+            XCTAssertNil(timeline.interludeLayoutRows)
+            _ = timeline.update(9.99)
+            XCTAssertNil(timeline.interludeLayoutRows)
+            let expected = retain ? 0...1 : 1...1
+            _ = timeline.update(10)
+            XCTAssertEqual(timeline.interludeLayoutRows, expected)
+            XCTAssertNil(timeline.update(15.9, seek: true).interlude)
+            XCTAssertEqual(timeline.interludeLayoutRows, expected)
+            _ = timeline.update(16)
+            XCTAssertNil(timeline.interludeLayoutRows)
+            _ = timeline.update(21)
+            XCTAssertEqual(timeline.interludeLayoutRows, 2...2)
+        }
+    }
+
     func testForkInterludeThresholdDeductsQuarterSecond() {
         let f = LyricsTimeline(bounds: [.init(1, 3), .init(7.1, 10)], advanceStrategy: .adaptive)
         let u = LyricsTimeline(bounds: [.init(1, 3), .init(7.1, 10)], advanceStrategy: .conservative)

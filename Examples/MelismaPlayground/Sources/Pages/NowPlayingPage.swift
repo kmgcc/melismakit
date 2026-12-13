@@ -1,13 +1,14 @@
 import MelismaBackground
 import MelismaControls
 import MelismaKit
+import MelismaStage
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Full-featured integrated player mockup combining `MelismaBackground`, `MelismaKit`,
 /// `MelismaControls`, and `MelismaFormats` using exclusively public APIs.
 struct NowPlayingPage: View {
-    @ObservedObject var state: PlaygroundState
+    @Bindable var state: PlaygroundState
 
     @State private var showFolderImporter = false
     @State private var showLyricImporter = false
@@ -15,32 +16,33 @@ struct NowPlayingPage: View {
     @State private var showArtworkImporter = false
 
     var body: some View {
-        ZStack {
-            LiveFluidBackdropLeaf(
-                artwork: state.artworkImage,
-                configuration: state.backdropConfiguration,
-                audioEngine: state.audioEngine
-            )
-            .ignoresSafeArea()
-
-            GeometryReader { proxy in
-                let wide = proxy.size.width >= 820
-                if wide {
-                    HStack(spacing: 36) {
-                        leftDeckColumn
-                            .frame(width: min(360, proxy.size.width * 0.38))
-                        lyricsColumn
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .padding(32)
-                } else {
-                    VStack(spacing: 16) {
-                        compactHeader
-                        lyricsColumn
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        compactDeckFooter
-                    }
-                    .padding(18)
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= 820
+            if wide {
+                HStack(spacing: 36) {
+                    leftDeckColumn
+                        .frame(width: min(360, proxy.size.width * 0.38))
+                    lyricsColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(32)
+            } else {
+                VStack(spacing: 16) {
+                    compactHeader
+                    lyricsColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    compactDeckFooter
+                }
+                .padding(18)
+            }
+        }
+        .backgroundPreferenceValue(LyricsColumnBounds.self) { anchor in
+            GeometryReader { canvas in
+                if let anchor {
+                    state.fluidLyricsStage(lyricsFrame: canvas[anchor])
+                        .onLongPress { event in
+                            state.longPressedLyricText = event.group.main.text
+                        }
                 }
             }
         }
@@ -172,30 +174,18 @@ struct NowPlayingPage: View {
         }
     }
 
-    private var effectiveNowPlayingLyricsConfiguration: LyricsConfiguration {
-        var config = state.lyricsConfiguration
-        if config.appearance.palette == nil {
-            config.appearance.palette = .dark
+    // SwiftUI lays out both deck variants. Pass the actual lyric column
+    // to the single Metal canvas behind the controls, without a second clock.
+    private struct LyricsColumnBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
         }
-        return config
     }
 
     private var lyricsColumn: some View {
         ZStack {
-            LyricsPlayer(
-                controller: state.lyricsController,
-                configuration: effectiveNowPlayingLyricsConfiguration
-            )
-            .onLineTap { event in
-                state.seek(to: event.seekTime, motion: .cascade, playAfter: state.audioEngine.isPlaying)
-            }
-            .onLongPress { event in
-                state.longPressedLyricText = event.group.main.text
-            }
-            .onOutroStateChange { outroState in
-                state.activeOutroState = outroState
-            }
-
+            Color.clear
             if state.activeOutroState.visibility == .hidden {
                 VStack(spacing: 8) {
                     Image(systemName: "waveform")
@@ -215,6 +205,8 @@ struct NowPlayingPage: View {
                 .allowsHitTesting(false)
             }
         }
+        .allowsHitTesting(false)
+        .anchorPreference(key: LyricsColumnBounds.self, value: .bounds) { $0 }
         .animation(.easeInOut(duration: 0.35), value: state.activeOutroState.visibility)
     }
 

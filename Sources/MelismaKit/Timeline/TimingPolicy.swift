@@ -58,9 +58,7 @@ enum TimingPolicy {
         mediaDurationOverride: Double? = nil
     ) -> [PreparedGroup] {
         let timing = config.behavior.timing
-        let trackOffset = config.resolvedTrackOffset
-        let visualAdvance = config.resolvedVisualAdvance
-        let offset = min(20, max(-20, trackOffset - visualAdvance))
+        let offset = config.resolvedTrackOffset
         let leadIn = config.resolvedLeadIn
         let nearSwitchGap = config.resolvedNearSwitchGap
         let bridgeShortGap = config.resolvedBridgeShortGap
@@ -148,14 +146,14 @@ enum TimingPolicy {
             }
         }
         convertExcessiveBackgroundLines(&flat)
-        syncMainAndBackgroundTimes(&flat)
+        alignBackgroundToMain(&flat, yields: timing.backgroundYieldsToNextLine)
         cleanUnintentionalLineOverlaps(&flat)
         if bridgeShortGap > 0 {
             bridgeShortInterLineGaps(&flat, maxGap: bridgeShortGap)
         }
 
         guard timing.isLeadInEnabled, !flat.isEmpty else {
-            restore(flat, into: &groups)
+            restore(flat, into: &groups, yields: timing.backgroundYieldsToNextLine)
             return groups
         }
         if timing.advanceStrategy == .conservative {
@@ -176,7 +174,7 @@ enum TimingPolicy {
                     : raw
                 previous = raw
             }
-            restore(flat, into: &groups)
+            restore(flat, into: &groups, yields: timing.backgroundYieldsToNextLine)
             return groups
         }
 
@@ -237,7 +235,7 @@ enum TimingPolicy {
                 )
             }
         }
-        restore(flat, into: &groups)
+        restore(flat, into: &groups, yields: timing.backgroundYieldsToNextLine)
         return groups
     }
 
@@ -298,7 +296,7 @@ enum TimingPolicy {
         }
     }
 
-    private static func syncMainAndBackgroundTimes(_ lines: inout [FlatLine]) {
+    private static func alignBackgroundToMain(_ lines: inout [FlatLine], yields: Bool) {
         guard lines.count > 1 else { return }
         for index in lines.indices.reversed() {
             guard !lines[index].line.isBackground,
@@ -306,17 +304,12 @@ enum TimingPolicy {
                   lines[index + 1].line.isBackground else { continue }
             let main = lines[index].line
             let background = lines[index + 1].line
-            let words = (main.words + background.words).filter {
-                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    && $0.range.isClosed
-            }
-            guard !words.isEmpty else { continue }
-            let shared = LyricRange(
-                min(words.map(\.range.start).min() ?? min(main.range.start, background.range.start), main.range.start, background.range.start),
-                max(words.map(\.range.resolvedEnd).max() ?? max(main.range.resolvedEnd, background.range.resolvedEnd), main.range.resolvedEnd, background.range.resolvedEnd)
-            )
+            // In yield mode, compute lead-in and overlap from the main voice
+            // alone. Only then do we know how much room the tail can use.
+            let end = yields ? main.range.resolvedEnd : max(main.range.resolvedEnd, background.range.resolvedEnd)
+            let shared = LyricRange(min(main.range.start, background.range.start), end)
             lines[index].line.range = shared
-            lines[index + 1].line.range = shared
+            lines[index + 1].line.range = LyricRange(shared.start, max(end, background.range.resolvedEnd))
         }
     }
 
@@ -370,14 +363,22 @@ enum TimingPolicy {
         }
     }
 
-    private static func restore(_ lines: [FlatLine], into groups: inout [PreparedGroup]) {
-        for item in lines where groups.indices.contains(item.groupIndex) {
+    private static func restore(_ lines: [FlatLine], into groups: inout [PreparedGroup], yields: Bool) {
+        for item in lines {
             switch item.slot {
-            case .main:
-                groups[item.groupIndex].main = item.line
-            case .background:
-                groups[item.groupIndex].background = item.line
+            case .main: groups[item.groupIndex].main = item.line
+            case .background: groups[item.groupIndex].background = item.line
             }
+        }
+        guard yields else { return }
+        // Use the next prepared cue, including lead-in. Never feed an extended
+        // tail back into the next cue calculation or truncate a real duet.
+        for i in groups.indices {
+            guard let backing = groups[i].background else { continue }
+            let next = i + 1 < groups.count ? groups[i + 1].range.start : .infinity
+            let end = max(backing.range.start, min(next, backing.range.resolvedEnd))
+            groups[i].background?.range.end = end
+            groups[i].main.range.end = max(groups[i].range.resolvedEnd, end)
         }
     }
 }

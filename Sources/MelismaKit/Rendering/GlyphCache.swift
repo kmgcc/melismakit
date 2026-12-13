@@ -137,6 +137,6 @@ final class GlyphCache: @unchecked Sendable {
 
     private func key(_ placement: GlyphPlacement, scale: Double) -> String {
         let font = placement.font
-        return "\(CTFontCopyPostScriptName(font))|\(CTFontGetSize(font))|\(scale)|\(placement.text)"
+        return "\(CTFontCopyPostScriptName(font))|\(CFHash(font))|\(CTFontGetSize(font))|\(scale)|\(placement.text)"
     }
 }

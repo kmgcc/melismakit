@@ -85,6 +85,95 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(line.hasEffectiveWordTiming)
     }
 
+    func testTypographyDefaultsAndNumericPresetRoundTrip() throws {
+        var config = LyricsConfiguration()
+        XCTAssertEqual(config.resolvedFontWeight, .semibold)
+        XCTAssertEqual(config.resolvedSecondaryFontWeight, .regular)
+        XCTAssertEqual(config.resolvedBackgroundFontWeight, .semibold)
+        config.typography.fontWeight = .css(521)
+        XCTAssertEqual(config.resolvedBackgroundFontWeight, .css(521))
+        config.typography.secondaryFontWeight = .css(200)
+        config.typography.backgroundFontWeight = .css(652.5)
+        let data = try JSONEncoder().encode(config)
+        XCTAssertEqual(try JSONDecoder().decode(LyricsConfiguration.self, from: data), config)
+    }
+
+    func testNumericWeightsReachActualLatinAndCJKGlyphs() throws {
+        let engine = TextLayoutEngine()
+        for text in ["A", "歌"] {
+            let word = LyricWord(sourceID: "word", text: text, range: .init(0, 2))
+            let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word])
+            let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+            func glyph(_ weight: LyricsFontWeight) throws -> GlyphPlacement {
+                var config = LyricsConfiguration()
+                config.typography.fontWeight = weight
+                let layout = engine.group(group, width: 760, config: config, dynamic: false, hasDuet: false)
+                return try XCTUnwrap(layout.main.words.first?.pieces.first)
+            }
+            _ = try glyph(.semibold)
+            let first = try glyph(.css(521))
+            let axes = CTFontCopyVariationAxes(first.font) as? [[String: Any]] ?? []
+            let key = 0x77676874
+            guard axes.contains(where: { ($0[kCTFontVariationAxisIdentifierKey as String] as? Int) == key }) else {
+                throw XCTSkip("No system weight axis for \(text) on this OS")
+            }
+            let next = try glyph(.css(522))
+            for (piece, weight) in [(first, 521.0), (next, 522.0), (try glyph(.css(600)), 600.0), (try glyph(.css(200)), 200.0)] {
+                let axes = CTFontCopyVariation(piece.font) as? [Int: Double]
+                XCTAssertEqual(try XCTUnwrap(axes?[key]), weight, accuracy: 0.01, text)
+            }
+            XCTAssertNotEqual(GlyphAtlas.key(first, scale: 2), GlyphAtlas.key(next, scale: 2))
+            let cache = GlyphCache()
+            let coverage = try stride(from: 500, through: 700, by: 10).map { weight -> Int in
+                let piece = try glyph(.css(Double(weight)))
+                let image = try XCTUnwrap(cache.glyph(piece, scale: 2)?.image)
+                let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
+                return bytes.reduce(0) { $0 + Int($1) }
+            }
+            XCTAssertGreaterThan(Set(coverage).count, 15)
+        }
+    }
+
+    func testStaticWeightUsesSameGlyphWithinADetent() throws {
+        guard fontFamilyAvailable("Helvetica Neue") else { throw XCTSkip("Helvetica Neue unavailable") }
+        let engine = TextLayoutEngine()
+        let word = LyricWord(sourceID: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(sourceID: "line", range: .init(0, 2), words: [word])
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        func maskKey(_ weight: Double) throws -> String {
+            var config = LyricsConfiguration()
+            config.typography.fontFamily = "Helvetica Neue"
+            config.typography.fontWeight = .css(weight)
+            let layout = engine.group(group, width: 760, config: config, dynamic: false, hasDuet: false)
+            let piece = try XCTUnwrap(layout.main.words.first?.pieces.first)
+            return GlyphAtlas.key(piece, scale: 2)
+        }
+        let regular = try maskKey(400)
+        for weight in [380.0, 399, 401, 425, 449] {
+            XCTAssertEqual(try maskKey(weight), regular)
+        }
+        XCTAssertNotEqual(try maskKey(700), regular)
+    }
+
+    @MainActor func testWeightScrubKeepsCompleteGlyphsUntilReplacementIsReady() throws {
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 500))
+        view.automaticDisplayUpdates = false
+        try view.load(ttml: Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='20s'>Melisma 歌词</p></div></body></tt>".utf8),
+                      time: 3, playing: false, hostTime: 0)
+        for i in 1...12 { view.render(at: 1 + Double(i) / 60) }
+        guard let initial = view.lastRenderSnapshot else { throw XCTSkip("Metal unavailable") }
+        XCTAssertGreaterThan(initial.glyphCount, 0)
+        for i in 0..<30 {
+            view.configuration.typography.fontWeight = .css(Double(470 + i * 5))
+            view.render(at: 2 + Double(i) / 60)
+            let frame = try XCTUnwrap(view.lastRenderSnapshot)
+            XCTAssertFalse(frame.hasPendingGlyphs)
+            XCTAssertEqual(frame.glyphCount, initial.glyphCount)
+        }
+        for i in 1...12 { view.render(at: 3 + Double(i) / 60) }
+        XCTAssertGreaterThan(try XCTUnwrap(view.lastRenderSnapshot).hostTime, 3)
+    }
+
     func testIndependentFontWeightsResolveConcreteFamilyFaces() {
         guard fontFamilyAvailable("Helvetica Neue") else { return }
         let word = LyricWord(sourceID: "word", text: "Weight", range: .init(0, 2))
@@ -106,7 +195,7 @@ final class LayoutTests: XCTestCase {
     }
 
 #if os(iOS)
-    /// Default typography uses system font (SF Pro) with platform bold weight
+    /// Default typography uses system font (SF Pro) with semibold weight
     /// and a translation at 0.55 of the resolved main size, without hardcoding regional CJK fonts.
     func testDefaultFontsUseSystemFontAndNeutralFallback() throws {
         let latin = LyricWord(sourceID: "latin", text: "Sun ", range: .init(0, 1))
@@ -120,7 +209,7 @@ final class LayoutTests: XCTestCase {
         let latinName = String(CTFontCopyPostScriptName(latinFont))
         XCTAssertEqual(String(CTFontCopyFamilyName(latinFont)), String(CTFontCopyFamilyName(UIFont.systemFont(ofSize: 10) as CTFont)), latinName)
         let weight = (CTFontCopyTraits(latinFont) as NSDictionary)[kCTFontWeightTrait as String] as? Double ?? 0
-        XCTAssertEqual(weight, Double(UIFont.Weight.bold.rawValue), accuracy: 0.01, latinName)
+        XCTAssertEqual(weight, Double(UIFont.Weight.semibold.rawValue), accuracy: 0.01, latinName)
         XCTAssertNil(config.typography.cjkFontFamily)
         let translation = try XCTUnwrap(layout.main.sublines.first)
         XCTAssertEqual(CTFontGetSize(translation.font), CGFloat(config.resolvedFontSize(for: 390) * 0.55), accuracy: 0.01)
@@ -170,11 +259,11 @@ final class LayoutTests: XCTestCase {
         let a = LyricWord(sourceID:"a",text:"Alpha",range:.init(1,2)), b = LyricWord(sourceID:"b",text:"Beta",range:.init(4,5))
         let placements = [a,b].map { WordPlacement(atom:TextAtom(word:$0),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48) }
         let path = MaskPath(placements,fadeWidth:20)
-        XCTAssertEqual(path.position(at:0),-40)
-        XCTAssertEqual(path.position(at:2),90)
-        XCTAssertEqual(path.position(at:3),90)
-        XCTAssertEqual(path.position(at:5),200)
-        XCTAssertEqual(path.position(at:4.5),145)
+        XCTAssertEqual(path.position(at:0),-10)
+        XCTAssertEqual(path.position(at:2),100)
+        XCTAssertEqual(path.position(at:3),100)
+        XCTAssertEqual(path.position(at:5),210)
+        XCTAssertEqual(path.position(at:4.5),155)
     }
     func testLineTimedLineHighlightsWholeLineWithoutPseudoWordSweep() throws {
         let line = LyricLine(
@@ -215,7 +304,7 @@ final class LayoutTests: XCTestCase {
     func testTimedRubyControlsBaseSweep() {
         let word = LyricWord(sourceID:"a",text:"星空",range:.init(1,5),ruby:[.init(text:"ほし",range:.init(1,2)),.init(text:"ぞら",range:.init(4,5))])
         let path = MaskPath([WordPlacement(atom:TextAtom(word:word),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48)],fadeWidth:10)
-        XCTAssertEqual(path.position(at:2),45); XCTAssertEqual(path.position(at:3),45); XCTAssertEqual(path.position(at:5),100)
+        XCTAssertEqual(path.position(at:2),50); XCTAssertEqual(path.position(at:3),50); XCTAssertEqual(path.position(at:5),105)
     }
     @MainActor func testResizeDoesNotResetTimelineOrJumpGroupPosition() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
@@ -309,11 +398,11 @@ final class LayoutTests: XCTestCase {
         let resumed = view.render(at:205)
         XCTAssertEqual(resumed.timeline.time,5,accuracy:0.0001)
     }
-    @MainActor func testClickUsesSourceNotVisualAdvance() throws {
+    @MainActor func testClickUsesSourceNotTrackOffset() throws {
         let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.behavior.timing.trackOffset = 0.5
         view.configuration.behavior.timing.seekOffset = 0.5
-        view.configuration.behavior.timing.visualAdvance = 0.2
+        view.configuration.behavior.timing.highlightAdvance = 0.2
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='5s' end='8s'>Seek here</p></div></body></tt>".utf8),hostTime:0)
         XCTAssertEqual(view.seekTime(forGroup:0),5.5)
     }
@@ -326,11 +415,10 @@ final class LayoutTests: XCTestCase {
         let layout = TextLayoutEngine().group(group, width: 760, config: configBase, dynamic: true, hasDuet: false).main
         let now = 1.5
 
-        func opacities(_ pass: LyricsRenderPass, hideActive: Bool = false) throws -> (Double, Double) {
+        func opacities(_ pass: LyricsRenderPass) throws -> (Double, Double) {
             var config = configBase
             config.appearance.compositing.isOpaqueSurface = true
             config.appearance.compositing.renderPass = pass
-            config.appearance.compositing.hidesActiveMainLine = hideActive
             let node = LineNode(layout, config: config, previous: nil, now: 0)
             node.update(now: 0, media: 0, floatTime: 0, active: true, alpha: 1, background: false, config: config, palette: .dark)
             node.update(now: now, media: 1.5, floatTime: 1.5, active: true, alpha: 1, background: false, config: config, palette: .dark)
@@ -344,8 +432,6 @@ final class LayoutTests: XCTestCase {
         XCTAssertGreaterThan(base.0, 0); XCTAssertEqual(base.1, 0)
         let highlight = try opacities(.highlight)
         XCTAssertEqual(highlight.0, 0); XCTAssertGreaterThan(highlight.1, 0)
-        let hidden = try opacities(.all, hideActive: true)
-        XCTAssertEqual(hidden.0, 0); XCTAssertEqual(hidden.1, 0)
     }
 
     func testBasePassSuppressesEmphasisGlowAutomatically() {
@@ -520,6 +606,50 @@ final class LayoutTests: XCTestCase {
         config.layout.horizontalPadding = 0
         let fullWidth = TextLayoutEngine().group(group, width: 329, config: config, dynamic: false, hasDuet: false)
         XCTAssertEqual(fullWidth.main.width, 329, accuracy: 0.01)
+    }
+
+    func testUnspacedTimedTitleWrapsAtExistingSpans() {
+        let title = ["Chemtrails", "Over", "The", "Country", "Club", "-", "Lana", "Del", "Rey"]
+        let words = title.enumerated().map { i, text in
+            LyricWord(sourceID: "\(i)", text: text, range: .init(Double(i) / 50, Double(i + 1) / 50))
+        }
+        let line = LyricLine(sourceID: "title", range: .init(0, 0.2), words: words, isWordTimed: true)
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        var config = LyricsConfiguration()
+        config.typography.fontSize = 30
+        for mode in LyricsLineWrapping.allCases {
+            config.layout.lineWrapping = mode
+            let layout = TextLayoutEngine().group(group, width: 336, config: config, dynamic: true, hasDuet: false).main
+            XCTAssertGreaterThan(layout.mainLineCount, 1)
+            XCTAssertEqual(layout.words.map { $0.atom.word.text }, title)
+            XCTAssertEqual(layout.words.map { $0.atom.word.range }, words.map(\.range))
+            XCTAssertLessThanOrEqual(layout.inkWidth, layout.width + 0.001)
+        }
+    }
+
+    func testSingleOverflowingSpanWrapsWithoutRestartingSweep() throws {
+        let text = String(repeating: "abc👩‍👩‍👧‍👦e\u{301}xyz", count: 5)
+        let words = [LyricWord(sourceID: "long", text: text, range: .init(0, 2)),
+                     LyricWord(sourceID: "tail", text: "end", range: .init(2, 3))]
+        let line = LyricLine(sourceID: "l", range: .init(0, 3), words: words, isWordTimed: true)
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        var config = LyricsConfiguration()
+        config.effects.groupsEmphasisByWord = false
+        config.typography.fontSize = 30
+        for mode in LyricsLineWrapping.allCases {
+            config.layout.lineWrapping = mode
+            let layout = TextLayoutEngine().group(group, width: 200, config: config, dynamic: true, hasDuet: false).main
+            let parts = layout.words.filter { $0.atom.source == 0 }
+            XCTAssertGreaterThan(parts.count, 2)
+            XCTAssertEqual(parts.flatMap { Array($0.atom.word.text) }, Array(text))
+            XCTAssertEqual(parts.flatMap { $0.pieces.compactMap(\.characterIndex) }, Array(0..<text.count))
+            XCTAssertEqual(layout.mainLineCount, Set(layout.words.map { $0.rect.minY }).count)
+            XCTAssertLessThanOrEqual(layout.inkWidth, layout.width + 0.001)
+            let path = MaskPath(layout.words, fadeWidth: 0)
+            let length = parts.reduce(0) { $0 + $1.width }
+            XCTAssertEqual(path.position(at: 0.5), length * 0.25, accuracy: 0.001)
+            XCTAssertEqual(path.position(at: 1.5), length * 0.75, accuracy: 0.001)
+        }
     }
 
     func testNaturalWrappingOnCompactWidthAvoidsAggressiveLineBreaks() {

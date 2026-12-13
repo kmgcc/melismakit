@@ -1,4 +1,4 @@
-import MelismaKit
+@_spi(Playground) import MelismaKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -27,10 +27,13 @@ struct LyricsConfigJSONDocument: FileDocument {
 /// - Left-aligned label with right-aligned switch for toggles
 /// - Independent top-right "恢复默认" capsule button on every section
 struct LyricsInspectorView: View {
-    @ObservedObject var state: PlaygroundState
+    @Bindable var state: PlaygroundState
     @Binding var showCodeSheet: Bool
 
+    @State private var fontInspector = LyricsFontInspector()
+    @State private var editingPalette = false
     @State private var newPresetName = ""
+    @State private var exportDocument: LyricsConfigJSONDocument?
     @State private var showJSONExporter = false
     @State private var showJSONImporter = false
     @State private var showAdvancedTiming = false
@@ -38,7 +41,7 @@ struct LyricsInspectorView: View {
     @State private var customMediaDuration: Double = 70
     @State private var mediaDurationEnabled = true
 
-    private let defaults = LyricsConfiguration()
+    private let defaults = CandidateComparisonPreset.standard.configuration
 
     private var configBinding: Binding<LyricsConfiguration> {
         $state.lyricsConfiguration
@@ -46,7 +49,7 @@ struct LyricsInspectorView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 presetsSection
                 Divider()
                 typographySection
@@ -103,7 +106,7 @@ struct LyricsInspectorView: View {
         }
         .fileExporter(
             isPresented: $showJSONExporter,
-            document: LyricsConfigJSONDocument(configuration: state.lyricsConfiguration),
+            document: exportDocument,
             contentType: .json,
             defaultFilename: "MelismaLyricsConfig"
         ) { result in
@@ -156,7 +159,10 @@ struct LyricsInspectorView: View {
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
-                Button("导出 JSON") { showJSONExporter = true }
+                Button("导出 JSON") {
+                    exportDocument = LyricsConfigJSONDocument(configuration: state.lyricsConfiguration)
+                    showJSONExporter = true
+                }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
@@ -209,7 +215,13 @@ struct LyricsInspectorView: View {
     // MARK: - 1. Typography (3 Roles: Main / Translation / Background)
 
     private var typographySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let config = state.lyricsConfiguration
+        let type = config.typography
+        let mainSize = type.fontSize ?? 36
+        let english = fontInspector.familyName(for: "A", family: type.fontFamily, weight: config.resolvedFontWeight, size: mainSize)
+        let chinese = fontInspector.familyName(for: "歌", family: type.cjkFontFamily ?? type.fontFamily,
+                                           weight: config.resolvedFontWeight, size: mainSize)
+        return VStack(alignment: .leading, spacing: 10) {
             sectionHeader(
                 "排版",
                 icon: "textformat",
@@ -223,6 +235,7 @@ struct LyricsInspectorView: View {
                 typographyRoleHeader("主歌词", note: "含对唱主行")
                 optionalSliderRow(
                     title: "字号",
+                    automaticLabel: "自动",
                     value: configBinding.typography.fontSize,
                     defaultFallback: 36,
                     range: 14...96,
@@ -230,12 +243,15 @@ struct LyricsInspectorView: View {
                     fractionDigits: 0,
                     unit: "pt"
                 )
-                weightPicker(title: "字重", selection: configBinding.typography.fontWeight)
-                labeledTextField("英文字体", placeholder: "系统默认", value: Binding(
-                    get: { state.lyricsConfiguration.typography.fontFamily ?? "" },
+                weightRow(configBinding.typography.fontWeight, weight: config.resolvedFontWeight)
+                labeledTextField("英文字体", placeholder: LyricsWeightRow.fontLabel(english), value: Binding(
+                    get: {
+                        let name = state.lyricsConfiguration.typography.fontFamily ?? ""
+                        return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : name
+                    },
                     set: { state.lyricsConfiguration.typography.fontFamily = $0.isEmpty ? nil : $0 }
                 ))
-                labeledTextField("中文字体", placeholder: "跟随系统", value: Binding(
+                labeledTextField("中文字体", placeholder: LyricsWeightRow.fontLabel(chinese), value: Binding(
                     get: { state.lyricsConfiguration.typography.cjkFontFamily ?? "" },
                     set: { state.lyricsConfiguration.typography.cjkFontFamily = $0.isEmpty ? nil : $0 }
                 ))
@@ -246,6 +262,7 @@ struct LyricsInspectorView: View {
                 typographyRoleHeader("翻译歌词")
                 optionalSliderRow(
                     title: "字号",
+                    automaticLabel: "自动",
                     value: configBinding.typography.secondaryFontSize,
                     defaultFallback: 20,
                     range: 10...60,
@@ -253,7 +270,7 @@ struct LyricsInspectorView: View {
                     fractionDigits: 0,
                     unit: "pt"
                 )
-                weightPicker(title: "字重", selection: configBinding.typography.secondaryFontWeight)
+                weightRow(configBinding.typography.secondaryFontWeight, weight: config.resolvedSecondaryFontWeight)
                 labeledTextField("字体", placeholder: "跟随主歌词", value: Binding(
                     get: { state.lyricsConfiguration.typography.secondaryFontFamily ?? "" },
                     set: { state.lyricsConfiguration.typography.secondaryFontFamily = $0.isEmpty ? nil : $0 }
@@ -265,6 +282,7 @@ struct LyricsInspectorView: View {
                 typographyRoleHeader("背景歌词")
                 optionalSliderRow(
                     title: "字号",
+                    automaticLabel: "自动",
                     value: configBinding.typography.backgroundFontSize,
                     defaultFallback: 25,
                     range: 10...64,
@@ -272,7 +290,7 @@ struct LyricsInspectorView: View {
                     fractionDigits: 0,
                     unit: "pt"
                 )
-                weightPicker(title: "字重", selection: configBinding.typography.backgroundFontWeight)
+                weightRow(configBinding.typography.backgroundFontWeight, weight: config.resolvedBackgroundFontWeight)
                 labeledTextField("字体", placeholder: "跟随主歌词", value: Binding(
                     get: { state.lyricsConfiguration.typography.backgroundFontFamily ?? "" },
                     set: { state.lyricsConfiguration.typography.backgroundFontFamily = $0.isEmpty ? nil : $0 }
@@ -424,9 +442,9 @@ struct LyricsInspectorView: View {
                 freeRange: -0.25...3.25
             )
             switchRow(
-                "按停顿自适应弹簧",
+                "切行弹簧自适应",
                 isOn: configBinding.motion.dynamicSpringDuration,
-                info: "根据相邻两句的停顿长短自动调节滚动快慢与阻尼，切句更自然。"
+                info: "根据句间停顿和前后切行间隔调节时长与阻尼。连续短句会加快，逐字上浮、强调辉光和回落也会跟随节奏。"
             )
             switchRow(
                 "间奏移入焦点",
@@ -444,13 +462,14 @@ struct LyricsInspectorView: View {
                 info: "点击跳转后各行依次启动滚动的错峰延迟，营造波浪层次感。"
             )
             SnapSliderRow(
-                title: "伴唱展开时长",
+                title: "伴唱过渡基准",
                 value: configBinding.motion.backgroundTransition,
                 range: 0.1...1.2,
                 defaultValue: defaults.motion.backgroundTransition,
                 step: 0.01,
                 fractionDigits: 2,
-                unit: "s"
+                unit: "s",
+                info: "展开用时为基准的 110%，主行更慢时跟随主行。收拢和淡出分别用基准的 85% 和 60%。"
             )
             SnapSliderRow(
                 title: "退场淡出时长",
@@ -584,6 +603,13 @@ struct LyricsInspectorView: View {
                 isOn: configBinding.effects.isEmphasisEnabled,
                 info: "拖长音节演唱时自动轻微放大并上浮，突出抒情延音。"
             )
+            if state.lyricsConfiguration.effects.isEmphasisEnabled {
+                switchRow(
+                    "按词块强调",
+                    isOn: configBinding.effects.groupsEmphasisByWord,
+                    info: "开启时，长音带动整个词块。关闭后，仅强调歌词文件中持续至少 1 秒的独立时间片，可精确到单字。"
+                )
+            }
             switchRow("强调辉光", isOn: configBinding.effects.isGlowEnabled)
             if state.lyricsConfiguration.effects.isGlowEnabled {
                 GlowParameterRows(effects: configBinding.effects)
@@ -815,50 +841,80 @@ struct LyricsInspectorView: View {
         state.lyricsConfiguration.appearance.palette ?? effectiveBasePalette
     }
 
-    private var isAppearancePaletteModified: Bool {
-        state.lyricsConfiguration.appearance.palette != defaults.appearance.palette
+    private enum PaletteChoice: String, CaseIterable {
+        case automatic = "自动", dark = "深色", light = "浅色", gold = "暖金", custom = "自定义"
+
+        static let warmGold: LyricsPalette = {
+            var palette = LyricsPalette.dark
+            palette.mainActive = LyricsColor(0.98, 0.85, 0.45)
+            palette.emphasisGlow = LyricsColor(0.98, 0.80, 0.35)
+            return palette
+        }()
+    }
+
+    private var paletteChoice: PaletteChoice {
+        guard let palette = state.lyricsConfiguration.appearance.palette else { return .automatic }
+        if editingPalette { return .custom }
+        if palette == .dark { return .dark }
+        if palette == .light { return .light }
+        if palette == PaletteChoice.warmGold { return .gold }
+        return .custom
+    }
+
+    private func selectPalette(_ choice: PaletteChoice) {
+        editingPalette = choice == .custom
+        switch choice {
+        case .automatic: state.lyricsConfiguration.appearance.palette = nil
+        case .dark: state.lyricsConfiguration.appearance.palette = .dark
+        case .light: state.lyricsConfiguration.appearance.palette = .light
+        case .gold: state.lyricsConfiguration.appearance.palette = PaletteChoice.warmGold
+        case .custom: state.lyricsConfiguration.appearance.palette = resolvedCurrentPalette
+        }
+    }
+
+    private func colorRow(_ label: String, _ key: WritableKeyPath<LyricsPalette, LyricsColor>) -> some View {
+        ColorPicker(label, selection: Binding<CGColor>(
+            get: {
+                let c = resolvedCurrentPalette[keyPath: key]
+                return CGColor(colorSpace: CGColorSpace(name: c.usesDisplayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!,
+                               components: [c.red, c.green, c.blue, c.alpha])!
+            },
+            set: { color in
+                let p3 = color.colorSpace?.name == CGColorSpace.displayP3
+                guard let space = CGColorSpace(name: p3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB),
+                      let rgb = color.converted(to: space, intent: .defaultIntent, options: nil),
+                      let values = rgb.components, values.count == 4 else { return }
+                updatePalette { palette in
+                    let value = LyricsColor(values[0], values[1], values[2], alpha: values[3], displayP3: p3)
+                    palette[keyPath: key] = value
+                    if key == \.mainInactive { palette.lineTimingInactive = nil }
+                    if key == \.secondary { palette.lineTimingSecondary = nil }
+                }
+            }
+        ), supportsOpacity: true)
+        .font(.caption)
     }
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeader(
-                "外观与色板",
-                icon: "paintpalette",
-                isModified: isAppearancePaletteModified
-            ) {
-                state.lyricsConfiguration.appearance.palette = defaults.appearance.palette
+            sectionHeader("外观与色板", icon: "paintpalette", isModified: paletteChoice != .automatic) {
+                selectPalette(.automatic)
             }
-
-            CapsulePickerRow(
-                title: "配色方案",
-                options: [0, 1, 2, 3],
-                selection: Binding<Int>(
-                    get: {
-                        guard let pal = state.lyricsConfiguration.appearance.palette else { return 0 }
-                        if pal.mainActive.red > 0.9 && pal.mainActive.blue < 0.6 { return 3 }
-                        let lum = pal.mainActive.red * 0.2126 + pal.mainActive.green * 0.7152 + pal.mainActive.blue * 0.0722
-                        return lum < 0.5 ? 2 : 1
-                    },
-                    set: { idx in
-                        switch idx {
-                        case 0: state.lyricsConfiguration.appearance.palette = nil
-                        case 1: state.lyricsConfiguration.appearance.palette = .dark
-                        case 2: state.lyricsConfiguration.appearance.palette = .light
-                        default:
-                            var custom = LyricsPalette.dark
-                            custom.mainActive = LyricsColor(0.98, 0.85, 0.45)
-                            custom.emphasisGlow = LyricsColor(0.98, 0.80, 0.35)
-                            state.lyricsConfiguration.appearance.palette = custom
-                        }
-                    }
-                )
-            ) { idx in
-                switch idx {
-                case 0: return "自动"
-                case 1: return "深色"
-                case 2: return "浅色"
-                default: return "暖金"
-                }
+            Text("配色方案").font(.caption)
+            CapsuleSegmentedPicker(
+                options: PaletteChoice.allCases,
+                selection: Binding(get: { paletteChoice }, set: selectPalette),
+                horizontalPadding: 3,
+                expandsToFill: true
+            ) { $0.rawValue }
+            if paletteChoice == .custom {
+                colorRow("主歌词高亮", \.mainActive)
+                colorRow("主歌词未高亮", \.mainInactive)
+                colorRow("翻译与音译", \.secondary)
+                colorRow("伴唱高亮", \.backgroundKaraoke)
+                colorRow("伴唱未高亮", \.backgroundInactive)
+                colorRow("强调辉光", \.emphasisGlow)
+                colorRow("页脚", \.footer)
             }
         }
     }
@@ -877,7 +933,7 @@ struct LyricsInspectorView: View {
             optionalSliderRow(
                 title: "手动滚动回位",
                 value: configBinding.behavior.interaction.browseResumeDelay,
-                defaultFallback: 4.0,
+                defaultFallback: defaults.behavior.interaction.browseResumeDelay ?? 3.0,
                 range: 0.5...12.0,
                 step: 0.5,
                 fractionDigits: 1,
@@ -922,22 +978,24 @@ struct LyricsInspectorView: View {
             SnapSliderRow(
                 title: "歌词整体偏移",
                 value: configBinding.behavior.timing.trackOffset,
-                range: -5...5,
+                range: -1...1,
                 defaultValue: defaults.behavior.timing.trackOffset,
-                step: 0.05,
+                step: 0.01,
                 fractionDigits: 2,
                 unit: "s",
-                info: "整体校正歌词与音频的时间差；正值延后显示，负值提前显示。"
+                freeRange: -20...20,
+                info: "切行和逐字高亮一起调整。正值延后，负值提前。不改变点击跳转落点。可直接输入 ±20 秒内的数值。"
             )
             SnapSliderRow(
-                title: "视觉提前量",
-                value: configBinding.behavior.timing.visualAdvance,
-                range: -2...2,
-                defaultValue: defaults.behavior.timing.visualAdvance,
-                step: 0.02,
+                title: "逐字高亮提前量",
+                value: configBinding.behavior.timing.highlightAdvance,
+                range: -1...1,
+                defaultValue: defaults.behavior.timing.highlightAdvance,
+                step: 0.01,
                 fractionDigits: 2,
                 unit: "s",
-                info: "仅让歌词画面提前或延后呈现，点击歌词跳转时的落点时间保持原样。"
+                freeRange: -2...2,
+                info: "只调整当前行从左到右的扫亮。正值提前，负值延后。不改切行、跳转、逐字上浮或整行高亮。可直接输入 ±2 秒内的数值。"
             )
             SnapSliderRow(
                 title: "点击跳转偏移",
@@ -980,6 +1038,11 @@ struct LyricsInspectorView: View {
                 info: "在词与词的短暂间隙内平滑推进扫亮进度，让逐词流动更连贯。"
             )
             switchRow(
+                "伴唱让位给下一句",
+                isOn: configBinding.behavior.timing.backgroundYieldsToNextLine,
+                info: "伴唱可在主句结束后继续，最迟在下一句进入焦点时退场。关闭后，伴唱可以延长本组焦点。"
+            )
+            switchRow(
                 "并行句保留高亮",
                 isOn: configBinding.behavior.timing.preservesCompletedParallelHighlight,
                 info: "多行同时演唱时，先唱完的一行保持高亮直至整组并行句结束。"
@@ -1016,6 +1079,7 @@ struct LyricsInspectorView: View {
 
                 // Switching to a darkening mode (e.g. Plus Darker) needs dark ink to be visible;
                 // switch palette to `.light` automatically when current main ink is bright.
+                guard paletteChoice != .custom else { return }
                 if isDarkeningBlendMode(newMode) {
                     let c = resolvedCurrentPalette.mainActive
                     let lum = c.red * 0.2126 + c.green * 0.7152 + c.blue * 0.0722
@@ -1031,7 +1095,7 @@ struct LyricsInspectorView: View {
         )
     }
 
-    private func updatePaletteOpacity(_ mutate: (inout LyricsPalette) -> Void) {
+    private func updatePalette(_ mutate: (inout LyricsPalette) -> Void) {
         var pal = state.lyricsConfiguration.appearance.palette ?? effectiveBasePalette
         mutate(&pal)
         state.lyricsConfiguration.appearance.palette = pal
@@ -1066,7 +1130,7 @@ struct LyricsInspectorView: View {
                 state.lyricsConfiguration.appearance.compositing = defaults.appearance.compositing
                 state.lyricsConfiguration.appearance.contentOpacity = defaults.appearance.contentOpacity
                 state.lyricsConfiguration.appearance.inactiveRowOpacity = defaults.appearance.inactiveRowOpacity
-                if wasDarkening && state.stageBackdrop != .light {
+                if wasDarkening && state.stageBackdrop != .light && paletteChoice != .custom {
                     state.lyricsConfiguration.appearance.palette = nil
                 } else if var pal = state.lyricsConfiguration.appearance.palette {
                     let ref = (pal.mainActive.red * 0.2126 + pal.mainActive.green * 0.7152 + pal.mainActive.blue * 0.0722) < 0.5
@@ -1112,7 +1176,7 @@ struct LyricsInspectorView: View {
                 title: "主行高亮 (Highlight)",
                 value: Binding(
                     get: { currentPal.mainActive.alpha },
-                    set: { newAlpha in updatePaletteOpacity { $0.mainActive.alpha = newAlpha } }
+                    set: { newAlpha in updatePalette { $0.mainActive.alpha = newAlpha } }
                 ),
                 range: 0.0...1.0,
                 defaultValue: defaultPal.mainActive.alpha,
@@ -1124,7 +1188,7 @@ struct LyricsInspectorView: View {
                 title: "主行底字 (Base)",
                 value: Binding(
                     get: { currentPal.mainInactive.alpha },
-                    set: { newAlpha in updatePaletteOpacity { $0.mainInactive.alpha = newAlpha } }
+                    set: { newAlpha in updatePalette { $0.mainInactive.alpha = newAlpha } }
                 ),
                 range: 0.0...1.0,
                 defaultValue: defaultPal.mainInactive.alpha,
@@ -1136,7 +1200,7 @@ struct LyricsInspectorView: View {
                 title: "翻译不透明度",
                 value: Binding(
                     get: { currentPal.secondary.alpha },
-                    set: { newAlpha in updatePaletteOpacity { $0.secondary.alpha = newAlpha } }
+                    set: { newAlpha in updatePalette { $0.secondary.alpha = newAlpha } }
                 ),
                 range: 0.0...1.0,
                 defaultValue: defaultPal.secondary.alpha,
@@ -1172,11 +1236,6 @@ struct LyricsInspectorView: View {
                 }
             }
 
-            switchRow(
-                "隐藏当前主行",
-                isOn: configBinding.appearance.compositing.hidesActiveMainLine,
-                info: "在底层通道中隐藏正在唱的主行，留给上层独立高亮层绘制。"
-            )
         }
     }
 
@@ -1215,7 +1274,7 @@ struct LyricsInspectorView: View {
                 step: 10,
                 fractionDigits: 0,
                 unit: "pt",
-                info: "在可见区域上下额外预先绘制的距离，减少快速滚动时的闪烁或白边。"
+                info: "在画面上、下各提前准备这段距离内的歌词。快速滚动时若文字出现得晚，可适当调高。数值越大，每帧处理的行越多。"
             )
 
             CapsulePickerRow(
@@ -1343,6 +1402,7 @@ struct LyricsInspectorView: View {
 
     private func optionalSliderRow(
         title: String,
+        automaticLabel: String? = nil,
         value: Binding<Double?>,
         defaultFallback: Double,
         range: ClosedRange<Double>,
@@ -1391,6 +1451,9 @@ struct LyricsInspectorView: View {
                         }
                     }
                     Spacer(minLength: 8)
+                    if let automaticLabel {
+                        Text(automaticLabel).font(.caption).foregroundStyle(.secondary)
+                    }
                     Button("自定义") {
                         value.wrappedValue = defaultFallback
                     }
@@ -1404,24 +1467,66 @@ struct LyricsInspectorView: View {
         }
     }
 
-    private func weightPicker(title: String, selection: Binding<LyricsFontWeight?>) -> some View {
-        let choices: [(String, LyricsFontWeight?)] = [
-            ("自动", nil), ("Light", .light), ("Regular", .regular),
-            ("Medium", .medium), ("Semibold", .semibold), ("Bold", .bold), ("Heavy", .heavy)
-        ]
-        return HStack(spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            Spacer()
-            Picker("", selection: selection) {
-                ForEach(choices.indices, id: \.self) { idx in
-                    Text(choices[idx].0).tag(choices[idx].1)
-                }
+    private func weightRow(_ selection: Binding<LyricsFontWeight?>, weight: LyricsFontWeight) -> some View {
+        LyricsWeightRow(value: Binding(
+            get: { weight.resolvedCSSWeight },
+            set: { selection.wrappedValue = .css($0) }
+        ))
+    }
+}
+
+private struct LyricsWeightRow: View {
+    @Binding var value: Double
+
+    private static let labels = ["Thin", "Extra Light", "Light", "Regular", "Medium",
+                                 "Semibold", "Bold", "Heavy", "Black"]
+    private static let stops = (1...9).map { Double($0 * 100) }
+
+    static func fontLabel(_ family: String) -> String {
+        let name: String
+        switch family {
+        case ".AppleSystemUIFont", ".SF NS", ".SF UI Text", ".SF UI Display": name = "SF Pro"
+        case ".PingFang UI SC": name = "苹方 UI SC"
+        default: name = family
+        }
+        return name
+    }
+
+    private var sliderValue: Binding<Double> {
+        Binding(get: { value }, set: { proposed in
+            let nearest = (proposed / 100).rounded() * 100
+            value = abs(proposed - nearest) <= 14 ? nearest : proposed.rounded()
+        })
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("字重").font(.caption)
+                Text(Self.stops.firstIndex(of: value).map { Self.labels[$0] } ?? "自定义")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            .labelsHidden()
-            .controlSize(.small)
+            .frame(maxWidth: SnapSliderRow.labelWidth, alignment: .leading)
+            Slider(value: sliderValue, in: 100...900)
+                .controlSize(.small)
+                .frame(minWidth: SnapSliderRow.minimumSliderWidth, maxWidth: .infinity)
+                .accessibilityLabel("字重")
+                .overlay {
+                    GeometryReader { geometry in
+                        let inset = geometry.size.height / 2
+                        let width = max(0, geometry.size.width - 2 * inset)
+                        ForEach(Self.stops, id: \.self) { stop in
+                            Circle()
+                                .fill(Color.gray.opacity(0.55))
+                                .frame(width: 3, height: 3)
+                                .position(x: inset + width * (stop - 100) / 800, y: inset)
+                        }
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            PlaygroundScrubbableNumberField(value: $value, range: 100...900, step: 1,
+                                            fractionDigits: 0, pointsPerUnit: 1)
+                .frame(width: SnapSliderRow.valueWidth).accessibilityLabel("精确字重")
         }
         .frame(minHeight: 24)
     }
@@ -1429,19 +1534,59 @@ struct LyricsInspectorView: View {
 
 struct GlowParameterRows: View {
     @Binding var effects: LyricsConfiguration.Effects
-    private let defaults = LyricsConfiguration.Effects()
+    private let defaults = CandidateComparisonPreset.standard.configuration.effects
 
     var body: some View {
         VStack(spacing: 10) {
+            GlowCurvePreview(exposure: effects.glowExposure, radius: effects.glowRadiusScale).equatable()
             SnapSliderRow(title: "发光强度", value: $effects.glowExposure, range: 0...6,
                           defaultValue: defaults.glowExposure, step: 0.05, fractionDigits: 2, unit: "×")
-            SnapSliderRow(title: "光源半径", value: $effects.glowSourceRadius, range: 0.5...6,
-                          defaultValue: defaults.glowSourceRadius, step: 0.25, fractionDigits: 2, unit: "pt",
-                          freeRange: 0.5...18,
-                          info: "半径越大，字形附近的亮度过渡越柔和。")
-            SnapSliderRow(title: "扩散距离", value: $effects.glowReach, range: 16...200,
-                          defaultValue: defaults.glowReach, step: 1, fractionDigits: 0, unit: "pt",
-                          info: "控制远处余光渐隐的距离。")
+            SnapSliderRow(title: "扩散", value: $effects.glowRadiusScale, range: 0...3,
+                          defaultValue: defaults.glowRadiusScale, step: 0.05, fractionDigits: 2, unit: "×",
+                          info: "向左收紧笔画周围的光，向右让光晕更柔和、延伸更远。0 关闭辉光。")
         }
+    }
+}
+
+private struct GlowCurvePreview: View, Equatable {
+    let exposure: Double
+    let radius: Double
+
+    var body: some View {
+        var config = LyricsConfiguration()
+        config.effects.glowExposure = exposure
+        config.effects.glowRadiusScale = radius
+        let samples = (0...160).map { index in
+            config.glowIntensity(atDistance: expm1(log(201.0) * Double(index) / 160))
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("光强随距离衰减 · 对数刻度")
+                .font(.caption).foregroundStyle(.secondary)
+            Canvas { context, size in
+                let width = max(1, size.width - 36)
+                let height = max(1, size.height - 24)
+                var grid = Path()
+                for distance in [0, 2, 10, 50, 200] {
+                    let x = 12 + width * log1p(Double(distance)) / log(201.0)
+                    grid.move(to: CGPoint(x: x, y: 4))
+                    grid.addLine(to: CGPoint(x: x, y: height + 4))
+                    let label = distance == 200 ? "200 pt" : String(distance)
+                    context.draw(Text(label).font(.caption2).foregroundColor(.secondary),
+                                 at: CGPoint(x: x, y: height + 14))
+                }
+                context.stroke(grid, with: .color(.secondary.opacity(0.2)), lineWidth: 1)
+                var curve = Path()
+                for (index, intensity) in samples.enumerated() {
+                    let level = log1p(10000 * intensity) / log(60001.0)
+                    let point = CGPoint(x: 12 + width * Double(index) / 160, y: 4 + height * (1 - level))
+                    if index == 0 { curve.move(to: point) } else { curve.addLine(to: point) }
+                }
+                context.stroke(curve, with: .color(.accentColor), lineWidth: 2)
+            }
+            .frame(height: 85)
+        }
+        .padding(8)
+        .background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .help("单个光源的目标曲线。实际亮度还会受到笔画形状、光量归一化和背景亮度的影响。")
     }
 }

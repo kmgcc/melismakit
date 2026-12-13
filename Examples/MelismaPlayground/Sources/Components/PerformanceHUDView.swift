@@ -106,7 +106,7 @@ final class LyricsPerformanceStore: ObservableObject {
 /// Base rows are always visible; rows that only make sense for an enabled
 /// parameter appear while that parameter is on.
 struct PerformanceHUDView: View {
-    @ObservedObject var state: PlaygroundState
+    @Bindable var state: PlaygroundState
     @ObservedObject private var store: LyricsPerformanceStore
 
     init(state: PlaygroundState) {

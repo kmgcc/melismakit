@@ -44,6 +44,7 @@ struct GlyphUpdateContext {
     /// Media clock used for the per-word float; line-timed rows park it far in
     /// the past so the float stays at zero.
     var floatTime: Double
+    var cadence: Double = 1
     var logicalX: Double
     var cursor: Double
     var fade: Double
@@ -56,9 +57,7 @@ struct GlyphUpdateContext {
     var background: Bool = false
     var subline: Bool = false
     var lifetime: Double = 1
-    var floatLifetime: Double?
-    var emphasisExitMedia: Double?
-    var emphasisExitElapsed: Double?
+    var motionLifetime: Double?
     var baseVisible: Bool = true
     var highlightVisible: Bool = true
     var glowVisible: Bool = true
@@ -100,8 +99,6 @@ final class GlyphNode {
         CGPoint(x: x.value(0), y: y.value(0))
     }
 
-    func settled(_ time: Double) -> Bool { x.settled(time) && y.settled(time) }
-
     /// `origin` is the current position of the owning word inside the line.
     /// Glyph springs stay word-local (that is how the layout authors them), so
     /// the word offset is folded in here to keep `visual.frame` line-local.
@@ -116,8 +113,8 @@ final class GlyphNode {
                 character: character,
                 fontSize: CTFontGetSize(placement.font),
                 radiusScale: context.config.resolvedGlowRadiusScale,
-                exitMedia: context.emphasisExitMedia,
-                exitElapsed: context.emphasisExitElapsed
+                floatTime: context.floatTime,
+                cadence: context.cadence
             )
         }
         if context.reduceMotion {
@@ -126,19 +123,18 @@ final class GlyphNode {
             sample.y = 0
             sample.floatY = 0
         }
-        sample.scale = 1 + (sample.scale - 1) * context.lifetime
-        sample.x *= context.lifetime
-        sample.y *= context.lifetime
+        let motionLifetime = context.motionLifetime ?? context.lifetime
+        sample.scale = 1 + (sample.scale - 1) * motionLifetime
+        sample.x *= motionLifetime
         sample.glowOpacity *= context.lifetime * (context.background ? 0.5 : 1)
 
         let width = size.width
         let height = size.height
-        let motionLifetime = context.floatLifetime ?? context.lifetime
         let effectiveFloat = context.reduceMotion ? 0 : context.float
         let center = CGPoint(
             x: origin.x + x.value(context.now) - padding + width / 2 + sample.x,
-            y: origin.y + y.value(context.now) - padding + height / 2 + sample.y
-                + sample.floatY * motionLifetime + effectiveFloat * motionLifetime
+            y: origin.y + y.value(context.now) - padding + height / 2
+                + (sample.y + sample.floatY + effectiveFloat) * motionLifetime
         )
 
         let ink = resolveInk(context)
@@ -303,19 +299,13 @@ final class WordNode {
         }
     }
 
-    func update(_ context: GlyphUpdateContext, lineFallStartMedia: Double?, lineFallMultiplier: Double?) {
+    func update(_ context: GlyphUpdateContext, riseTime: Double, lineFallMultiplier: Double) {
         x.resolve(context.now)
         y.resolve(context.now)
-        let duration = max(1, placement.atom.word.range.resolvedDuration)
-        let baseRise = -Curves.easeOut.value(at: Curves.clamp((context.floatTime - placement.atom.word.range.start) / duration))
-            * placement.fontSize * 0.05 * (context.background ? 2 : 1)
-        let baseRiseAtFall = lineFallStartMedia.map {
-            -Curves.easeOut.value(at: Curves.clamp(($0 - placement.atom.word.range.start) / duration))
-                * placement.fontSize * 0.05 * (context.background ? 2 : 1)
-        }
-        let float = context.reduceMotion ? 0 : (lineFallMultiplier.flatMap { multiplier in
-            baseRiseAtFall.map { $0 * multiplier }
-        } ?? baseRise)
+        let duration = max(1, placement.atom.word.range.resolvedDuration) * emphasisRiseScale(context.cadence)
+        let progress = Curves.clamp((riseTime - placement.atom.word.range.start) / duration)
+        let float = -Curves.easeOut.value(at: progress) * placement.fontSize
+            * 0.05 * (context.background ? 2 : 1) * lineFallMultiplier
 
         var local = context
         local.logicalX = logicalX
@@ -324,10 +314,6 @@ final class WordNode {
         for glyph in glyphs {
             glyph.update(local, emphasis: placement.atom.emphasis, origin: wordOrigin)
         }
-    }
-
-    func settled(_ time: Double) -> Bool {
-        x.settled(time) && y.settled(time) && glyphs.allSatisfy { $0.settled(time) }
     }
 
     /// Hands over the glyphs that `successor` does not continue, so they can
@@ -357,13 +343,12 @@ final class LineNode {
     private var wasActive = false
     private var brightAlpha = 1.0
     private var darkAlpha = 0.4
-    private var lastTargetDark = 0.4
     private var hasUpdated = false
     private var previousTime: Double?
     private var cursorSmoother = HighlightSmoother()
     private(set) var renderedCursor = 0.0
-    private var emphasisExitMedia: Double?
-    private var emphasisExitHost: Double?
+    private var highlightExitMedia: Double?
+    private let floatEnd: Double
 
     /// Placement of this line inside its row, resolved each frame by `GroupNode`.
     var presentationAnchor = CGPoint.zero
@@ -375,17 +360,16 @@ final class LineNode {
         self.layout = layout
         fade = max(0.01, (layout.words.first?.fadeHeight ?? layout.fontSize * 1.2) * config.resolvedWordFadeWidth)
         mask = MaskPath(layout.words, fadeWidth: fade)
+        floatEnd = layout.words.lazy.map { $0.atom.word.range.resolvedEnd }.filter { $0.isFinite }.max() ?? .infinity
         if let previous {
             brightAlpha = previous.brightAlpha
             darkAlpha = previous.darkAlpha
-            lastTargetDark = previous.lastTargetDark
             hasUpdated = previous.hasUpdated
             highlight = previous.highlight
             wasActive = previous.wasActive
             previousTime = previous.previousTime
             cursorSmoother = previous.cursorSmoother
-            emphasisExitMedia = previous.emphasisExitMedia
-            emphasisExitHost = previous.emphasisExitHost
+            highlightExitMedia = previous.highlightExitMedia
             presentationAnchor = previous.presentationAnchor
             presentationPosition = previous.presentationPosition
             presentationScale = previous.presentationScale
@@ -453,7 +437,9 @@ final class LineNode {
     func update(
         now: Double,
         media: Double,
+        sweepTime: Double? = nil,
         floatTime: Double,
+        cadence: Double = 1,
         active: Bool,
         alpha: Double,
         background: Bool,
@@ -467,26 +453,19 @@ final class LineNode {
         presentationExitTime: Double? = nil
     ) {
         let palette = palette ?? config.appearance.palette ?? .dark
+        let sweepMedia = sweepTime ?? (media + config.effectiveSweepAdvance)
         let keepHighlight = active || preserveHighlight
         let exitFadeDuration = config.resolvedExitFade
         if seek {
             highlight.snap(keepHighlight ? 1 : 0)
             wasActive = keepHighlight
-            emphasisExitMedia = nil
-            emphasisExitHost = nil
+            highlightExitMedia = nil
             brightAlpha = keepHighlight ? 1 : 0.26 + 0.14 * alpha
             darkAlpha = 0.26 + 0.14 * alpha
-            lastTargetDark = darkAlpha
             hasUpdated = true
-            cursorSmoother.reset(mask.position(at: media))
+            cursorSmoother.reset(mask.position(at: sweepMedia))
         } else if keepHighlight != wasActive {
-            if keepHighlight {
-                emphasisExitMedia = nil
-                emphasisExitHost = nil
-            } else {
-                emphasisExitMedia = media
-                emphasisExitHost = now
-            }
+            highlightExitMedia = keepHighlight ? nil : media
             highlight.set(
                 keepHighlight ? 1 : 0,
                 at: keepHighlight ? now : (presentationExitTime ?? now),
@@ -505,27 +484,19 @@ final class LineNode {
         let renderPass = config.effectiveRenderPass
         let highlightOnly = renderPass == .highlight
         let baseOnly = renderPass == .base
-        let exitElapsed = emphasisExitHost.map { max(0, now - $0) }
-        let floatLifetime: Double? = exitElapsed == nil ? nil : 1
-        let lineEnd = layout.words.map { $0.atom.word.range.resolvedEnd }.filter { $0.isFinite }.max()
-        let lineFallStartMedia = lyricLineFallStartMedia(lineEnd: lineEnd ?? .infinity, exitMedia: emphasisExitMedia)
-        let lineFallMultiplier = lyricLineFallMultiplier(
-            time: media,
-            lineEnd: lineEnd ?? .infinity,
-            exitMedia: emphasisExitMedia,
-            exitElapsed: exitElapsed
-        )
+        // A departing line keeps its full glyph motion after the ink fades.
+        let motionLifetime: Double? = highlightExitMedia == nil ? nil : 1
+        let riseTime = isLineTimed ? -1e9 : min(floatTime, floatEnd)
+        let lineFallMultiplier = lyricLineFallMultiplier(time: floatTime, lineEnd: floatEnd, cadence: cadence)
         let hasHighlightLifetime = visualActive || highlightLifetime > 0.001
-        let hideActiveMain = !background && config.appearance.compositing.hidesActiveMainLine && active
-        let baseVisible = !highlightOnly && !hideActiveMain
-        let highlightVisible = !baseOnly && (!highlightOnly || hasHighlightLifetime) && !hideActiveMain
+        let baseVisible = !highlightOnly
+        let highlightVisible = !baseOnly && (!highlightOnly || hasHighlightLifetime)
         let glowVisible = renderPass != .base && config.effectiveGlowEnabled
         let firstUpdate = !hasUpdated || previousTime == nil
         let delta = max(0, now - (previousTime ?? now))
         previousTime = now
         let targetDark = 0.26 + 0.14 * alpha
         let targetBright = active || preserveHighlight ? 1 : targetDark + (1 - targetDark) * highlightLifetime
-        lastTargetDark = targetDark
         hasUpdated = true
         if firstUpdate {
             darkAlpha = targetDark
@@ -539,8 +510,8 @@ final class LineNode {
         let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha + (1 - darkAlpha) * highlightLifetime) : ((background ? 0.4 : 0.28) + (background ? 0.6 : 0.72) * highlightLifetime)
         let dark = smooth ? darkAlpha : bright
         let target = playing && visualActive
-            ? mask.anticipatedPosition(at: media, amount: config.resolvedHighlightAnticipation)
-            : mask.position(at: media)
+            ? mask.anticipatedPosition(at: sweepMedia, amount: config.resolvedHighlightAnticipation)
+            : mask.position(at: sweepMedia)
         let maskCursor = isLineTimed
             ? 1e9
             : (smooth
@@ -556,7 +527,7 @@ final class LineNode {
             if discrete {
                 let range = word.placement.atom.word.range
                 let duration = max(0.3, min(2, range.resolvedDuration))
-                let litMedia = keepHighlight ? media : min(media, emphasisExitMedia ?? media)
+                let litMedia = keepHighlight ? media : min(media, highlightExitMedia ?? media)
                 let progress = layout.isDynamic
                     ? Curves.sampled((litMedia - range.start) / duration, count: 18) { log1p($0 * 2.2) / log1p(2.2) }
                     : 1
@@ -572,6 +543,7 @@ final class LineNode {
                 now: now,
                 media: media,
                 floatTime: isLineTimed ? -1e9 : floatTime,
+                cadence: cadence,
                 logicalX: 0,
                 cursor: wordCursor,
                 fade: fade,
@@ -583,9 +555,7 @@ final class LineNode {
                 float: 0,
                 background: background,
                 lifetime: wordLifetime,
-                floatLifetime: floatLifetime,
-                emphasisExitMedia: emphasisExitMedia,
-                emphasisExitElapsed: exitElapsed,
+                motionLifetime: motionLifetime,
                 baseVisible: baseVisible,
                 highlightVisible: highlightVisible,
                 glowVisible: glowVisible,
@@ -593,11 +563,7 @@ final class LineNode {
                 discreteOpacity: discreteOpacity,
                 animateGradient: animateGradient
             )
-            word.update(
-                context,
-                lineFallStartMedia: isLineTimed ? nil : lineFallStartMedia,
-                lineFallMultiplier: isLineTimed ? nil : lineFallMultiplier
-            )
+            word.update(context, riseTime: riseTime, lineFallMultiplier: lineFallMultiplier)
         }
         for subline in sublines {
             var context = GlyphUpdateContext(
@@ -626,13 +592,6 @@ final class LineNode {
             subline.update(context, emphasis: nil)
         }
     }
-
-    func settled(_ time: Double) -> Bool {
-        hasUpdated
-            && abs(darkAlpha - lastTargetDark) < 0.005
-            && highlight.settled(time)
-            && words.allSatisfy { $0.settled(time) }
-    }
 }
 
 final class GroupNode {
@@ -640,11 +599,28 @@ final class GroupNode {
     var background: LineNode?
     var layout: GroupTextLayout
     var y: SpringTrack
-    var scale = SpringTrack(0.97, .scale)
+    var scale = SpringTrack(0.98, .scale)
     /// Focus brightness factor. Independent of `scale` so the shrink switch
     /// never changes how dim the inactive rows are.
     var focus = SpringTrack(1, .scale)
-    var reveal = Tween(0)
+    var reveal = Tween(0, curve: .easeInOut)
+    private var backingFade = Tween(0, curve: .easeInOut)
+
+    func updateBacking(expanded: Bool, at time: Double, duration: Double, animated: Bool) {
+        guard layout.background != nil else { return }
+        let target = expanded ? 1.0 : 0.0
+        if animated {
+            // Let the ink fade ahead of the slower collapse, including on reversal.
+            reveal.set(target, at: time, duration: duration * (expanded ? 1.1 : 0.85))
+            backingFade.set(target, at: time, duration: duration * (expanded ? 1.1 : 0.60))
+        } else {
+            reveal.snap(target)
+            backingFade.snap(target)
+        }
+        let alpha = backingFade.value(time)
+        backgroundOpacity = alpha * alpha
+    }
+
     /// Absolute host time through which the current entry delay is owned by the
     /// entry animation. It is not recomputed from moving lyric targets.
     var entryDelayUntil = 0.0
@@ -669,6 +645,7 @@ final class GroupNode {
     var presentationOpacity = 1.0
     var presentationBounds = CGRect.zero
     var hoverPill: CGRect?
+    var pillFade = LyricsPillFade()
     var hoverOpacity = 0.0
     var backgroundPosition = CGPoint.zero
     var backgroundOpacity = 0.0
@@ -683,6 +660,28 @@ final class GroupNode {
         y = SpringTrack(initialY, .position)
         main = LineNode(layout.main, config: config, previous: nil, now: now, buildContent: false)
         background = layout.background.map { LineNode($0, config: config, previous: nil, now: now, buildContent: false) }
+    }
+
+    /// Position, scale and focus brightness share one launch and solver.
+    /// Independent targets keep brightness working when scaling is disabled.
+    func setMotion(y target: Double, scale size: Double, focused: Bool, at time: Double,
+                   delay: Double, spring: SpringParameters, preserveVelocity: Bool, animated: Bool) {
+        let brightness = focused ? 1.0 : 0.0
+        if animated {
+            y.retarget(target, at: time, delay: delay, parameters: spring, preserveVelocity: preserveVelocity)
+            scale.retarget(size, at: time, delay: delay, parameters: spring, preserveVelocity: preserveVelocity)
+            focus.retarget(brightness, at: time, delay: delay, parameters: spring, preserveVelocity: preserveVelocity)
+        } else {
+            y.snap(target, at: time)
+            scale.snap(size, at: time)
+            focus.snap(brightness, at: time)
+        }
+    }
+
+    func freezeMotion(at time: Double) {
+        y.snap(y.value(time), at: time)
+        scale.snap(scale.value(time), at: time)
+        focus.snap(focus.value(time), at: time)
     }
 
     func teardown() {
@@ -726,14 +725,6 @@ final class GroupNode {
     }
 
     func settled(_ time: Double) -> Bool {
-        y.settled(time) && opacity.settled(time) && blur.settled(time)
-    }
-
-    /// Everything a "settled row" needs for the blur preconditions.
-    func contentIsStatic(_ time: Double) -> Bool {
-        reveal.settled(time)
-            && main.settled(time)
-            && (background?.settled(time) ?? true)
-            && (exitTime.map { time - $0 > lyricLineFallDuration } ?? true)
+        y.settled(time) && scale.settled(time) && focus.settled(time) && opacity.settled(time) && blur.settled(time) && !pillFade.animating
     }
 }

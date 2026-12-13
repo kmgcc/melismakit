@@ -16,10 +16,11 @@
 		A10000190000000000000001 /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000190000000000000001 /* FlowLayout.swift */; };
 		A10000200000000000000001 /* CapsuleSegmentedPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000200000000000000001 /* CapsuleSegmentedPicker.swift */; };
 		A10000210000000000000001 /* LiveAudioLeaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000210000000000000001 /* LiveAudioLeaves.swift */; };
-		A10000220000000000000001 /* MacWorkbenchSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000220000000000000001 /* MacWorkbenchSplitView.swift */; };
 		A10000060000000000000001 /* BackgroundPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000060000000000000001 /* BackgroundPage.swift */; };
 		A10000070000000000000001 /* ControlsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000070000000000000001 /* ControlsPage.swift */; };
 		A10000080000000000000001 /* FormatsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000080000000000000001 /* FormatsPage.swift */; };
+		A10000820000000000000001 /* FormatsSourceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000820000000000000001 /* FormatsSourceEditor.swift */; };
+		A10000810000000000000001 /* FormatsAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000810000000000000001 /* FormatsAudit.swift */; };
 		A10000090000000000000001 /* LyricsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000090000000000000001 /* LyricsPage.swift */; };
 		A10000100000000000000001 /* NowPlayingPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000100000000000000001 /* NowPlayingPage.swift */; };
 		A10000120000000000000001 /* PerformanceHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000120000000000000001 /* PerformanceHUDView.swift */; };
@@ -47,10 +48,11 @@
 		A20000190000000000000001 /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		A20000200000000000000001 /* CapsuleSegmentedPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleSegmentedPicker.swift; sourceTree = "<group>"; };
 		A20000210000000000000001 /* LiveAudioLeaves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAudioLeaves.swift; sourceTree = "<group>"; };
-		A20000220000000000000001 /* MacWorkbenchSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWorkbenchSplitView.swift; sourceTree = "<group>"; };
 		A20000060000000000000001 /* BackgroundPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPage.swift; sourceTree = "<group>"; };
 		A20000070000000000000001 /* ControlsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsPage.swift; sourceTree = "<group>"; };
 		A20000080000000000000001 /* FormatsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatsPage.swift; sourceTree = "<group>"; };
+		A20000820000000000000001 /* FormatsSourceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatsSourceEditor.swift; sourceTree = "<group>"; };
+		A20000810000000000000001 /* FormatsAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatsAudit.swift; sourceTree = "<group>"; };
 		A20000090000000000000001 /* LyricsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPage.swift; sourceTree = "<group>"; };
 		A20000100000000000000001 /* NowPlayingPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingPage.swift; sourceTree = "<group>"; };
 		A20000120000000000000001 /* PerformanceHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceHUDView.swift; sourceTree = "<group>"; };
@@ -113,7 +115,6 @@
 			children = (
 				A20000010000000000000001 /* MelismaPlaygroundApp.swift */,
 				A20000020000000000000001 /* PlaygroundRootView.swift */,
-				A20000220000000000000001 /* MacWorkbenchSplitView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -139,6 +140,8 @@
 				A20000060000000000000001 /* BackgroundPage.swift */,
 				A20000070000000000000001 /* ControlsPage.swift */,
 				A20000080000000000000001 /* FormatsPage.swift */,
+				A20000820000000000000001 /* FormatsSourceEditor.swift */,
+				A20000810000000000000001 /* FormatsAudit.swift */,
 				A20000090000000000000001 /* LyricsPage.swift */,
 				A20000100000000000000001 /* NowPlayingPage.swift */,
 			);
@@ -241,10 +244,11 @@
 				A10000190000000000000001 /* FlowLayout.swift in Sources */,
 				A10000200000000000000001 /* CapsuleSegmentedPicker.swift in Sources */,
 				A10000210000000000000001 /* LiveAudioLeaves.swift in Sources */,
-				A10000220000000000000001 /* MacWorkbenchSplitView.swift in Sources */,
 				A10000060000000000000001 /* BackgroundPage.swift in Sources */,
 				A10000070000000000000001 /* ControlsPage.swift in Sources */,
 				A10000080000000000000001 /* FormatsPage.swift in Sources */,
+				A10000820000000000000001 /* FormatsSourceEditor.swift in Sources */,
+				A10000810000000000000001 /* FormatsAudit.swift in Sources */,
 				A10000090000000000000001 /* LyricsPage.swift in Sources */,
 				A10000100000000000000001 /* NowPlayingPage.swift in Sources */,
 				A10000120000000000000001 /* PerformanceHUDView.swift in Sources */,

@@ -15,7 +15,7 @@ import Metal
 /// 2. every blurred row drawn on its own and filtered at the resolution its
 ///    radius needs;
 /// 3. the emphasis glow filtered with a continuous radial profile;
-/// 4. the canvas pass: background → pills → blurred rows → sharp glyphs and emphasis glow → analytic shapes;
+/// 4. the canvas pass: background → pills → blurred rows → emphasis glow → sharp glyphs → analytic shapes;
 /// 5. the footer glyphs.
 ///
 /// `plusLighter` rows use a dedicated additive pipeline, so the hardware blend
@@ -34,6 +34,7 @@ final class LyricsMetalRenderer {
     private let presentPipeline: MTLRenderPipelineState?
     let rowPool: RowBlurPool
     private var pages: [MTLTexture] = []
+    private var cachedGlow: (profile: GlowProfile, weights: [Float])?
     private var glowPyramid: [MTLTexture] = []
     private var frameArena = FrameArena()
     private var captureArena = FrameArena()
@@ -352,13 +353,19 @@ final class LyricsMetalRenderer {
     private struct GlowComposite {
         let texture: MTLTexture
         let bounds: CGRect
+        let exposure: Float
     }
 
     private func encodeGlow(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer, arena: FrameArena) -> GlowComposite? {
         guard !snapshot.glowGlyphs.isEmpty, snapshot.glowReach > 0, snapshot.glowExposure > 0 else { return nil }
         let density = min(1.25, max(0.75, Double(target.width) / snapshot.size.width * 0.5))
-        let profile = GlowProfile(sourceRadius: snapshot.glowSourceRadius, reach: snapshot.glowReach, pixelsPerPoint: density)
-        let weights = profile.weights
+        let profile = GlowProfile(sourceRadius: snapshot.glowSourceRadius, reach: snapshot.glowReach,
+                                  pixelsPerPoint: density, transition: snapshot.glowTransition,
+                                  falloff: snapshot.glowFalloff)
+        if cachedGlow?.profile != profile {
+            cachedGlow = (profile, profile.weights)
+        }
+        guard let weights = cachedGlow?.weights else { return nil }
         guard let last = weights.lastIndex(where: { $0 > 0.0001 }) else { return nil }
         let top = max(2, last)
 
@@ -399,7 +406,7 @@ final class LyricsMetalRenderer {
             drawFullCanvas(encoder: encoder, uniforms: local)
             encoder.endEncoding()
         }
-        return GlowComposite(texture: levels[1], bounds: bounds)
+        return GlowComposite(texture: levels[1], bounds: bounds, exposure: snapshot.glowExposure)
     }
 
     private func glowTextures(width: Int, height: Int, count: Int) -> [MTLTexture]? {
@@ -455,12 +462,23 @@ final class LyricsMetalRenderer {
                                           clear: !overBackdrop, backdrop: snapshot.backdrop) else { return false }
         encoder.label = "Lyrics.Canvas"
         let uniforms = canvasUniforms(snapshot)
+        if let clip = snapshot.lyricsClip {
+            let box = Self.scissor(for: clip, canvas: uniforms.canvas, texture: target)
+            guard box.width > 0, box.height > 0 else {
+                encoder.endEncoding()
+                return true
+            }
+            encoder.setScissorRect(box)
+        }
         let blendsSurface = usesBlendPass(snapshot, overBackdrop: overBackdrop)
-        drawShapes(snapshot.pills, encoder: encoder, uniforms: uniforms, snapshot: snapshot, overBackdrop: overBackdrop)
+        drawShapes(snapshot.pills, encoder: encoder, uniforms: uniforms, snapshot: snapshot,
+                   overBackdrop: overBackdrop, target: target)
         compositeRows(rows, snapshot: snapshot, blends: blendsSurface, encoder: encoder, arena: arena)
         let adaptsGlowToBackdrop = supportsFramebufferFetch && (overBackdrop || snapshot.backdrop?.w == 1)
-        if let glow, !adaptsGlowToBackdrop {
-            drawGlow(glow, exposure: snapshot.glowExposure, uniforms: uniforms, encoder: encoder, adaptsToBackdrop: false)
+        // Measure the backdrop before drawing sharp ink. Otherwise the
+        // brightest strokes suppress their own emission during the sweep.
+        if let glow {
+            drawGlow(glow, uniforms: uniforms, encoder: encoder, adaptsToBackdrop: adaptsGlowToBackdrop)
         }
 
         var blend = BlendUniforms(mode: snapshot.surfaceBlend.gpuIndex, pad0: 0, pad1: 0, pad2: 0)
@@ -482,14 +500,9 @@ final class LyricsMetalRenderer {
             }
         }
 
-        // Resolve glow against the already blended ink and backdrop. Bright
-        // strokes have little headroom here, even when the ink is additive.
-        if let glow, adaptsGlowToBackdrop {
-            drawGlow(glow, exposure: snapshot.glowExposure, uniforms: uniforms, encoder: encoder, adaptsToBackdrop: true)
-        }
-
         // 3. Overlay shapes (interlude dots) and the footer.
-        drawShapes(snapshot.overlays, encoder: encoder, uniforms: uniforms, snapshot: snapshot, overBackdrop: overBackdrop)
+        drawShapes(snapshot.overlays, encoder: encoder, uniforms: uniforms, snapshot: snapshot,
+                   overBackdrop: overBackdrop, target: target)
         if !snapshot.footerGlyphs.isEmpty {
             let footerPipeline = blendsSurface ? pipelines.glyphBlend : pipelines.glyphStraight
             encoder.setRenderPipelineState(footerPipeline)
@@ -505,8 +518,8 @@ final class LyricsMetalRenderer {
 
     // MARK: Draw helpers
 
-    private func drawGlow(_ glow: GlowComposite, exposure: Float, uniforms: CanvasUniforms, encoder: MTLRenderCommandEncoder, adaptsToBackdrop: Bool) {
-        var exposure = exposure
+    private func drawGlow(_ glow: GlowComposite, uniforms: CanvasUniforms, encoder: MTLRenderCommandEncoder, adaptsToBackdrop: Bool) {
+        var exposure = glow.exposure
         var canvas = uniforms
         canvas.contentOffset = .zero
         var rect = SIMD4<Float>(Float(glow.bounds.minX), Float(glow.bounds.minY),
@@ -546,19 +559,22 @@ final class LyricsMetalRenderer {
         }
     }
 
-    private func drawShapes(_ shapes: [ShapeDraw], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms, snapshot: LyricsRenderSnapshot, overBackdrop: Bool) {
+    private func drawShapes(_ shapes: [ShapeDraw], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms,
+                            snapshot: LyricsRenderSnapshot, overBackdrop: Bool, target: MTLTexture) {
         var uniforms = uniforms
         guard !shapes.isEmpty else { return }
+        let pixel = max(snapshot.size.width / CGFloat(target.width), snapshot.size.height / CGFloat(target.height))
         let blends = usesBlendPass(snapshot, overBackdrop: overBackdrop)
         encoder.setRenderPipelineState(blends ? pipelines.shapeBlend : pipelines.shape)
         for shape in shapes {
-            var rect = SIMD4<Float>(
-                Float(shape.rect.minX), Float(shape.rect.minY),
-                Float(max(0, shape.rect.width)), Float(max(0, shape.rect.height))
-            )
+            // Rasterize the outer half of the coverage ramp as well. The
+            // circle radius stays in shape space, independent of this quad.
+            let bounds = shape.isCircle ? shape.rect.insetBy(dx: -pixel, dy: -pixel) : shape.rect
+            var rect = SIMD4<Float>(Float(bounds.minX), Float(bounds.minY),
+                                    Float(bounds.width), Float(bounds.height))
             var shapeUniforms = ShapeUniforms(
                 color: shape.color,
-                params: SIMD4<Float>(shape.cornerRadius, shape.isCircle ? 1 : 0, shape.opacity, 0)
+                params: SIMD4<Float>(shape.cornerRadius, shape.isCircle ? 1 : 0, shape.opacity, Float(pixel))
             )
             encoder.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<CanvasUniforms>.stride, index: 1)

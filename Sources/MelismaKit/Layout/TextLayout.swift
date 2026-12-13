@@ -14,6 +14,8 @@ struct TextAtom {
     var chunk = 0
     var emphasis: EmphasisEnvelope?
     var characterOffset = 0
+    /// Wrapped fragments share one authored time range and one sweep.
+    var isContinuation = false
     /// Index of the authored word this atom was cut from.
     var source = 0
     /// This character's own romanization syllable, when the word's
@@ -71,26 +73,22 @@ final class TextLayoutEngine {
     // the entry reflow on the main thread.
     private let wordTokenizer = NLTokenizer(unit: .word)
 
-    // 字体解析缓存。
-    // font() 每次调用都会走 NSFontManager.shared.availableMembers(ofFontFamily:)，
-    // 那是一次没有系统级缓存的全表扫描，是首次装载布局的主要成本之一。
-    // key 覆盖 family / size / cssWeight / italic / fontWeight，解析一次后复用。
-    // 该缓存跨装载保留：key 空间很小（同一配置下只有几组 family×size×weight 组合），
-    // 切歌时直接复用，字体解析只发生一次。
+    // Named weights and numeric axis values may differ (e.g. SF Semibold vs 600).
     private struct FontKey: Hashable {
         var family: String?
         var size: Double
-        var cssWeight: Double
-        var italic: Bool
+        var weight: LyricsFontWeight
+        var fallback: String?
     }
     private var fontCache: [FontKey: CTFont] = [:]
+    private var staticFamilyCache: [String: [FontMember]] = [:]
 
     private struct MeasureKey: Hashable {
         var text: String
         var family: String?
         var familyCJK: String?
         var size: Double
-        var cssWeight: Double
+        var weight: LyricsFontWeight
     }
     private var runCache: [MeasureKey: [(text: String, font: CTFont)]] = [:]
     private var widthCache: [MeasureKey: Double] = [:]
@@ -121,7 +119,7 @@ final class TextLayoutEngine {
             family: normalizedFamily(config.typography.fontFamily),
             familyCJK: normalizedFamily(config.typography.cjkFontFamily),
             size: size,
-            cssWeight: config.resolvedFontWeight.resolvedCSSWeight
+            weight: config.resolvedFontWeight
         )
     }
 
@@ -144,10 +142,10 @@ final class TextLayoutEngine {
             bgConfig.typography.cjkFontFamily = bgFamily ?? config.typography.cjkFontFamily
             bgConfig.typography.fontWeight = config.resolvedBackgroundFontWeight
             let bgSize = config.resolvedBackgroundFontSize(for: width)
-            return line(bgLine, width: content, viewportWidth: width, config: bgConfig, dynamic: dynamic, fontSize: bgSize, naturalWrap: naturalWrap)
+            return line(bgLine, authored: group.source.background, width: content, viewportWidth: width, config: bgConfig, dynamic: dynamic, fontSize: bgSize, naturalWrap: naturalWrap)
         }
         return GroupTextLayout(
-            main: line(group.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
+            main: line(group.main, authored: group.source.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
             background: backgroundLayout,
             padding: size * 0.4,
             gap: size * 0.3,
@@ -158,30 +156,58 @@ final class TextLayoutEngine {
     /// Resolve one concrete face for the script represented by `text`.
     /// When `fontFamily` / `cjkFontFamily` is `nil`, delegates cleanly to the
     /// system font and Apple's native cross-script fallback chain.
-    private func font(_ config: LyricsConfiguration, size: Double, text: String? = nil) -> CTFont {
-        let familyName: String? = {
-            if let text, isCJK(text), let cjk = normalizedFamily(config.typography.cjkFontFamily) {
-                return cjk
-            }
-            return normalizedFamily(config.typography.fontFamily)
-        }()
-        let resolvedWeight = config.resolvedFontWeight
-        let cssWeight = resolvedWeight.resolvedCSSWeight
-        guard let familyName else {
-            let key = FontKey(family: nil, size: size, cssWeight: cssWeight, italic: false)
+    fileprivate func font(_ config: LyricsConfiguration, size: Double, text: String? = nil) -> CTFont {
+        let cjk = text.map(isCJK) ?? false
+        let family = (cjk ? normalizedFamily(config.typography.cjkFontFamily) : nil)
+            ?? normalizedFamily(config.typography.fontFamily)
+        let weight = config.resolvedFontWeight
+        var key = FontKey(family: family, size: size, weight: weight, fallback: nil)
+        let numeric: Bool
+        if case .css = weight { numeric = true } else { numeric = false }
+        if !(numeric && cjk), let cached = fontCache[key] { return cached }
+        let custom = family.flatMap { PlatformFont(name: $0, size: size) }
+        let base = custom ?? PlatformFont.systemFont(ofSize: size, weight: weight.platformWeight)
+        let css = weight.resolvedCSSWeight
+        var face = base as CTFont
+        if numeric, cjk, let text {
+            // Apply the axis to the actual fallback for this run, including
+            // regional Han, kana and Hangul, before Core Text rounds the weight.
+            face = CTFontCreateForString(face, text as CFString, CFRange(location: 0, length: text.utf16.count))
+            key.fallback = CTFontCopyPostScriptName(face) as String
             if let cached = fontCache[key] { return cached }
-            let resolved = PlatformFont.systemFont(ofSize: size, weight: resolvedWeight.platformWeight) as CTFont
-            fontCache[key] = resolved
-            return resolved
         }
-        let base = PlatformFont(name: familyName, size: size)
-            ?? PlatformFont.systemFont(ofSize: size, weight: resolvedWeight.platformWeight)
-        let italic = CTFontGetSymbolicTraits(base as CTFont).contains(.traitItalic)
-        let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic)
-        if let cached = fontCache[key] { return cached }
-        let resolved = resolveFont(base: base, config: config, size: size, cssWeight: cssWeight, italic: italic)
+        let resolved: CTFont
+        if numeric, let varied = Self.variableFont(face, weight: css) {
+            resolved = varied
+        } else if let custom {
+            let italic = CTFontGetSymbolicTraits(custom as CTFont).contains(.traitItalic)
+            resolved = resolveFont(base: custom, config: config, size: size, cssWeight: css, italic: italic)
+        } else {
+            resolved = base as CTFont
+        }
+        // Scrubbing can visit hundreds of different axis coordinates.
+        if fontCache.count >= 128 { fontCache.removeAll(keepingCapacity: true) }
         fontCache[key] = resolved
         return resolved
+    }
+
+    private static let weightAxis = 0x77676874 // OpenType 'wght'
+
+    fileprivate static func weightRange(_ font: CTFont) -> ClosedRange<Double>? {
+        guard let axes = CTFontCopyVariationAxes(font) as? [[String: Any]],
+              let axis = axes.first(where: { ($0[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.intValue == weightAxis }),
+              let min = axis[kCTFontVariationAxisMinimumValueKey as String] as? Double,
+              let max = axis[kCTFontVariationAxisMaximumValueKey as String] as? Double,
+              min < max else { return nil }
+        return min...max
+    }
+
+    private static func variableFont(_ font: CTFont, weight: Double) -> CTFont? {
+        guard let range = weightRange(font) else { return nil }
+        let value = min(range.upperBound, max(range.lowerBound, weight))
+        let descriptor = CTFontDescriptorCreateCopyWithVariation(
+            CTFontCopyFontDescriptor(font), NSNumber(value: weightAxis), CGFloat(value))
+        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
     }
 
     #if os(macOS)
@@ -220,6 +246,15 @@ final class TextLayoutEngine {
 
     /// The faces of `base`'s family, with their style labels and weights.
     private func familyMembers(of base: PlatformFont) -> [FontMember]? {
+        let name = CTFontCopyFamilyName(base as CTFont) as String
+        if let cached = staticFamilyCache[name] { return cached }
+        let members = readFamilyMembers(of: base)
+        if staticFamilyCache.count >= 32 { staticFamilyCache.removeAll(keepingCapacity: true) }
+        staticFamilyCache[name] = members
+        return members
+    }
+
+    private func readFamilyMembers(of base: PlatformFont) -> [FontMember]? {
         #if os(macOS)
         guard let family = base.familyName,
               let members = NSFontManager.shared.availableMembers(ofFontFamily: family) else { return nil }
@@ -264,7 +299,7 @@ final class TextLayoutEngine {
             let tokens: [String]
             switch cssWeight {
             case ...150: tokens = ["ultralight", "ultra light", "extralight"]
-            case ...250: tokens = ["thin"]
+            case ...250: tokens = ["extra light", "extralight", "thin", "ultralight"]
             case ...350: tokens = ["light"]
             case ...450: tokens = ["regular", "normal", "book"]
             case ...550: tokens = ["medium"]
@@ -286,7 +321,11 @@ final class TextLayoutEngine {
                 selected = pool.max { $0.weight < $1.weight }
             } else {
                 selected = tokens.lazy.compactMap { token in
-                    pool.first { $0.label.lowercased().contains(token) }
+                    pool.first { member in
+                        let label = member.label.lowercased().replacingOccurrences(of: "italic", with: "")
+                            .replacingOccurrences(of: " ", with: "")
+                        return label == token.replacingOccurrences(of: " ", with: "")
+                    }
                 }.first ?? pool.min {
                     abs($0.weight - appKitWeight(for: cssWeight))
                         < abs($1.weight - appKitWeight(for: cssWeight))
@@ -379,7 +418,7 @@ final class TextLayoutEngine {
         return layers.first
     }
 
-    private func line(_ original: LyricLine, width: Double, viewportWidth: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
+    private func line(_ original: LyricLine, authored: LyricLine?, width: Double, viewportWidth: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
         var line = original
         var subConfig = config
         let secondaryFamily = normalizedFamily(config.typography.secondaryFontFamily)
@@ -420,7 +459,8 @@ final class TextLayoutEngine {
             }
         }
         if !config.content.showsRuby { for i in line.words.indices { line.words[i].ruby = [] } }
-        var atoms = makeAtoms(line, dynamic: dynamic, tokenizer: wordTokenizer)
+        var atoms = makeAtoms(line, dynamic: dynamic, tokenizer: wordTokenizer,
+                              groupsEmphasisByWord: config.effects.groupsEmphasisByWord, authored: authored)
         for i in atoms.indices where atoms[i].word.isObscene && config.content.obscenityFilter != .disabled {
             let chars = Array(atoms[i].word.text)
             atoms[i].word.text = chars.enumerated().map { index, ch in
@@ -432,15 +472,57 @@ final class TextLayoutEngine {
         let romanSize = max(10, fontSize * 0.5)
         let romanGap = romanSize * 0.3
         let hasRoman = romanUnderWords && line.words.contains { !$0.romanization.isEmpty }
+        // Split only an atom that cannot fit on an empty row. Keep ordinary
+        // runs intact for shaping, and retain the original clock for motion.
+        func baseWidth(of atom: TextAtom) -> Double {
+            if atom.emphasis != nil && config.effects.isEmphasisEnabled {
+                return atom.word.text.reduce(0) { $0 + measuredWidth(String($1), config: config, size: fontSize) }
+            }
+            return measuredWidth(atom.word.text, config: config, size: fontSize)
+        }
+        func advance(of atom: TextAtom) -> Double {
+            let ruby = measuredWidth(atom.word.ruby.map(\.text).joined(), config: config, size: romanSize)
+            return max(baseWidth(of: atom), ruby)
+        }
+        var atomWidths = atoms.map(advance)
+        if atomWidths.contains(where: { $0 > width }) {
+            var fragments: [TextAtom] = []
+            for (index, atom) in atoms.enumerated() {
+                guard atomWidths[index] > width, !atom.word.text.allSatisfy(\.isWhitespace) else {
+                    fragments.append(atom)
+                    continue
+                }
+                let characters = Array(atom.word.text)
+                var start = 0
+                while start < characters.count {
+                    // Search on Swift Character boundaries, never inside an
+                    // emoji sequence or a combining mark cluster.
+                    var part = atom
+                    var end = start + 1, upper = characters.count
+                    while end < upper {
+                        let mid = end + (upper - end + 1) / 2
+                        part.word.text = String(characters[start..<mid])
+                        if baseWidth(of: part) <= width { end = mid }
+                        else { upper = mid - 1 }
+                    }
+                    part.word.text = String(characters[start..<end])
+                    part.characterOffset += start
+                    if start > 0 {
+                        part.isContinuation = true
+                        part.word.sourceID = atom.word.sourceID.map { "\($0)-wrap-\(start)" }
+                        part.word.ruby = []
+                    }
+                    fragments.append(part)
+                    start = end
+                }
+            }
+            atoms = fragments
+            atomWidths = atoms.map(advance)
+        }
         var firstAtomOfSource: [Int: Int] = [:]
         for i in atoms.indices where firstAtomOfSource[atoms[i].source] == nil { firstAtomOfSource[atoms[i].source] = i }
         var words: [WordPlacement] = []
         let rowHeight = fontSize * 1.42 + (hasRuby ? fontSize * 0.5 : 0) + (hasRoman ? fontSize * 0.5 : 0)
-        var atomWidths = atoms.map { atom -> Double in
-            let base = measuredWidth(atom.word.text, config: config, size: fontSize)
-            let ruby = measuredWidth(atom.word.ruby.map(\.text).joined(), config: config, size: max(10, fontSize*0.5))
-            return max(base,ruby)
-        }
         struct RomanRun { var first: Int; var last: Int; var text: String; var extra: Double }
         /// A syllable paired with its character sits under that character.
         /// Other romanization runs once per authored word within a row and
@@ -476,14 +558,22 @@ final class TextLayoutEngine {
             }
             return runs
         }
-        // Preserve AMLL wrapper boundaries, with a safe fallback for a single overlong word.
-        var chunks: [[Int]] = []
-        for i in atoms.indices {
-            if let last = chunks.last, atoms[last[0]].chunk == atoms[i].chunk { chunks[chunks.count-1].append(i) }
-            else { chunks.append([i]) }
-        }
-        let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
-        func makeRows(_ widths: [Double]) -> [[Int]] {
+        func makeRows(_ advances: [Double]) -> [[Int]] {
+            // Adjacent timed spans can form a single unspaced token. Prefer
+            // their existing boundaries when that token exceeds the column.
+            var chunks: [[Int]] = []
+            var widths: [Double] = []
+            for i in atoms.indices {
+                if i > 0, atoms[i - 1].chunk == atoms[i].chunk,
+                   widths[widths.count - 1] + advances[i] <= width {
+                    chunks[chunks.count - 1].append(i)
+                    widths[widths.count - 1] += advances[i]
+                } else {
+                    chunks.append([i])
+                    widths.append(advances[i])
+                }
+            }
+            let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
             let breaks = naturalWrap
                 ? naturalBreaks(widths:widths,texts:texts,width:width)
                 : balancedBreaks(widths:widths,texts:texts,width:width)
@@ -509,7 +599,7 @@ final class TextLayoutEngine {
         // Rows wrap on the lyric alone, so turning romanization on keeps the
         // same line breaks. Only a row the syllables push past the column is
         // re-broken, with each word's syllable width counted.
-        var rows = makeRows(chunks.map { $0.reduce(0) { $0+atomWidths[$1] } })
+        var rows = makeRows(atomWidths)
         var rowRuns = rows.map(romanRuns)
         func widthOfRow(_ r: Int) -> Double {
             rows[r].reduce(0) { $0+atomWidths[$1] } + rowRuns[r].reduce(0) { $0+$1.extra }
@@ -517,7 +607,7 @@ final class TextLayoutEngine {
         if hasRoman, rows.indices.contains(where: { widthOfRow($0) > width+0.5 }) {
             var extra = Array(repeating: 0.0, count: atoms.count)
             for run in romanRuns(Array(atoms.indices)) { extra[run.last] += run.extra }
-            rows = makeRows(chunks.map { $0.reduce(0) { $0+atomWidths[$1]+extra[$1] } })
+            rows = makeRows(atoms.indices.map { atomWidths[$0] + extra[$0] })
             rowRuns = rows.map(romanRuns)
         }
         var y = 0.0
@@ -531,7 +621,6 @@ final class TextLayoutEngine {
                 let atom = atoms[i]
                 if atom.word.text == "\n" { y += rowHeight; x = 0; hasPlacedContentInRow = false; continue }
                 let w = atomWidths[i]
-                // CTTypesetter is the native escape hatch for a pathological unbreakable token.
                 let text = atom.word.text.trimmingCharacters(in:.whitespacesAndNewlines)
                 if text.isEmpty {
                     if hasPlacedContentInRow { x += w }
@@ -541,8 +630,7 @@ final class TextLayoutEngine {
                 let baseRuns = fontRuns(text, config: config, size: fontSize)
                 // 复用 measuredWidth 的缓存：同一文本的预测量（atomWidths）与本处
                 // 的居中宽度只做一次 Core Text 整形。
-                let baseWidth = measuredWidth(text, config: config, size: fontSize)
-                let baseX = max(0,(w-baseWidth)/2)
+                let baseX = max(0, (w - baseWidth(of: atom)) / 2)
                 let mainY = hasRuby ? fontSize*0.5 : 0
                 var pieces: [GlyphPlacement] = []
                 if atom.emphasis != nil && config.effects.isEmphasisEnabled {
@@ -590,27 +678,9 @@ final class TextLayoutEngine {
                     }
                 }
                 let advance = w + (extraAfter[i] ?? 0)
-                if w > width {
-                    // Keep glyph identity/time; split at grapheme boundaries without dropping content.
-                    var cx = 0.0, cy = 0.0
-                    pieces = []
-                    var charIndex = 0
-                    for run in baseRuns {
-                        for ch in run.text {
-                            let value = String(ch)
-                            let cw = Self.width(value, font: run.font)
-                            if cx+cw>width && cx>0 { cx = 0; cy += rowHeight }
-                            pieces.append(.init(text:value,origin:CGPoint(x:cx,y:cy+mainY),width:cw,font:run.font,characterIndex:atom.emphasis == nil ? nil : atom.characterOffset+charIndex)); cx += cw
-                            charIndex += 1
-                        }
-                    }
-                    words.append(.init(atom:atom,rect:CGRect(x:x,y:y,width:width,height:rowHeight+cy),pieces:pieces,width:baseWidth,fontSize:fontSize,fadeHeight:rowHeight))
-                    y += cy
-                    atomWidths[i] = width
-                } else {
-                    words.append(.init(atom:atom,rect:CGRect(x:x,y:y,width:advance,height:rowHeight),pieces:pieces,width:advance,fontSize:fontSize,fadeHeight:rowHeight))
-                }
-                x += min(advance,width)
+                words.append(.init(atom: atom, rect: CGRect(x: x, y: y, width: advance, height: rowHeight),
+                                   pieces: pieces, width: advance, fontSize: fontSize, fadeHeight: rowHeight))
+                x += advance
             }
             y += rowHeight
         }
@@ -707,7 +777,8 @@ private func isCJK(_ text: String) -> Bool {
     text.unicodeScalars.contains { (0x2E80...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) || (0xF900...0xFAFF).contains($0.value) }
 }
 
-func makeAtoms(_ line: LyricLine, dynamic: Bool, tokenizer sharedTokenizer: NLTokenizer? = nil) -> [TextAtom] {
+func makeAtoms(_ line: LyricLine, dynamic: Bool, tokenizer sharedTokenizer: NLTokenizer? = nil,
+               groupsEmphasisByWord: Bool = true, authored: LyricLine? = nil) -> [TextAtom] {
     var atoms: [TextAtom] = [], chunk = 0, mergingLatin = false
     // The fall starts when the last authored word highlight has finished, not
     // when a paragraph's container range happens to end.  Imported TTML can
@@ -785,20 +856,35 @@ func makeAtoms(_ line: LyricLine, dynamic: Bool, tokenizer sharedTokenizer: NLTo
             }
         }
     }
+    guard dynamic else { return atoms }
+    // Keep wrapping chunks independent of the authored emphasis boundaries.
+    func key(_ atom: TextAtom) -> Int { groupsEmphasisByWord ? atom.chunk : atom.source }
+    let lastInk = atoms.lastIndex { !$0.word.text.allSatisfy(\.isWhitespace) } ?? -1
     var i = 0
-    while i<atoms.count {
-        let start = i, key = atoms[i].chunk
-        while i<atoms.count && atoms[i].chunk == key { i += 1 }
+    while i < atoms.count {
+        let start = i
+        repeat { i += 1 } while i < atoms.count && key(atoms[i]) == key(atoms[start])
         let text = atoms[start..<i].map { $0.word.text }.joined().trimmingCharacters(in:.whitespacesAndNewlines)
         func qualifies(_ text: String, _ duration: Double) -> Bool {
             duration >= 1 && (isCJK(text) || (text.utf16.count>1 && text.utf16.count<=7))
         }
         let from = atoms[start..<i].map { $0.word.range.start }.min() ?? 0, to = atoms[start..<i].map { $0.word.range.resolvedEnd }.max() ?? 0
-        let qualifiesChunk = atoms[start..<i].contains { qualifies($0.word.text,$0.word.range.resolvedDuration) } || (!isCJK(text) && qualifies(text,to-from))
-        if dynamic && qualifiesChunk {
+        let eligible: Bool
+        if groupsEmphasisByWord {
+            eligible = atoms[start..<i].contains { qualifies($0.word.text, $0.word.range.resolvedDuration) }
+                || (!isCJK(text) && qualifies(text, to - from))
+        } else {
+            // Adaptive lead-in may stretch the first syllables. Use the original
+            // duration for selection, then animate on the prepared word clock.
+            let index = atoms[start].source
+            let source = authored.flatMap { $0.words.indices.contains(index) ? $0.words[index].range : nil }
+            let duration = source.flatMap { $0.isClosed ? $0.resolvedDuration : nil } ?? (to - from)
+            eligible = duration >= 1 && text.contains { $0.isLetter || $0.isNumber }
+        }
+        if eligible {
             let characters = atoms[start..<i].reduce(0) { $0+$1.word.text.trimmingCharacters(in:.whitespacesAndNewlines).count }
             let ruby = atoms[start..<i].reduce(0) { $0+$1.word.ruby.reduce(0) { $0+$1.text.utf16.count } }
-            let env = EmphasisEnvelope(start:from,duration:to-from,characters:characters,anchorCharacters:ruby>0 ? ruby : characters,isLast:text.contains(line.words.last?.text ?? ""),isBackground:line.isBackground,lineEnd:emphasisLineEnd)
+            let env = EmphasisEnvelope(start:from,duration:to-from,characters:characters,anchorCharacters:ruby>0 ? ruby : characters,isLast:(start..<i).contains(lastInk),isBackground:line.isBackground,lineEnd:emphasisLineEnd)
             var offset = 0
             for j in start..<i { atoms[j].emphasis = env; atoms[j].characterOffset = offset; offset += atoms[j].word.text.trimmingCharacters(in:.whitespacesAndNewlines).count }
         }
@@ -985,7 +1071,10 @@ struct MaskPath {
             }
             return sharedRange && !rubyHasDistinctTiming
         }()
-        var x = -2*fadeWidth
+        // Metal centers the feather on the cursor. Start with its leading
+        // edge at x=0 and center each interior knot on the word boundary.
+        let halfFeather = fadeWidth * 0.5
+        var x = -halfFeather
         points = [Point(time:words.first?.atom.word.range.start ?? 0,position:x)]
         for (i,placement) in words.enumerated() {
             var word = placement.atom.word
@@ -995,20 +1084,24 @@ struct MaskPath {
                 let start = before ?? after ?? word.range.start
                 word.range = LyricRange(start,max(start,after ?? start))
             }
-            points.append(.init(time:word.range.start,position:x))
+            if !placement.atom.isContinuation {
+                points.append(.init(time:word.range.start,position:x))
+            }
             let ruby = word.ruby.filter { !$0.text.isEmpty }
             if !ruby.isEmpty {
                 let length = max(1,ruby.reduce(0) { $0+$1.text.utf16.count })
                 for (j,r) in ruby.enumerated() {
                     points.append(.init(time:max(word.range.start,r.range.start),position:x))
                     x += placement.width*Double(r.text.utf16.count)/Double(length)
-                    if i == 0 && j == 0 { x += fadeWidth*1.5 }
-                    if i == words.count-1 && j == ruby.count-1 { x += fadeWidth*0.5 }
+                    if i == 0 && j == 0 { x += halfFeather }
+                    if i == words.count-1 && j == ruby.count-1 { x += halfFeather }
                     points.append(.init(time:min(word.range.resolvedEnd,max(r.range.start,r.range.resolvedEnd)),position:x))
                 }
             } else {
-                x += placement.width + (i == 0 ? fadeWidth*1.5 : 0) + (i == words.count-1 ? fadeWidth*0.5 : 0)
-                points.append(.init(time:word.range.resolvedEnd,position:x))
+                x += placement.width + (i == 0 ? halfFeather : 0) + (i == words.count-1 ? halfFeather : 0)
+                if i + 1 == words.count || !words[i + 1].atom.isContinuation {
+                    points.append(.init(time:word.range.resolvedEnd,position:x))
+                }
             }
         }
         if singleTimedSpan,
@@ -1016,7 +1109,7 @@ struct MaskPath {
            let last = points.last,
            first.atom.word.range.resolvedEnd > first.atom.word.range.start {
             points = [
-                Point(time: first.atom.word.range.start, position: points.first?.position ?? -2 * fadeWidth),
+                Point(time: first.atom.word.range.start, position: points.first?.position ?? -halfFeather),
                 Point(time: first.atom.word.range.resolvedEnd, position: last.position)
             ]
         }
@@ -1059,5 +1152,35 @@ struct MaskPath {
         if lo>=points.count { return points.last!.position }
         let a = points[max(0,lo-1)], b = points[lo]
         return a.position+(b.position-a.position)*Curves.clamp((time-a.time)/max(0.000001,b.time-a.time))
+    }
+}
+
+/// Sample the same faces used by the renderer without exposing the layout engine.
+@_spi(Playground) public final class LyricsFontInspector {
+    private let engine = TextLayoutEngine()
+
+    private struct Selection: Equatable {
+        let family: String?
+        let weight: LyricsFontWeight
+        let size: Double
+    }
+
+    // Keep just the last face for each preview glyph while other sliders move.
+    private var samples: [String: (Selection, String)] = [:]
+
+    public init() {}
+
+    public func familyName(for text: String, family: String?, weight: LyricsFontWeight,
+                           size: Double) -> String {
+        let selection = Selection(family: family, weight: weight, size: size)
+        if let cached = samples[text], cached.0 == selection { return cached.1 }
+        var config = LyricsConfiguration()
+        config.typography.fontFamily = family
+        config.typography.fontWeight = weight
+        let base = engine.font(config, size: size, text: text)
+        let face = CTFontCreateForString(base, text as CFString, CFRange(location: 0, length: text.utf16.count))
+        let name = CTFontCopyFamilyName(face) as String
+        samples[text] = (selection, name)
+        return name
     }
 }

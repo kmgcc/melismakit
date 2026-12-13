@@ -7,6 +7,21 @@ import XCTest
 
 final class FluidBackdropTests: XCTestCase {
 
+    func testBassDrivenMotion() {
+        var response = BackdropConfiguration.standard.audioResponse
+        let voice = BackdropAudioEnergy(lowMid: 1, midHigh: 1, presence: 1)
+        XCTAssertEqual(response.zoomFraction(for: voice), 0)
+        XCTAssertEqual(response.gatedBass(0.08), 0)
+        XCTAssertEqual(response.gatedBass(1), 1, accuracy: 0.0001)
+        XCTAssertEqual(response.zoomFraction(for: .init(bass: 1)), 0.17, accuracy: 0.0001)
+        response.lowMidMix = 0.5
+        XCTAssertEqual(response.zoomFraction(for: voice), 0.085, accuracy: 0.0001)
+        response.decay = .nan
+        response.threshold = .infinity
+        XCTAssertTrue(response.decaySeconds.isFinite)
+        XCTAssertTrue(response.gatedBass(0.5).isFinite)
+    }
+
     // MARK: - 1. ABI Layout & Silk-Fold Mesh Geometry Tests
 
     func testUniformAndVertexABILayout() {
@@ -172,30 +187,36 @@ final class FluidBackdropTests: XCTestCase {
         XCTAssertEqual(state60.smoothedAudio.lowMid, state120.smoothedAudio.lowMid, accuracy: 0.015)
         XCTAssertGreaterThan(state60.smoothedAudio.bass, 0.30)
         XCTAssertLessThan(state60.smoothedAudio.bass, 0.70)
-        XCTAssertGreaterThan(state60.heldAudio.midHigh, state60.heldAudio.bass, "midHigh phrase envelope (2.5s) should decay much slower than bass (0.5s)")
+        XCTAssertGreaterThan(state60.heldAudio.midHigh, state60.heldAudio.bass, "midHigh phrase envelope (2.5s) should decay much slower than bass (0.4s)")
     }
 
-    func testHitBecomesVisibleWithinThreeFrames() {
+    func testModerateBassHitProducesVisibleZoomWithoutLowMids() {
         let config = BackdropConfiguration.standard
-        var state = FluidBackdropState(isPlaying: true)
-        state.setTargetAudio(BackdropAudioEnergy(bass: 0.9, lowMid: 0.8, midHigh: 0.6, presence: 0.5))
+        var state = FluidBackdropState()
+        state.setTargetAudio(.init(bass: 0.6))
+        for _ in 0..<4 { state.step(deltaTime: 1 / 60, configuration: config) }
+        let zoom = config.audioReactivity * config.audioResponse.zoomFraction(for: state.shapedAudio)
+        XCTAssertGreaterThan(zoom, 0.05)
+        XCTAssertLessThan(zoom, 0.10)
+    }
 
-        state.step(deltaTime: 1.0 / 60.0, configuration: config)
-        XCTAssertLessThan(state.shapedAudio.bass, 0.10, "The first frame still carries three empty samples of the spike-rejection window")
-
-        for _ in 0..<2 {
-            state.step(deltaTime: 1.0 / 60.0, configuration: config)
+    func testHitRespondsWithinOneFrameAndBuildsWithin33ms() {
+        for fps in [30, 60, 120] {
+            var state = FluidBackdropState(isPlaying: true)
+            state.setTargetAudio(BackdropAudioEnergy(bass: 0.9))
+            for frame in 1...(fps / 30) {
+                state.step(deltaTime: 1 / Double(fps), configuration: .standard)
+                if frame == 1 { XCTAssertGreaterThan(state.shapedAudio.bass, 0.025) }
+                if frame == fps / 60 { XCTAssertGreaterThan(state.shapedAudio.bass, 0.20) }
+            }
+            XCTAssertGreaterThan(state.shapedAudio.bass, 0.65)
         }
-        XCTAssertGreaterThan(state.shapedAudio.bass, 0.40, "A hit must be clearly visible within three 60 Hz frames")
-
-        state.step(deltaTime: 1.0 / 60.0, configuration: config)
-        XCTAssertGreaterThan(state.shapedAudio.bass, 0.80, "The fast attack must not smear a strong hit across half a second")
     }
 
     func testThreeStageAudioEnvelopeRejectsSpikesAndShapesWithQuinticSmootherstep() {
         let config = BackdropConfiguration.standard
 
-        // 1. Single-frame spike at 60Hz (1 frame of 1.0, then 0.0) should be strongly damped by 4-sample rolling average
+        // 1. Single-frame spike at 60Hz (1 frame of 1.0, then 0.0) should be strongly damped by the input filter
         var spikeState = FluidBackdropState(isPlaying: true)
         spikeState.setTargetAudio(BackdropAudioEnergy(bass: 1.0, lowMid: 1.0, midHigh: 1.0, presence: 1.0))
         spikeState.step(deltaTime: 1.0 / 60.0, configuration: config)

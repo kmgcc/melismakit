@@ -6,7 +6,7 @@ struct MelismaPlaygroundApp: App {
         WindowGroup("MelismaPlayground") {
             PlaygroundRootView()
             #if os(macOS)
-                .frame(minWidth: 980, minHeight: 640)
+                .frame(minWidth: 1020, minHeight: 640)
             #endif
         }
         #if os(macOS)

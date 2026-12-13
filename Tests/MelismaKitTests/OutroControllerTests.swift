@@ -211,22 +211,22 @@ final class OutroControllerTests: XCTestCase {
         XCTAssertEqual(recovered.contentOpacity, 1.0, accuracy: 0.01)
     }
 
-    /// 7. Background vocal extending past main line delays `reliableLyricEndTime`.
     @MainActor
-    func testBackgroundVocalExtendsOutroStart() {
+    func testLastBackingTailCanFinishWhenThereIsNoFollowingCue() {
         let view = makeView()
-        // Main ends at 20s, background vocal continues to 26s; mediaDuration = 50s -> outro starts at 26s.
-        view.install(document: makeDocument(lastEnd: 20, backgroundEnd: 26, mediaDuration: 50), time: 23, playing: true, hostTime: 0)
-        let duringBg = view.render(at: 0.5) // media = 23.5 < 26
-        XCTAssertEqual(duringBg.outro.visibility, .visible)
-        XCTAssertEqual(duringBg.outro.outroRange?.start ?? -1, 26.0, accuracy: 0.001)
+        let document = makeDocument(lastEnd: 20, backgroundEnd: 26, mediaDuration: 50)
+        view.install(document: document, time: 23, playing: true, hostTime: 0)
+        let frame = view.render(at: 0.5)
+        XCTAssertEqual(document.reliableLyricEndTime, 26)
+        XCTAssertEqual(frame.outro.outroRange?.start, 26)
+        XCTAssertTrue(frame.timeline.playing.contains(1))
     }
 
-    /// 8. Visual advance / lead-in NEVER contaminates source-time outro qualification.
+    /// 8. Track offset / lead-in NEVER contaminates source-time outro qualification.
     @MainActor
-    func testVisualAdvanceDoesNotContaminateOutroRange() {
+    func testTrackOffsetDoesNotContaminateOutroRange() {
         let view = makeView()
-        view.configuration.behavior.timing.visualAdvance = 3.0
+        view.configuration.behavior.timing.trackOffset = -3.0
         view.configuration.behavior.timing.isLeadInEnabled = true
         view.install(document: makeDocument(lastEnd: 20, mediaDuration: 50), time: 18, playing: true, hostTime: 0)
         let frame = view.render(at: 0)

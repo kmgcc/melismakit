@@ -330,7 +330,7 @@ fullscreenLyrics.install(document: document, time: t, playing: p)
 
 **进度越走越偏。** 检查时间单位是否为秒，以及 `hostTime` 是否与 `CACurrentMediaTime()` 处于同一单调时钟域。
 
-**点击跳转偏了几百毫秒。** 检查 `trackOffset`、`globalAdvance`、`seekOffset` 与宿主自身延迟校正是否被重复计算。
+**点击跳转偏了几百毫秒。** 检查 `seekOffset` 与宿主自身延迟校正是否被重复计算。歌词整体偏移和逐字高亮提前量均不改变点击落点。
 
 **暂停后歌词仍在滚动。** 停止定时同步时需再调用一次 `synchronize(time: currentTime, playing: false)`。
 

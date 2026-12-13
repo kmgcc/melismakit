@@ -90,6 +90,21 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(configuration.effectivePositionSpring(interLineGap: 1.0), override)
     }
 
+    func testFastCuesCompressSpringEvenWithIdenticalGaps() {
+        var config = LyricsConfiguration()
+        let fast = config.effectivePositionSpring(interLineGap: 0, cueInterval: 0.4)
+        let medium = config.effectivePositionSpring(interLineGap: 0, cueInterval: 1)
+        let slow = config.effectivePositionSpring(interLineGap: 0, cueInterval: 2)
+        XCTAssertGreaterThan(fast.stiffness, medium.stiffness)
+        XCTAssertGreaterThan(medium.stiffness, slow.stiffness)
+        XCTAssertEqual(fast.stiffness, SpringParameters.position(duration: 0.41, bounce: 0.6).stiffness, accuracy: 0.001)
+        let relaxed = config.effectivePositionSpring(interLineGap: 1, cueInterval: 2)
+        XCTAssertEqual(relaxed.stiffness, SpringParameters.position(duration: 0.6, bounce: 0.6).stiffness, accuracy: 0.001)
+        XCTAssertGreaterThan(fast.damping / sqrt(fast.stiffness), slow.damping / sqrt(slow.stiffness))
+        config.motion.dynamicSpringDuration = false
+        XCTAssertEqual(config.effectivePositionSpring(interLineGap: 0, cueInterval: 0.4), config.effectivePositionSpring)
+    }
+
     func testDynamicSpringDurationScalesWithInterLineGap() {
         var configuration = LyricsConfiguration()
         configuration.motion.springDuration = 0.50
@@ -138,6 +153,28 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(preview.damping, 2 * sqrt(preview.mass * preview.stiffness), accuracy: 1e-12)
         XCTAssertTrue(preview.isSoft)
     }
+    func testEmphasisFollowsCadenceWithoutChangingPeakStrength() {
+        var config = LyricsConfiguration()
+        let fast = config.rowCadence(interLineGap: 0, cueInterval: 0.4).duration
+        let slow = config.rowCadence(interLineGap: 1, cueInterval: 2).duration
+        let e = EmphasisEnvelope(start: 0, duration: 2, characters: 5, anchorCharacters: 5,
+                                 isLast: false, isBackground: false, lineEnd: 5)
+        func sample(_ time: Double, _ cadence: Double, _ index: Int = 0) -> EmphasisSample {
+            e.sample(time, character: index, fontSize: 40, radiusScale: 1, cadence: cadence)
+        }
+        XCTAssertGreaterThan(sample(0.65, fast, 4).glowOpacity, sample(0.65, slow, 4).glowOpacity)
+        XCTAssertEqual(sample(0.91, fast).scale, sample(1.10, slow).scale, accuracy: 0.0001)
+        XCTAssertLessThan(sample(1.6, fast).glowOpacity, sample(1.6, slow).glowOpacity)
+        XCTAssertGreaterThan(sample(2, fast).floatY, sample(2, slow).floatY)
+        XCTAssertLessThan(lyricLineFallMultiplier(time: 6, lineEnd: 5, cadence: fast),
+                          lyricLineFallMultiplier(time: 6, lineEnd: 5, cadence: slow))
+        config.motion.dynamicSpringDuration = false
+        XCTAssertEqual(config.rowCadence(interLineGap: 0, cueInterval: 0.4).duration, 1)
+        config.motion.dynamicSpringDuration = true
+        config.motion.customPositionSpring = .position
+        XCTAssertEqual(config.rowCadence(interLineGap: 1, cueInterval: 2).duration, 1)
+    }
+
     func testEmphasisStartsAndEndsAtRestWithCharacterStagger() {
         let e = EmphasisEnvelope(start:3,duration:2,characters:5,anchorCharacters:5,isLast:false,isBackground:false)
         XCTAssertEqual(e.sample(2,character:0,fontSize:40,radiusScale:1).scale,1)
@@ -193,29 +230,21 @@ final class MotionTests: XCTestCase {
         }
     }
 
-    func testEarlyExitFallPreservesPartialRiseBeforeDescending() {
-        let e = EmphasisEnvelope(
-            start: 0,
-            duration: 4,
-            characters: 5,
-            anchorCharacters: 5,
-            isLast: true,
-            isBackground: false,
-            lineEnd: 8
-        )
-
-        let beforeExit = e.sample(1, character: 0, fontSize: 40, radiusScale: 1)
-        let atExit = e.sample(1, character: 0, fontSize: 40, radiusScale: 1, exitMedia: 1, exitElapsed: 0)
-        let afterExit = e.sample(1, character: 0, fontSize: 40, radiusScale: 1, exitMedia: 1, exitElapsed: 0.4)
-
-        XCTAssertEqual(atExit.floatY, beforeExit.floatY, accuracy: 0.0001)
-        XCTAssertGreaterThan(afterExit.floatY, atExit.floatY)
-        XCTAssertEqual(
-            e.sample(1, character: 0, fontSize: 40, radiusScale: 1, exitMedia: 1, exitElapsed: 4).floatY,
-            0,
-            accuracy: 0.0001
-        )
+    func testEarlyExitCatchUpDoesNotAccelerateEmphasisLift() {
+        let e = EmphasisEnvelope(start: 0, duration: 4, characters: 5, anchorCharacters: 5,
+                                 isLast: true, isBackground: false, lineEnd: 4)
+        let atExit = e.sample(1, character: 0, fontSize: 40, radiusScale: 1)
+        let natural = e.sample(1.4, character: 0, fontSize: 40, radiusScale: 1)
+        let exiting = e.sample(4, character: 0, fontSize: 40, radiusScale: 1, floatTime: 1.4)
+        XCTAssertLessThan(exiting.floatY, atExit.floatY)
+        XCTAssertEqual(exiting.floatY, natural.floatY, accuracy: 0.0001)
+        XCTAssertEqual(exiting.y, natural.y, accuracy: 0.0001)
+        XCTAssertEqual(exiting.scale, natural.scale, accuracy: 0.0001)
+        XCTAssertEqual(exiting.x, natural.x, accuracy: 0.0001)
+        XCTAssertLessThan(exiting.glowOpacity, natural.glowOpacity)
+        XCTAssertEqual(e.sample(4, character: 0, fontSize: 40, radiusScale: 1, floatTime: 6.5).floatY, 0)
     }
+
     func testMediaClockDoesNotIntegrateFrameDeltas() {
         var clock = LyricsClock(); clock.synchronize(time:15,playing:true,host:100)
         XCTAssertEqual(clock.time(at:105.125),20.125)

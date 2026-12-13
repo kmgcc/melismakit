@@ -1,11 +1,24 @@
 import SwiftUI
 
+// Defer audio setup and folder loading until SwiftUI installs the window.
+@MainActor
+private final class PlaygroundSession: ObservableObject {
+    let state = PlaygroundState()
+}
+
 struct PlaygroundRootView: View {
-    @StateObject private var state = PlaygroundState()
+    @StateObject private var session = PlaygroundSession()
+
+    var body: some View {
+        PlaygroundWorkspace(state: session.state)
+    }
+}
+
+private struct PlaygroundWorkspace: View {
+    @Bindable var state: PlaygroundState
+    @State private var formatsInput = FormatsInput()
     @State private var showInspector = true
     @State private var showCodeSheet = false
-    @State private var backgroundOptions = BackgroundPreviewOptions()
-    @State private var controlsOptions = ControlsPreviewOptions()
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -41,41 +54,38 @@ struct PlaygroundRootView: View {
 
     var body: some View {
         Group {
-            #if os(macOS)
-            macWorkbenchShell
-                .ignoresSafeArea(.container, edges: .top)
-            #else
             if useCompactTabs {
                 compactTabShell
             } else {
                 splitViewShell
             }
-            #endif
         }
         .overlay(alignment: .top) {
-            if let banner = state.statusBanner {
-                HStack(spacing: 8) {
-                    Text(banner)
-                        .font(.caption.weight(.medium))
-                    Button {
-                        state.statusBanner = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+            ZStack {
+                if let banner = state.statusBanner {
+                    HStack(spacing: 8) {
+                        Text(banner)
+                            .font(.caption.weight(.medium))
+                        Button {
+                            state.statusBanner = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThickMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.ultraThickMaterial, in: Capsule())
-                .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
-                .padding(.top, 12)
-                .transition(.move(edge: .top).combined(with: .opacity))
             }
+            .animation(.easeInOut(duration: 0.2), value: state.statusBanner)
         }
         .preferredColorScheme(state.windowAppearance.colorScheme)
         .tint(Color("AccentColor"))
-        .animation(.easeInOut(duration: 0.2), value: state.statusBanner)
         .task(id: state.statusBanner) {
             guard state.statusBanner != nil else { return }
             try? await Task.sleep(nanoseconds: 2_800_000_000)
@@ -84,22 +94,6 @@ struct PlaygroundRootView: View {
             }
         }
     }
-
-    #if os(macOS)
-    private var macWorkbenchShell: some View {
-        MacWorkbenchSplitView(
-            pageTitle: state.selectedPage.rawValue,
-            hasInspector: pageHasInspector(state.selectedPage),
-            showInspector: $showInspector
-        ) {
-            sidebarContent
-        } detail: {
-            pageContent(for: state.selectedPage)
-        } inspector: {
-            inspectorContent(for: state.selectedPage)
-        }
-    }
-    #endif
 
     private var sidebarContent: some View {
         VStack(spacing: 0) {
@@ -148,13 +142,29 @@ struct PlaygroundRootView: View {
     private var splitViewShell: some View {
         NavigationSplitView {
             sidebarContent
+                #if os(macOS)
+                .navigationSplitViewColumnWidth(min: 185, ideal: 205, max: 245)
+                #else
                 .navigationTitle("MelismaKit 1.0")
+                #endif
         } detail: {
             pageContent(for: state.selectedPage)
+                #if os(macOS)
+                .navigationTitle(state.selectedPage.rawValue)
+                .frame(minWidth: 450, maxWidth: .infinity, maxHeight: .infinity)
+                #endif
         }
         .inspector(isPresented: inspectorPresentedBinding) {
+            #if os(macOS)
+            // Let the native inspector own the width. Optional controls appearing
+            // in a preset must not change the column's intrinsic size.
+            Color.clear
+                .overlay { inspectorContent(for: state.selectedPage) }
+                .inspectorColumnWidth(min: 380, ideal: 400, max: 620)
+            #else
             inspectorContent(for: state.selectedPage)
                 .inspectorColumnWidth(min: 340, ideal: 382, max: 460)
+            #endif
         }
         .toolbar {
             if pageHasInspector(state.selectedPage) {
@@ -211,11 +221,11 @@ struct PlaygroundRootView: View {
         case .lyrics:
             LyricsPage(state: state, showCodeSheet: $showCodeSheet)
         case .formats:
-            FormatsPage(state: state)
+            FormatsPage(input: $formatsInput)
         case .controls:
-            ControlsPage(state: state, options: $controlsOptions)
+            ControlsPage(state: state, options: $state.controlsOptions)
         case .background:
-            BackgroundPage(state: state, options: $backgroundOptions)
+            BackgroundPage(state: state, options: $state.backgroundOptions)
         case .nowPlaying:
             NowPlayingPage(state: state)
         }
@@ -227,9 +237,9 @@ struct PlaygroundRootView: View {
         case .lyrics:
             LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
         case .background:
-            BackgroundInspectorView(state: state, options: $backgroundOptions)
+            BackgroundInspectorView(state: state, options: $state.backgroundOptions)
         case .controls:
-            ControlsInspectorView(options: $controlsOptions)
+            ControlsInspectorView(options: $state.controlsOptions)
         case .formats, .nowPlaying:
             EmptyView()
         }

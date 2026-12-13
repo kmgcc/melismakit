@@ -50,8 +50,19 @@ struct BlurRow {
 /// queue only uploaded buffers, blits and encodes passes.
 struct LyricsRenderSnapshot {
     var atlasGeneration: UInt64?
+    var hasPendingGlyphs = false
     var cacheBlur = true
     var size: CGSize
+    /// In stage points, fixed even while the outro translates the ink.
+    var lyricsClip: CGRect?
+
+    mutating func placeLyrics(at origin: CGPoint, in canvas: CGSize) {
+        lyricsClip = CGRect(origin: origin, size: size)
+        contentOffset.x += origin.x
+        contentOffset.y += origin.y
+        size = canvas
+    }
+
     /// Host clock for the frame; composite hosts drive time-based content with it.
     var hostTime: Double = 0
     /// Device pixels per point.
@@ -80,8 +91,10 @@ struct LyricsRenderSnapshot {
     var overlays: [ShapeDraw]
 
     var glowColor: SIMD4<Float>
-    var glowSourceRadius: Double = 2
+    var glowSourceRadius: Double = LyricsConfiguration.Effects().glowSourceRadius
     var glowReach: Double = LyricsConfiguration.Effects().glowReach
+    var glowTransition: Double = LyricsConfiguration.Effects().glowTransition
+    var glowFalloff: Double = LyricsConfiguration.Effects().glowFalloff
     var glowExposure: Float = Float(LyricsConfiguration.Effects().glowExposure)
     /// Surface-level blend mode applied when the canvas already holds a
     /// backdrop (the composite stage). `normal` on transparent surfaces.
@@ -105,8 +118,10 @@ struct LyricsSceneDescription {
     var footer: FooterDescription?
     var dots: [ShapeDraw]
     var glowColor: LyricsColor
-    var glowSourceRadius: Double = 2
+    var glowSourceRadius: Double = LyricsConfiguration.Effects().glowSourceRadius
     var glowReach: Double = LyricsConfiguration.Effects().glowReach
+    var glowTransition: Double = LyricsConfiguration.Effects().glowTransition
+    var glowFalloff: Double = LyricsConfiguration.Effects().glowFalloff
     var glowExposure: Float = Float(LyricsConfiguration.Effects().glowExposure)
     /// Host time used for content-toggle fades of detached glyphs.
     var hostTime: Double
@@ -157,6 +172,8 @@ enum LyricsSceneComposer {
             glowColor: LyricsColorMath.linear(description.glowColor),
             glowSourceRadius: description.glowSourceRadius,
             glowReach: description.glowReach,
+            glowTransition: description.glowTransition,
+            glowFalloff: description.glowFalloff,
             glowExposure: description.glowExposure,
             surfaceBlend: description.surfaceBlend
         )
@@ -188,7 +205,6 @@ enum LyricsSceneComposer {
                     group: group,
                     rowAlpha: rowAlpha * group.backgroundOpacity,
                     lineOrigin: group.backgroundPosition,
-                    glowAlpha: rowAlpha,
                     atlas: atlas,
                     description: description,
                     additive: additive,
@@ -200,7 +216,6 @@ enum LyricsSceneComposer {
                 group: group,
                 rowAlpha: rowAlpha,
                 lineOrigin: CGPoint(x: 0, y: 0),
-                glowAlpha: rowAlpha,
                 atlas: atlas,
                 description: description,
                 additive: additive,
@@ -285,7 +300,6 @@ enum LyricsSceneComposer {
         group: GroupNode,
         rowAlpha: Double,
         lineOrigin: CGPoint,
-        glowAlpha: Double,
         atlas: GlyphAtlas?,
         description: LyricsSceneDescription,
         additive: Bool,
@@ -329,7 +343,7 @@ enum LyricsSceneComposer {
                                 for: visual,
                                 uv: slot.uv,
                                 page: slot.page,
-                                alphaScale: glowAlpha,
+                                alphaScale: rowAlpha,
                                 transform: transform,
                                 groupY: group.presentationPosition.y,
                                 mode: .active,
@@ -374,7 +388,9 @@ enum LyricsSceneComposer {
         additive: Bool,
         into snapshot: inout LyricsRenderSnapshot
     ) {
-        guard let atlas, let slot = resolveSlot(node, atlas: atlas, scale: description.glyphScale) else { return }
+        guard let atlas else { return }
+        guard let slot = resolveSlot(node, atlas: atlas, scale: description.glyphScale,
+                                     hasPendingGlyphs: &snapshot.hasPendingGlyphs) else { return }
         let instance = instance(
             for: visual,
             uv: slot.uv,
@@ -398,8 +414,14 @@ enum LyricsSceneComposer {
     /// Returns the node's cached atlas slot, reserving one when the glyph is new
     /// or the rasterisation scale changed.
     static func resolveSlot(_ node: GlyphNode, atlas: GlyphAtlas, scale: Double) -> GlyphAtlas.Slot? {
+        var pending = false
+        return resolveSlot(node, atlas: atlas, scale: scale, hasPendingGlyphs: &pending)
+    }
+
+    private static func resolveSlot(_ node: GlyphNode, atlas: GlyphAtlas, scale: Double,
+                                    hasPendingGlyphs: inout Bool) -> GlyphAtlas.Slot? {
         if let slot = node.atlasSlot, node.atlasScale == scale, slot.generation == atlas.generation { return slot }
-        guard let slot = atlas.reserve(node.placement, scale: scale) else { return nil }
+        guard let slot = atlas.reserve(node.placement, scale: scale, hasPendingGlyphs: &hasPendingGlyphs) else { return nil }
         node.atlasSlot = slot
         node.atlasScale = scale
         return slot

@@ -10,6 +10,9 @@ struct LyricsTimeline {
     let bounds: [LyricRange]
     let advanceStrategy: LyricsAdvanceStrategy
     let interludes: [LyricInterlude]
+    /// Rows whose space the instrumental break inherits. The marker fades
+    /// before the next cue, but the layout lasts right up to that cue.
+    private let interludeSlots: [(start: Double, end: Double, rows: ClosedRange<Int>)]
     let preserveParallelHighlight: Bool
     let maxBoundEnd: Double
     let firstBoundStart: Double?
@@ -27,16 +30,34 @@ struct LyricsTimeline {
 
         var end = 0.0
         var gaps: [LyricInterlude] = []
+        var slots: [(start: Double, end: Double, rows: ClosedRange<Int>)] = []
+        var sectionStart = 0
         let leadMargin = advanceStrategy == .adaptive ? 0.25 : 0.0
         for i in bounds.indices {
             let gapEnd = max(end, bounds[i].start - leadMargin)
             if gapEnd - end >= 4 {
                 gaps.append(LyricInterlude(range: LyricRange(end, gapEnd), anchor: i - 1))
+                if i > 0 {
+                    // Recover the outgoing focus even on a seek into the gap.
+                    // Only voices in this section can overlap the final line.
+                    let last = i - 1
+                    let first = bounds[sectionStart..<last].firstIndex {
+                        preserveParallelHighlight ? $0.resolvedEnd > bounds[last].start : $0.resolvedEnd >= end
+                    } ?? last
+                    slots.append((end, bounds[i].start, first...last))
+                }
+                sectionStart = i
             }
             // A union avoids phantom interludes inside a long overlapping voice.
             end = max(end, bounds[i].resolvedEnd)
         }
         self.interludes = gaps
+        self.interludeSlots = slots
+    }
+
+    var interludeLayoutRows: ClosedRange<Int>? {
+        guard snapshot.playing.isEmpty else { return nil }
+        return interludeSlots.first { $0.start <= snapshot.time && snapshot.time < $0.end }?.rows
     }
 
     mutating func update(

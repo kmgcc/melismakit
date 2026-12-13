@@ -96,6 +96,79 @@ final class ControlSymbolsTests: XCTestCase {
         }
     }
 
+    func testQuickTapKeepsDistinctPeaksAfterContainerRebound() throws {
+        let motion = ControlMotionConfiguration.standard
+        XCTAssertEqual(motion.symbolEnter, .init(duration: 0.45, bounce: 0.40))
+        XCTAssertEqual(motion.skipRelease, .init(duration: 0.60, bounce: 0.40))
+        XCTAssertEqual(motion.skipRelay, .init(duration: 0.48, bounce: 0.45))
+        try checkPeakDelay(motion, framesAt60Hz: 8)
+        let reference = ControlMotionConfiguration(
+            skipRelease: .init(duration: 0.54, bounce: 0.40),
+            skipRelay: .init(duration: 0.54, bounce: 0.38)
+        )
+        try checkPeakDelay(reference, framesAt60Hz: 5)
+    }
+
+    private func checkPeakDelay(_ motion: ControlMotionConfiguration, framesAt60Hz: Double) throws {
+        let rebound = ControlSpring(parameters: motion.skipRelease)
+            .skipRebound(from: 0.97, pressedScale: motion.skipPressScale)
+        let scales = try XCTUnwrap(rebound.values as? [Double])
+        let (duration, frames) = SkipRelayGeometry.sampleRelay(
+            spring: ControlSpring(parameters: motion.skipRelay), stageSize: 46, direction: .next
+        )
+        let step = duration / Double(frames.count - 1)
+        func peak(_ arrow: Int) throws -> Int {
+            let heights = frames.indices.map { i -> Double in
+                let t = Double(i) * step / rebound.duration
+                let index = Int((min(1, t) * Double(scales.count - 1)).rounded())
+                return scales[index] * frames[i][arrow].scale
+            }
+            return try XCTUnwrap(heights.indices.max { heights[$0] < heights[$1] })
+        }
+        let delay = try Double(peak(1) - peak(0)) * step
+        XCTAssertEqual(delay, framesAt60Hz / 60, accuracy: 2.0 / 60)
+    }
+
+    func testSkipRelayReturnsBothArrowEdgesWithoutALateScalePulse() throws {
+        let size: CGFloat = 46
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        for direction in SkipDirection.allCases {
+            let path = ControlSymbols.skipArrowPath(in: bounds, mirrored: direction == .previous)
+            let anchors = SkipRelayGeometry.anchors(for: direction)
+            for parameters in [ControlMotionConfiguration.standard.skipRelay,
+                               .init(duration: 0.32, bounce: 0.58),
+                               .init(duration: 0.76, bounce: 0.38)] {
+                let (_, frames) = SkipRelayGeometry.sampleRelay(
+                    spring: ControlSpring(parameters: parameters), stageSize: size, direction: direction
+                )
+                let first = try XCTUnwrap(frames.indices.max { frames[$0][0].scale < frames[$1][0].scale })
+                let deepest = try XCTUnwrap(frames.indices.min { frames[$0][1].scale < frames[$1][1].scale })
+                XCTAssertGreaterThan(frames[first][0].scale, 1)
+                XCTAssertLessThan(deepest, first)
+                XCTAssertEqual(frames[deepest][1].scale, 0.97, accuracy: 0.001)
+                XCTAssertTrue(frames.allSatisfy { $0[1].scale <= 1 })
+                let sign: CGFloat = direction == .next ? 1 : -1
+                let home = frames[0][0].x
+                XCTAssertGreaterThan(sign * (frames[deepest][0].x - home), 0)
+                for index in (deepest + 1)..<frames.count {
+                    let previous = frames[index - 1]
+                    let current = frames[index]
+                    XCTAssertGreaterThanOrEqual(current[1].scale, previous[1].scale)
+                    XCTAssertLessThanOrEqual(sign * (current[0].x - previous[0].x), 0)
+                }
+                for frame in frames where frame[0].opacity > 0.1 {
+                    let boxes = (0...1).map {
+                        SkipRelayGeometry.transformedPath(basePath: path, pose: frame[$0],
+                            anchorRatio: anchors[$0], stageBounds: bounds).boundingBoxOfPath
+                    }
+                    let gap = direction == .next ? boxes[1].minX - boxes[0].maxX : boxes[0].minX - boxes[1].maxX
+                    XCTAssertLessThan(abs(gap), 0.25)
+                }
+                XCTAssertEqual(frames.last, SkipRelayGeometry.poses(progress: 1, stageSize: size, direction: direction))
+            }
+        }
+    }
+
     func testSkipRelayOvershootAndNegativeProgressSafety() {
         let stageSize: CGFloat = 46
         let stageBounds = CGRect(x: 0, y: 0, width: stageSize, height: stageSize)
