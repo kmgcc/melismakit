@@ -13,8 +13,8 @@ import Metal
 /// frames replays the cached backdrop with a single fullscreen convert. That is
 /// what lets `MelismaStage` run lyrics at the display rate while the backdrop
 /// follows at half rate (60 → 30 fps, 120 → 60 fps).
-public final class BackdropRenderPass {
-    public struct Configuration: Equatable {
+public final class BackdropRenderPass: @unchecked Sendable {
+    public struct Configuration: Equatable, Sendable {
         /// Re-render the backdrop every `n`-th encoded frame. `1` disables the cache.
         public var frameStride: Int
         public var backdrop: BackdropConfiguration

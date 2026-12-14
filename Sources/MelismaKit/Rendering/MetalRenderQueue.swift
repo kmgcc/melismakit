@@ -167,7 +167,8 @@ final class MetalRenderQueue: @unchecked Sendable {
         #endif
         if !synchronizingPresentation { commandBuffer.present(drawable) }
         let drawCalls = renderer.lastDrawCalls
-        commandBuffer.addCompletedHandler { [weak self, onCompleted] buffer in
+        commandBuffer.addCompletedHandler { [weak self, inFlight, onCompleted] buffer in
+            defer { inFlight.signal() }
             guard let self else { return }
             let duration = max(0, (buffer.gpuEndTime - buffer.gpuStartTime) * 1000)
             self.lock.lock()
@@ -175,7 +176,6 @@ final class MetalRenderQueue: @unchecked Sendable {
             self.storedDrawCalls = drawCalls
             self.lock.unlock()
             onCompleted?(buffer.gpuEndTime, duration, drawCalls)
-            self.inFlight.signal()
         }
         commandBuffer.commit()
         if synchronizingPresentation {

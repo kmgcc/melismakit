@@ -47,3 +47,13 @@ struct DeclarativeStageSmoke: View {
             .onLineTap { seek($0.seekTime) }
     }
 }
+
+func checkBackdropSendableAndResponseInit(_ pass: BackdropRenderPass) -> any Sendable {
+    let response = BackdropAudioResponse(threshold: 0.12, zoom: 0.2)
+    let config = BackdropRenderPass.Configuration(
+        frameStride: 2,
+        backdrop: BackdropConfiguration(audioResponse: response)
+    )
+    pass.configuration = config
+    return (pass, config)
+}

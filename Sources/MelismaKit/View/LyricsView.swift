@@ -145,7 +145,12 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     }
     public private(set) var lastFrame: LyricsFrame?
     public var outroState: LyricsOutroState { outroController.state }
-    public var automaticDisplayUpdates = true { didSet { wake() } }
+    public var automaticDisplayUpdates = true {
+        didSet {
+            guard automaticDisplayUpdates != oldValue else { return }
+            wake()
+        }
+    }
     /// Called on the main thread at the start of every rendered frame, before
     /// the scene is folded. Composite hosts use it to sample per-frame inputs
     /// such as audio energy without a SwiftUI invalidation.
@@ -170,7 +175,10 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     /// Overrides the system Reduce Motion setting for hosts that already
     /// resolved it themselves (SwiftUI environment, custom settings panes).
     public var reduceMotionOverride: Bool? {
-        didSet { wake() }
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            wake()
+        }
     }
     var effectiveReduceMotion: Bool {
         if let reduceMotionOverride { return reduceMotionOverride }

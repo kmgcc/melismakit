@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 接入指南
-    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/INTEGRATION.md
-    about: 生命周期、时钟、Seek 与多 surface
+  - name: 文档总览与快速开始
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md
+    about: 模块指南、AVPlayer 集成与配置索引
   - name: 配置参考
     url: https://github.com/kmgcc/melismakit/blob/main/Documentation/CONFIGURATION.md
     about: 全部配置项、默认值与常用组合

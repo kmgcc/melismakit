@@ -76,6 +76,7 @@ public struct LyricsConverter: Sendable {
         sideTracks: [LyricsSideTrackInput] = []
     ) throws -> LyricsConversionResult {
         let pipelineResult = try LyricsPipeline(configuration).process(text, sideTracks: sideTracks)
+        try Task.checkCancellation()
         let exportResult = try LyricsExporter().export(
             pipelineResult.document,
             as: format,
@@ -91,6 +92,7 @@ public struct LyricsConverter: Sendable {
         sideTracks: [LyricsSideTrackInput] = []
     ) throws -> LyricsConversionResult {
         let pipelineResult = try LyricsPipeline(configuration).process(data, sideTracks: sideTracks)
+        try Task.checkCancellation()
         let exportResult = try LyricsExporter().export(
             pipelineResult.document,
             as: format,

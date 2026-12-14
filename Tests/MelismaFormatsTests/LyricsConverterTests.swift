@@ -87,9 +87,8 @@ final class LyricsConverterTests: XCTestCase {
         XCTAssertEqual(asyncStringResult, syncResult)
         XCTAssertEqual(asyncDataResult, syncResult)
 
-        let cancelledTask = Task {
-            try await Task.sleep(nanoseconds: 50_000_000)
-            return try await LyricsConverter.convertAsync(sampleLRC, to: .ttml)
+        let cancelledTask = Task<LyricsConversionResult, Error> {
+            try await LyricsConverter.convertAsync(sampleLRC, to: .ttml)
         }
         cancelledTask.cancel()
         do {

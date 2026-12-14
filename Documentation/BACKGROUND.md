@@ -245,6 +245,7 @@ struct ReactiveBackdrop: View {
 
 | 成员 | 类型 / 签名 | 说明 |
 |---|---|---|
+| `artwork` | `CGImage?` | 当前专辑封面图像（读写；首次设置立即生效，后续变更自动交叉淡入淡出） |
 | `configuration` | `BackdropConfiguration` | 调色、流动速度、帧率与空闲暂停配置（默认 `.standard`） |
 | `isPlaying` | `Bool` | 控制流动动画启停（默认 `true`） |
 | `audioEnergy` | `BackdropAudioEnergy` | 离散推送的四频段音频能量（默认 `.zero`） |
@@ -410,7 +411,7 @@ final class CustomBackdropPipeline {
 
 ### `BackdropAudioResponse`
 
-仅提供无参构造器 `BackdropAudioResponse()`，通过属性修改生效。
+支持按默认参数构造 `BackdropAudioResponse(threshold:lowMidMix:zoom:decay:colorResponse:)`，也支持先调用 `BackdropAudioResponse()` 再按属性修改。
 
 | 属性 | 类型 | 默认值 | 内部钳位范围 | 作用说明 |
 |---|---|---|---|---|

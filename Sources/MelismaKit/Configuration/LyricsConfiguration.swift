@@ -141,8 +141,7 @@ public struct LyricsCompositing: Equatable, Hashable, Codable, Sendable {
     /// Indicates the lyrics are composited over an opaque host surface (uses foreground alpha transitions).
     public var isOpaqueSurface: Bool = false
     /// Surface-level blend mode. Applied via SwiftUI `.blendMode(...)` on `LyricsPlayer`
-    /// (macOS and iOS) so lyrics composite directly against sibling backdrop views; for direct
-    /// AppKit `LyricsView` hosting, applied via `CALayer.compositingFilter`.
+    /// (macOS and iOS) or directly inside the Metal compositing pass on `LyricsView` / `MelismaStage`.
     public var surfaceBlendMode: LyricsBlendMode = .plusLighter
     /// Cross-platform glyph ink channel blending (macOS and iOS).
     public var channelBlend = LyricsChannelBlend()
