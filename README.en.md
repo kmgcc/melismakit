@@ -2,9 +2,11 @@
 
 # MelismaKit
 
-> **Native Music UI Toolkit for Apple Platforms.**
+> **Native Music UI Toolkit for Apple Platforms**
 >
-> Bring fluid word-timed lyrics, silky artwork-driven backdrops, tactile animated transport controls, and multi-format lyric processing to macOS, iOS, and iPadOS. Built natively with Swift, Core Text, Metal, and Core Animation for up to 120 Hz ProMotion displays—each module integrates cleanly on its own or composes together to fit your app's design.
+> Bring Apple Music–grade word-timed lyrics, artwork-driven fluid backdrops, tactile spring transport controls, and 8-format lyric processing to macOS 15+, iOS 18+, and iPadOS 18+.
+>
+> Built natively with Swift, Core Text, Metal, and Core Animation for up to 120 Hz ProMotion displays. Six modular Swift Package products compose on demand—integrate in a few lines of code, or fine-tune every typography, color, and motion curve.
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="Side-by-side animated playback preview of MelismaKit showing word-level sweep, duet alignment, translations, fluid backdrop, and depth-of-field blur">
@@ -31,8 +33,8 @@ Lays out text with Core Text and renders through a single Metal pipeline capable
 
 Metal fluid-mesh and quarter-resolution Gaussian blur pipeline exposed via `MelismaBackdropView` (SwiftUI) and `FluidBackdropView` (AppKit/UIKit).
 
-- Crossfades between album covers (default 0.8 s) with perceptual saturation, dimming, and shadow lift controls so bright covers remain readable behind foreground UI.
-- Supports 4-band audio reactivity (`BackdropAudioEnergy`) and a per-frame `audioEnergyProvider` closure so audio analysis feeds the renderer without triggering SwiftUI invalidation on every sample.
+- Crossfades between album covers (default 0.8 s) with perceptual saturation, dimming, and shadow lift controls so foreground text stays legible over bright artwork.
+- Supports 4-band audio reactivity (`BackdropAudioEnergy`) via a per-frame `audioEnergyProvider` closure that streams energy directly to the renderer while keeping the SwiftUI view hierarchy steady.
 - Automatically relaxes and pauses the display loop when `isPlaying` is `false` and `pauseWhenIdle` is `true` (default).
 
 <p align="center">
@@ -43,9 +45,9 @@ Metal fluid-mesh and quarter-resolution Gaussian blur pipeline exposed via `Meli
 
 Provides a morphing play/pause button (`PlayPauseButton`), three-arrow vector relay skip buttons (`SkipButton`), and a three-button transport bar (`TransportControls`), backed by native `PlayPauseButtonView`, `SkipButtonView`, and `TransportControlsView`.
 
-- All spring choreography and vector morphing run natively on the Core Animation render server with zero SwiftUI `@State` animation drivers.
+- Spring choreography and vector morphing run directly on the Core Animation render server, staying responsive through rapid taps at display refresh rate.
 - Ships platform-adaptive geometry (`ControlMetrics.regular`: 36 pt hit target on macOS, 44 pt on iOS/iPadOS; `ControlMetrics.compact`: 26 pt hit target).
-- Supports 18 blend modes (`ControlBlendMode`), configurable haptic feedback, and system Reduce Motion adaptation. Does not require Metal.
+- Supports 18 blend modes (`ControlBlendMode`), configurable haptic feedback, and system Reduce Motion adaptation.
 
 <p align="center">
   <img src="Documentation/images/controls.gif" width="680" alt="Animated demonstration of MelismaControls play/pause morphing and three-arrow skip relay">
@@ -53,7 +55,7 @@ Provides a morphing play/pause button (`PlayPauseButton`), three-arrow vector re
 
 ### Multi-Format Lyric Processing and Conversion (`MelismaFormats` and `MelismaModel`)
 
-Pure Foundation implementation with no UI framework or GPU dependencies, suitable for apps, extensions, and CLI tools.
+Pure Foundation implementation ready for apps, extensions, and CLI tools.
 
 - Auto-detects and parses 8 formats: `TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, and `LQE`.
 - `LyricsPipeline` runs a deterministic 7-stage flow covering offset/bounds repair, bilingual folding, credit stripping, interlude truncation, bracket-based background/duet inference, and side-track merging with `.raw`, `.standard`, and `.playback` presets.
@@ -67,7 +69,7 @@ Pure Foundation implementation with no UI framework or GPU dependencies, suitabl
 
 - **Platforms**: macOS 15.0+, iOS 18.0+ / iPadOS 18.0+
 - **Toolchain**: Swift 6.1+ (package builds in Swift 5 language mode)
-- **Graphics**: Metal is required for `MelismaKit`, `MelismaBackground`, and `MelismaStage`. `MelismaControls` uses Core Animation only. `MelismaModel` and `MelismaFormats` depend only on Foundation and require no GPU.
+- **Graphics & Frameworks**: `MelismaKit`, `MelismaBackground`, and `MelismaStage` render with Metal; `MelismaControls` runs on Core Animation; `MelismaModel` and `MelismaFormats` depend purely on Foundation.
 
 This documentation targets **MelismaKit 1.0**.
 
@@ -111,15 +113,15 @@ MelismaKit exports 6 public library products:
 |---|---|---|
 | `MelismaKit` | SwiftUI `LyricsPlayer`, native `LyricsView`, `LyricsController`, `LyricsConfiguration`, and `TTMLDecoder` | Metal, Core Text, SwiftUI / AppKit / UIKit |
 | `MelismaBackground` | Standalone fluid artwork backdrop (`MelismaBackdropView`, `FluidBackdropView`) | Metal, MetalKit, SwiftUI / AppKit / UIKit |
-| `MelismaControls` | Animated transport buttons (`TransportControls`, `PlayPauseButton`, `SkipButton`) | Core Animation, SwiftUI / AppKit / UIKit (no Metal) |
-| `MelismaFormats` | 8-format detection, parsing, repair, cleaning, merging, and export (also re-exports `MelismaModel` and `TTMLDecoder`) | Foundation only (no GPU) |
-| `MelismaModel` | Format-agnostic lyric value types (`LyricsDocument`, `LyricGroup`, `LyricLine`, `LyricWord`) | Foundation only (no GPU) |
+| `MelismaControls` | Animated transport buttons (`TransportControls`, `PlayPauseButton`, `SkipButton`) | Core Animation, SwiftUI / AppKit / UIKit |
+| `MelismaFormats` | 8-format detection, parsing, repair, cleaning, merging, and export (also re-exports `MelismaModel` and `TTMLDecoder`) | Foundation |
+| `MelismaModel` | Format-agnostic lyric value types (`LyricsDocument`, `LyricGroup`, `LyricLine`, `LyricWord`) | Foundation |
 | `MelismaStage` | Single-canvas backdrop and lyrics surface (`MelismaStage`, `MelismaStageView`) | Metal, SwiftUI / AppKit / UIKit |
 
-Notes on module boundaries:
+Import notes:
 
-- `MelismaTTML` is an internal target, not a public library product. Do not link or import `MelismaTTML` directly; access `TTMLDecoder` through `MelismaKit` or `MelismaFormats`.
-- `MelismaStage` does not publicly re-export `MelismaKit` or `MelismaBackground`. Link and import `MelismaKit` when referencing `LyricsDocument`, `LyricsController`, or `LyricsConfiguration`, and `MelismaBackground` when configuring `BackdropConfiguration` or `BackdropAudioEnergy`.
+- Access `TTMLDecoder` through `MelismaKit` or `MelismaFormats` (`MelismaTTML` is an internal shared target).
+- When using `MelismaStage` alongside `LyricsDocument`, `LyricsController`, or `BackdropConfiguration`, link and import `MelismaKit` or `MelismaBackground` accordingly.
 
 ## Minimal Examples
 
@@ -236,22 +238,22 @@ struct NowPlayingStage: View {
 
 Most deep-dive module guides are currently maintained in Chinese, with bilingual entry guides for getting started.
 
-| Area | Document | Coverage |
-|---|---|---|
-| Getting Started | [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Installation, module selection, first working integration, and common pitfalls |
-| Index | [Documentation Index (ZH)](Documentation/README.md) | Full catalog of public guides and references |
-| Lyrics | [LYRICS.md](Documentation/LYRICS.md) | `LyricsPlayer`, `LyricsView`, `LyricsController`, callbacks, context menus, and outro state |
-| Configuration | [CONFIGURATION.md](Documentation/CONFIGURATION.md) | Full `LyricsConfiguration` reference, macOS/iOS defaults, and presets |
-| Backdrop | [BACKGROUND.md](Documentation/BACKGROUND.md) | `MelismaBackdropView`, `FluidBackdropView`, color grading, and audio energy input |
-| Controls | [CONTROLS.md](Documentation/CONTROLS.md) | `TransportControls`, `PlayPauseButton`, `SkipButton`, metrics, blend modes, and motion |
-| Formats | [FORMATS.md](Documentation/FORMATS.md) | 8-format parser, 7-stage pipeline, repair/clean options, side-track merge, and export diagnostics |
-| Model | [MODEL.md](Documentation/MODEL.md) | `LyricsDocument`, `LyricGroup`, `LyricLine`, `LyricWord`, and timing semantics |
-| Stage | [STAGE.md](Documentation/STAGE.md) | `MelismaStage`, `MelismaStageView`, frame stride, layout frames, and resource teardown |
-| Playback | [PLAYBACK_INTEGRATION.md](Documentation/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, multi-view handling, and audio metering |
-| Engineering | [ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
-| Engineering | [PERFORMANCE.md](Documentation/PERFORMANCE.md) | GPU/CPU frame budgets, benchmark methodology, and local regression checks |
-| Engineering | [TESTING.md](Documentation/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
-| Releases | [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
+| Document | Coverage |
+|---|---|
+| [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Installation, module selection, first working integration, and common pitfalls |
+| [Documentation Index (ZH)](Documentation/README.md) | Full catalog of public guides and references |
+| [LYRICS.md](Documentation/LYRICS.md) | `LyricsPlayer`, `LyricsView`, `LyricsController`, callbacks, context menus, and outro state |
+| [CONFIGURATION.md](Documentation/CONFIGURATION.md) | Full `LyricsConfiguration` reference, macOS/iOS defaults, and presets |
+| [BACKGROUND.md](Documentation/BACKGROUND.md) | `MelismaBackdropView`, `FluidBackdropView`, color grading, and audio energy input |
+| [CONTROLS.md](Documentation/CONTROLS.md) | `TransportControls`, `PlayPauseButton`, `SkipButton`, metrics, blend modes, and motion |
+| [FORMATS.md](Documentation/FORMATS.md) | 8-format parser, 7-stage pipeline, repair/clean options, side-track merge, and export diagnostics |
+| [MODEL.md](Documentation/MODEL.md) | `LyricsDocument`, `LyricGroup`, `LyricLine`, `LyricWord`, and timing semantics |
+| [STAGE.md](Documentation/STAGE.md) | `MelismaStage`, `MelismaStageView`, frame stride, layout frames, and resource teardown |
+| [PLAYBACK_INTEGRATION.md](Documentation/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, multi-view handling, and audio metering |
+| [ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
+| [PERFORMANCE.md](Documentation/PERFORMANCE.md) | GPU/CPU frame budgets, benchmark methodology, and local regression checks |
+| [TESTING.md](Documentation/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
+| [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
 
 ## Projects Using MelismaKit
 

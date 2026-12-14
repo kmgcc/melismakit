@@ -2,9 +2,11 @@
 
 # MelismaKit
 
-> **面向 Apple 平台的原生音乐 UI 工具包（Native Music UI Toolkit for Apple Platforms）。**
+> **Native Music UI Toolkit for Apple Platforms**
 >
-> 为 macOS、iOS 与 iPadOS 带来细腻流畅的逐字歌词动效、丝绸质感的流动封面背景、富有弹性反馈的动画播放控件，以及 8 种主流歌词格式的解析与转换。基于 Swift、Core Text、Metal 与 Core Animation 原生构建，支持最高 120 Hz ProMotion 刷新率；各模块既可独立接入，也可合体渲染，让音乐播放界面自然融入你的应用设计。
+> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库。将 Apple Music 级别的逐字歌词动效、封面驱动的流动渐变背景、带物理弹簧手感的播放控件，以及 8 种歌词格式的解析与转换直接带入你的应用。
+>
+> 基于 Core Text、Metal 与 Core Animation 原生构建，支持 120 Hz ProMotion 刷新率。6 个独立 Swift Package 产物按需组合，几行代码即可完成接入，也能按需微调每一处排版、色彩与动画曲线。
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊">
@@ -31,9 +33,9 @@
 
 基于 Metal 的封面驱动流体网格与四分之一分辨率高斯模糊管线，内置 `MelismaBackdropView`（SwiftUI）与 `FluidBackdropView`（AppKit/UIKit）。
 
-- 支持专辑封面切换交叉淡入淡出（默认 0.8 秒）及感知色域控制，避免高亮度封面影响前景文字可读性。
-- 支持四频段音频能量驱动（`BackdropAudioEnergy`）与逐帧采样回调（`audioEnergyProvider`），避免音频分析高频触发 SwiftUI 视图刷新。
-- 当 `isPlaying` 为 `false` 且 `pauseWhenIdle` 为 `true`（默认开启）时，过渡结束后自动暂停渲染循环以降低能耗。
+- 支持专辑封面切换交叉淡入淡出（默认 0.8 秒）与感知色域控制，在明亮封面上依然保持前景文字清晰易读。
+- 支持四频段音频能量驱动（`BackdropAudioEnergy`），通过逐帧采样回调（`audioEnergyProvider`）直接向渲染线程输送实时能量，保持 SwiftUI 视图树稳定。
+- 当 `isPlaying` 为 `false` 且 `pauseWhenIdle` 为 `true`（默认开启）时，过渡结束后自动暂停渲染循环以节省电量。
 
 <p align="center">
   <img src="Documentation/images/backdrop-preview.png" width="688" alt="MelismaBackground 三种不同配色封面的实时 Metal 丝绸流动背景效果">
@@ -43,9 +45,9 @@
 
 提供播放/暂停形变按钮（`PlayPauseButton`）、上一曲/下一曲三箭头接力按钮（`SkipButton`）与三键播放控制条（`TransportControls`），对应原生视图为 `PlayPauseButtonView`、`SkipButtonView` 与 `TransportControlsView`。
 
-- 所有弹簧运动与矢量形变直接在 Core Animation 渲染服务器执行，不依赖 SwiftUI `@State` 逐帧驱动。
+- 弹簧运动与矢量形变直接在 Core Animation 渲染服务器执行，按屏幕刷新率流畅响应连续点击。
 - 内置平台适配尺寸规范（`ControlMetrics.regular`：macOS 36 pt 点击区 / iOS 44 pt 点击区；`ControlMetrics.compact`：26 pt 点击区）。
-- 支持 18 种混合模式（`ControlBlendMode`）、自定义触觉反馈策略及系统 Reduce Motion 适配，不依赖 Metal。
+- 支持 18 种混合模式（`ControlBlendMode`）、自定义触觉反馈策略及系统 Reduce Motion 适配。
 
 <p align="center">
   <img src="Documentation/images/controls.gif" width="680" alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示">
@@ -53,7 +55,7 @@
 
 ### 多格式歌词处理与转换 (`MelismaFormats` 与 `MelismaModel`)
 
-纯 Foundation 实现，无 UI 框架与 GPU 依赖，适用于 App 客户端、扩展程序或命令行工具。
+纯 Foundation 实现，可直接用于 App 客户端、系统扩展与命令行工具。
 
 - 自动检测并解析 8 种格式：`TTML`、`LRC`、`LRC-A2`、`YRC`、`QRC`、`LYS`、`LYL`、`LQE`。
 - `LyricsPipeline` 按固定 7 阶段顺序执行解析、时间偏移与边界修复、双语折叠、制作信息清洗、长间奏截断、括号伴唱/对唱推断与外挂翻译/罗马音辅轨合并，内置 `.raw`、`.standard`、`.playback` 三档预设。
@@ -67,7 +69,7 @@
 
 - **系统版本**：macOS 15.0+、iOS 18.0+ / iPadOS 18.0+
 - **工具链**：Swift 6.1+（Package 使用 Swift 5 语言模式）
-- **图形要求**：`MelismaKit`、`MelismaBackground`、`MelismaStage` 渲染需要 Metal 设备；`MelismaControls` 仅依赖 Core Animation；`MelismaModel` 与 `MelismaFormats` 仅依赖 Foundation，无需 GPU。
+- **图形与框架**：`MelismaKit`、`MelismaBackground`、`MelismaStage` 使用 Metal 渲染；`MelismaControls` 基于 Core Animation；`MelismaModel` 与 `MelismaFormats` 为纯 Foundation 实现。
 
 当前文档面向 **MelismaKit 1.0**。
 
@@ -111,15 +113,15 @@ MelismaKit 共对外导出 6 个库产物，可独立或组合链接：
 |---|---|---|
 | `MelismaKit` | SwiftUI `LyricsPlayer`、原生 `LyricsView`、`LyricsController`、配置模型与 `TTMLDecoder` | Metal、Core Text、SwiftUI / AppKit / UIKit |
 | `MelismaBackground` | 独立封面流动背景（`MelismaBackdropView`、`FluidBackdropView`） | Metal、MetalKit、SwiftUI / AppKit / UIKit |
-| `MelismaControls` | 动画播放控制按钮（`TransportControls`、`PlayPauseButton`、`SkipButton`） | Core Animation、SwiftUI / AppKit / UIKit（无需 Metal） |
-| `MelismaFormats` | 8 种歌词格式检测、解析、修复、清洗、合并与转换（同时导出 `MelismaModel` 与 `TTMLDecoder`） | 仅 Foundation（无需 GPU） |
-| `MelismaModel` | 仅需格式无关的歌词数据结构（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`） | 仅 Foundation（无需 GPU） |
+| `MelismaControls` | 动画播放控制按钮（`TransportControls`、`PlayPauseButton`、`SkipButton`） | Core Animation、SwiftUI / AppKit / UIKit |
+| `MelismaFormats` | 8 种歌词格式检测、解析、修复、清洗、合并与转换（同时导出 `MelismaModel` 与 `TTMLDecoder`） | Foundation |
+| `MelismaModel` | 格式无关的歌词数据结构（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`） | Foundation |
 | `MelismaStage` | 单画布背景与歌词联合渲染（`MelismaStage`、`MelismaStageView`） | Metal、SwiftUI / AppKit / UIKit |
 
-约束说明：
+模块导入说明：
 
-- `MelismaTTML` 为仓库内部目标，并非公开产物。外部目标请勿直接导入或链接 `MelismaTTML`，统一通过 `MelismaKit` 或 `MelismaFormats` 使用 `TTMLDecoder`。
-- `MelismaStage` 不会对外重新导出 `MelismaKit` 与 `MelismaBackground` 的符号。在代码中使用 `LyricsDocument`、`LyricsController` 或 `BackdropConfiguration` 时，需同时链接并导入对应模块。
+- 使用 `TTMLDecoder` 时，直接链接并导入 `MelismaKit` 或 `MelismaFormats`（`MelismaTTML` 为内部共享目标）。
+- 使用 `MelismaStage` 且同时引用 `LyricsDocument`、`LyricsController` 或 `BackdropConfiguration` 时，一并链接并导入对应的 `MelismaKit` 或 `MelismaBackground` 模块。
 
 ## 快速示例
 
@@ -236,22 +238,22 @@ struct NowPlayingStage: View {
 
 ## 详细文档
 
-| 分类 | 文档 | 说明 |
-|---|---|---|
-| 入门 | [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 安装、按场景选模块、首个可运行接入与常见排障 |
-| 索引 | [文档总览](Documentation/README.md) | 全部公开文档按模块与专题分类索引 |
-| 歌词 | [歌词渲染指南](Documentation/LYRICS.md) | `LyricsPlayer`、`LyricsView`、`LyricsController`、事件、上下文菜单与尾奏状态 |
-| 配置 | [歌词配置参考](Documentation/CONFIGURATION.md) | `LyricsConfiguration` 全部参数、macOS/iOS 默认值差异与组合说明 |
-| 背景 | [流动背景指南](Documentation/BACKGROUND.md) | `MelismaBackdropView`、`FluidBackdropView`、调色参数与音频能量接入 |
-| 控件 | [播放控件指南](Documentation/CONTROLS.md) | `TransportControls`、`PlayPauseButton`、`SkipButton`、尺寸、混合模式与动效配置 |
-| 格式 | [多格式处理指南](Documentation/FORMATS.md) | 8 种格式解析、7 阶段管线、清洗修复选项、辅轨合并与有损诊断导出 |
-| 模型 | [数据模型参考](Documentation/MODEL.md) | `LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord` 与时间边界语义 |
-| 合成 | [单画布舞台指南](Documentation/STAGE.md) | `MelismaStage` 与 `MelismaStageView` 帧步长、布局与资源释放 |
-| 集成 | [播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md) | 时钟同步、倍速、Seek 动效、多视图管理与音频分析桥接 |
-| 工程 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线、图集与缓存设计 |
-| 工程 | [性能与基准](Documentation/PERFORMANCE.md) | 渲染耗时指标、离屏/窗口基准与本地回归方法 |
-| 工程 | [测试指南](Documentation/TESTING.md) | 单元测试、渲染探针与像素一致性校验流程 |
-| 版本 | [变更记录](CHANGELOG.md) | 各版本功能变更与修复历史 |
+| 文档 | 说明 |
+|---|---|
+| [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 安装、按场景选模块、首个可运行接入与常见排障 |
+| [文档总览](Documentation/README.md) | 全部公开文档按模块与专题分类索引 |
+| [歌词渲染指南](Documentation/LYRICS.md) | `LyricsPlayer`、`LyricsView`、`LyricsController`、事件、上下文菜单与尾奏状态 |
+| [歌词配置参考](Documentation/CONFIGURATION.md) | `LyricsConfiguration` 全部参数、macOS/iOS 默认值差异与组合说明 |
+| [流动背景指南](Documentation/BACKGROUND.md) | `MelismaBackdropView`、`FluidBackdropView`、调色参数与音频能量接入 |
+| [播放控件指南](Documentation/CONTROLS.md) | `TransportControls`、`PlayPauseButton`、`SkipButton`、尺寸、混合模式与动效配置 |
+| [多格式处理指南](Documentation/FORMATS.md) | 8 种格式解析、7 阶段管线、清洗修复选项、辅轨合并与有损诊断导出 |
+| [数据模型参考](Documentation/MODEL.md) | `LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord` 与时间边界语义 |
+| [单画布舞台指南](Documentation/STAGE.md) | `MelismaStage` 与 `MelismaStageView` 帧步长、布局与资源释放 |
+| [播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md) | 时钟同步、倍速、Seek 动效、多视图管理与音频分析桥接 |
+| [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线、图集与缓存设计 |
+| [性能与基准](Documentation/PERFORMANCE.md) | 渲染耗时指标、离屏/窗口基准与本地回归方法 |
+| [测试指南](Documentation/TESTING.md) | 单元测试、渲染探针与像素一致性校验流程 |
+| [变更记录](CHANGELOG.md) | 各版本功能变更与修复历史 |
 
 ## 使用 MelismaKit 的项目
 
