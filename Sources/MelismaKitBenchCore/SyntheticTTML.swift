@@ -24,7 +24,7 @@ public enum SyntheticTTML {
         case longWord = "longWord"
     }
 
-    /// 生成 N 行的规模测量文档（确定性，AMLL media-absolute profile）。
+    /// 生成 N 行的规模测量文档（确定性，media-absolute profile）。
     public static func scaled(lines: Int, mode: ScaleMode) -> String {
         precondition(lines >= 1, "规模文档至少需要 1 行")
         switch mode {

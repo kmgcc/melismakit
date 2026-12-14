@@ -18,10 +18,10 @@ final class ParsersFidelityTests: XCTestCase {
         </tt>
         """#
 
-        let amllResult = try parser.parse(relativeTTML, options: .init(ttmlProfile: .amllAbsolute))
-        XCTAssertEqual(amllResult.detectedFormat, .ttml)
-        XCTAssertEqual(amllResult.document.metadata[LyricsMetadataKey.sourceFormat], ["ttml"])
-        XCTAssertEqual(amllResult.document.groups.first?.main.range.start ?? -1, 2.0, accuracy: 0.001)
+        let absoluteResult = try parser.parse(relativeTTML, options: .init(ttmlProfile: .absolute))
+        XCTAssertEqual(absoluteResult.detectedFormat, .ttml)
+        XCTAssertEqual(absoluteResult.document.metadata[LyricsMetadataKey.sourceFormat], ["ttml"])
+        XCTAssertEqual(absoluteResult.document.groups.first?.main.range.start ?? -1, 2.0, accuracy: 0.001)
 
         let w3cResult = try parser.parse(relativeTTML, options: .init(ttmlProfile: .w3cRelative))
         XCTAssertEqual(w3cResult.document.groups.first?.main.range.start ?? -1, 12.0, accuracy: 0.001)

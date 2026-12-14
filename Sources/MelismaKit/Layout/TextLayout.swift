@@ -1,6 +1,3 @@
-// Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and adapted for native Apple platforms. See NOTICE.
-
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
@@ -892,7 +889,7 @@ func makeAtoms(_ line: LyricLine, dynamic: Bool, tokenizer sharedTokenizer: NLTo
     return atoms
 }
 
-/// AMLL's balanced paragraph objective, using widths measured by Core Text.
+/// Balanced paragraph objective, using widths measured by Core Text.
 func balancedBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int> {
     let n = widths.count
     guard n>0, widths.reduce(0,+)>width else { return [] }

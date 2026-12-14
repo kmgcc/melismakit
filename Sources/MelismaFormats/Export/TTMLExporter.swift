@@ -1,7 +1,7 @@
 import Foundation
 import MelismaModel
 
-/// Serializes `MelismaModel.LyricsDocument` to standard AMLL absolute-time TTML.
+/// Serializes `MelismaModel.LyricsDocument` to absolute-time TTML.
 internal enum TTMLExporter {
     private static let fallbackOpenLineDuration: Double = 4.0
 

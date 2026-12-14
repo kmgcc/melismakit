@@ -30,11 +30,11 @@ Upstream modules referenced:
     packages/lyric (formats/lrca2.ts, yrc.ts, qrc.ts, lys.ts, lyl.ts, lqe.ts —
                     LRC-A2, YRC, QRC, LYS, LYL, and LQE parser rules in MelismaFormats)
 
-Modifications: translated from TypeScript to Swift and adapted for native
-Apple platform rendering (macOS, iOS, and iPadOS) using AppKit, UIKit,
-Core Text, Core Animation, Core Image, and Accelerate, and pure Foundation
-for MelismaModel, MelismaTTML, and MelismaFormats, with subsequent
-performance optimizations and feature additions.
+Modifications: translated and rewritten from TypeScript to native Swift for
+Apple platforms (macOS, iOS, and iPadOS) using Metal, Core Text,
+Core Animation, AppKit, UIKit, SwiftUI, and Foundation, with a custom Metal
+rendering pipeline, fluid backdrop, stage compositor, playback controls, and
+multi-format lyric pipeline.
 
 Because AMLL is licensed under AGPL-3.0-only and MelismaKit is licensed under
 AGPL-3.0-only, the combined work is distributed under AGPL-3.0-only. Anyone

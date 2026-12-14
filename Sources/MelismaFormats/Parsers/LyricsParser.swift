@@ -13,7 +13,7 @@ public struct LyricsParseOptions: Equatable, Hashable, Sendable {
 
     public init(
         format: LyricsFormat? = nil,
-        ttmlProfile: TTMLTimingProfile = .amllAbsolute,
+        ttmlProfile: TTMLTimingProfile = .absolute,
         maxInputBytes: Int = 10 * 1024 * 1024
     ) {
         self.format = format

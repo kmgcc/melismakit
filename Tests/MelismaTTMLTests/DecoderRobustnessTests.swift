@@ -321,13 +321,13 @@ final class DecoderRobustnessTests: XCTestCase {
         XCTAssertEqual(doc.groups[0].main.words[0].emptyBeat, 2)
     }
 
-    func testLegacyNamespaceAcceptedInAMLLProfile() throws {
-        // AMLL profile 下，历史遗留的无命名空间内容被接受并给出诊断。
+    func testLegacyNamespaceAcceptedInAbsoluteProfile() throws {
+        // absolute profile 下，历史遗留的无命名空间内容被接受并给出诊断。
         let doc = try XCTUnwrap(assertDecodes("""
         <?xml version="1.0" encoding="UTF-8"?>
         <tt><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>
         """))
         XCTAssertEqual(doc.groups.count, 1)
-        XCTAssertTrue(doc.diagnostics.contains { $0.message.contains("legacy AMLL") })
+        XCTAssertTrue(doc.diagnostics.contains { $0.message.contains("legacy namespace") })
     }
 }

@@ -3,7 +3,7 @@ import MelismaTTML
 
 /// Supported lyric file and payload formats.
 public enum LyricsFormat: String, CaseIterable, Hashable, Codable, Sendable {
-    /// Timed Text Markup Language (AMLL absolute and W3C relative profiles).
+    /// Timed Text Markup Language (absolute and W3C relative profiles).
     case ttml
     /// Standard line-timed LRC and bracket inline word-timed LRC (`[t1]word[t2]word[t3]`).
     case lrc

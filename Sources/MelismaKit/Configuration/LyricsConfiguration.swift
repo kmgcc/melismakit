@@ -1,6 +1,3 @@
-// Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and adapted for native Apple platforms. See NOTICE.
-
 import Foundation
 #if os(macOS)
 import AppKit
@@ -170,7 +167,7 @@ public enum LyricsObscenityFilter: String, CaseIterable, Hashable, Codable, Send
 public enum LyricsAdvanceStrategy: String, CaseIterable, Hashable, Codable, Sendable {
     /// Adaptive reverse-pass lead-in that smooths near switches without creating overlaps.
     case adaptive
-    /// Conservative forward lead-in matching upstream AMLL behavior.
+    /// Conservative forward lead-in.
     case conservative
 }
 

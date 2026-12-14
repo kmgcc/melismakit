@@ -2,11 +2,11 @@ import Foundation
 
 /// Time semantics of the input TTML document.
 ///
-/// AMLL TTML places every timed element on the media-absolute clock by default;
+/// Absolute timing places every timed element on the media-absolute clock by default;
 /// generic W3C parent-relative timing is opt-in so media lyrics are never
 /// accidentally reinterpreted.
 public enum TTMLTimingProfile: String, CaseIterable, Hashable, Codable, Sendable {
-    case amllAbsolute
+    case absolute
     case w3cRelative
 }
 
@@ -19,7 +19,7 @@ public struct TTMLDecoderOptions: Equatable, Hashable, Sendable {
     public var maximumElementDepth: Int
 
     public init(
-        profile: TTMLTimingProfile = .amllAbsolute,
+        profile: TTMLTimingProfile = .absolute,
         maximumInputBytes: Int = 10 * 1024 * 1024,
         maximumElementDepth: Int = 64
     ) {

@@ -244,7 +244,7 @@ func loadLyricsForPlayer(
 let parser = LyricsParser()
 let options = LyricsParseOptions(
     format: nil,               // nil 时自动检测
-    ttmlProfile: .amllAbsolute,
+    ttmlProfile: .absolute,
     maxInputBytes: 10 * 1024 * 1024
 )
 let parsed: LyricsParseResult = try parser.parse(rawData, options: options)
@@ -355,14 +355,14 @@ if !exported.isLossless {
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `format` | `LyricsFormat?` | `nil` | 指定源格式；`nil` 时按内容自动识别 |
-| `ttmlProfile` | `TTMLTimingProfile` | `.amllAbsolute` | 透传给 `TTMLDecoder` 的时间语义（`.amllAbsolute` 或 `.w3cRelative`） |
+| `ttmlProfile` | `TTMLTimingProfile` | `.absolute` | 透传给 `TTMLDecoder` 的时间语义（`.absolute` 或 `.w3cRelative`） |
 | `maxInputBytes` | `Int` | `10 * 1024 * 1024`（10 MB） | 最大允许输入字节数，初始化时钳位 `>= 1`（TTML 内部钳位 `>= 1024`） |
 
 ### `TTMLDecoderOptions`
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `profile` | `TTMLTimingProfile` | `.amllAbsolute` | `.amllAbsolute` 为媒体绝对时钟；`.w3cRelative` 为 W3C 父节点相对时钟 |
+| `profile` | `TTMLTimingProfile` | `.absolute` | `.absolute` 为媒体绝对时钟；`.w3cRelative` 为 W3C 父节点相对时钟 |
 | `maximumInputBytes` | `Int` | `10 * 1024 * 1024`（10 MB） | 最大 XML 输入字节数，钳位 `>= 1024` |
 | `maximumElementDepth` | `Int` | `64` | 最大 XML 嵌套层级，钳位 `>= 8` |
 
@@ -471,7 +471,7 @@ if !exported.isLossless {
 
 ### W3C 标准 TTML 解析后时间戳全错
 
-默认 `ttmlProfile` 为 `.amllAbsolute`（每个元素的 `begin`/`end` 视为媒体绝对时间）。如果来源是按 W3C TTML 规范编写、子元素时间相对于父级 `<div>`/`<p>` 偏移的字幕文件，需显式设置 `parse.ttmlProfile = .w3cRelative`。
+默认 `ttmlProfile` 为 `.absolute`（每个元素的 `begin`/`end` 视为媒体绝对时间）。如果来源是按 W3C TTML 规范编写、子元素时间相对于父级 `<div>`/`<p>` 偏移的字幕文件，需显式设置 `parse.ttmlProfile = .w3cRelative`。
 
 ### 含 `<!DOCTYPE>` 的 XML 抛出 `.externalEntitiesDisallowed`
 

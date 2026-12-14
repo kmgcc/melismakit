@@ -2,7 +2,7 @@
 import Foundation
 import MelismaKit
 
-/// The Demo passes the library's original AMLL TTML directly to the native
+/// The Demo passes the library's original TTML directly to the native
 /// decoder. The original bytes remain available for the renderer while the
 /// parsed document supplies catalog metadata and preview setup.
 struct DemoTTMLImportResult: Sendable {

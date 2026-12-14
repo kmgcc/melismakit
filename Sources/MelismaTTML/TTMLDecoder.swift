@@ -1,13 +1,10 @@
-// Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and adapted for native Apple platforms. See NOTICE.
-
 import Foundation
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
 import MelismaModel
 
-/// Decodes AMLL and W3C TTML lyric documents into `MelismaModel.LyricsDocument`.
+/// Decodes absolute-timed and W3C relative TTML lyric documents into `MelismaModel.LyricsDocument`.
 public struct TTMLDecoder: Sendable {
     public let options: TTMLDecoderOptions
 
@@ -64,7 +61,7 @@ public struct TTMLDecoder: Sendable {
             throw TTMLDecodingError.invalidXML(parser.parserError?.localizedDescription ?? "Invalid XML")
         }
 
-        let acceptsLegacyNamespace = options.profile == .amllAbsolute
+        let acceptsLegacyNamespace = options.profile == .absolute
         guard root.name == "tt", root.uri == TTMLNamespace.tt || (acceptsLegacyNamespace && root.uri.isEmpty) else {
             throw TTMLDecodingError.unexpectedRoot("Expected tt in the standard TTML namespace.")
         }
@@ -282,7 +279,7 @@ private final class DocumentBuilder {
 
     func isTTML(_ node: XMLNode) -> Bool {
         node.uri == TTMLNamespace.tt
-            || (profile == .amllAbsolute && node.uri.isEmpty)
+            || (profile == .absolute && node.uri.isEmpty)
     }
 
     func time(_ value: String) throws -> Double {
@@ -292,7 +289,7 @@ private final class DocumentBuilder {
             if let n = Double(s.dropLast(suffix.count)), n.isFinite, n >= 0 { return n * factor }
             throw TTMLDecodingError.invalidTiming("Invalid time: \(s)")
         }
-        if profile == .amllAbsolute, let seconds = Double(s), seconds.isFinite, seconds >= 0 {
+        if profile == .absolute, let seconds = Double(s), seconds.isFinite, seconds >= 0 {
             return seconds
         }
         let p = s.split(separator: ":", omittingEmptySubsequences: false)
@@ -331,7 +328,7 @@ private final class DocumentBuilder {
     }
 
     func resolveTimes(_ node: XMLNode, parent: InternalTimeRange, implicitStart: Double? = nil) throws {
-        if profile == .amllAbsolute {
+        if profile == .absolute {
             try resolveAbsoluteTimes(node, parent: parent)
             return
         }
@@ -372,13 +369,13 @@ private final class DocumentBuilder {
         }
         if declaredEnd < start {
             let inversion = start - declaredEnd
-            guard profile == .amllAbsolute, inversion <= 0.05 else {
+            guard profile == .absolute, inversion <= 0.05 else {
                 throw TTMLDecodingError.invalidTiming("end precedes begin in \(node.name)")
             }
             diagnostics.append(LyricsDiagnostic(
                 severity: .warning,
                 code: "ttml.invertedRangeClamped",
-                message: "Corrected a small inverted AMLL timing range in <\(node.name)> (\(inversion)s)."
+                message: "Corrected a small inverted timing range in <\(node.name)> (\(inversion)s)."
             ))
             declaredEnd = start
         }
@@ -408,7 +405,7 @@ private final class DocumentBuilder {
                 diagnostics.append(LyricsDiagnostic(
                     severity: .info,
                     code: "ttml.childOutsideParent",
-                    message: "AMLL timing range does not contain <\(child.name)> in <\(node.name)>."
+                    message: "Timing range does not contain <\(child.name)> in <\(node.name)>."
                 ))
             }
         }
@@ -447,14 +444,14 @@ private final class DocumentBuilder {
             diagnostics.append(LyricsDiagnostic(
                 severity: .info,
                 code: "ttml.legacyNamespaceShadow",
-                message: "Accepted legacy AMLL namespace shadows without rewriting the source XML."
+                message: "Accepted legacy namespace shadows without rewriting the source XML."
             ))
         }
         if all.contains(where: { ["set", "animate", "image", "audio"].contains($0.name) && $0.uri == TTMLNamespace.tt }) {
             diagnostics.append(LyricsDiagnostic(
                 severity: .info,
                 code: "ttml.embeddedMediaIgnored",
-                message: "Embedded media/set/animate are outside the AMLL lyric profile."
+                message: "Embedded media/set/animate are outside the supported lyric profile."
             ))
         }
         if all.contains(where: { $0.name == "region" || $0.name == "style" }) {

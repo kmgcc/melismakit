@@ -99,7 +99,7 @@ import UniformTypeIdentifiers
         controls.addArrangedSubview(options)
         let glowRow = NSStackView(); glowRow.orientation = .horizontal; glowRow.spacing = 8
         glowRow.addArrangedSubview(NSTextField(labelWithString:"Glow radius"))
-        let glowSlider = NSSlider(value:1,minValue:0.5,maxValue:3,target:self,action:#selector(glowRadius(_:))); glowSlider.toolTip = "AMLL glow radius scale"; glowSlider.widthAnchor.constraint(equalToConstant:190).isActive = true; glowRow.addArrangedSubview(glowSlider)
+        let glowSlider = NSSlider(value:1,minValue:0.5,maxValue:3,target:self,action:#selector(glowRadius(_:))); glowSlider.toolTip = "Glow radius scale"; glowSlider.widthAnchor.constraint(equalToConstant:190).isActive = true; glowRow.addArrangedSubview(glowSlider)
         glowRow.addArrangedSubview(NSTextField(labelWithString:"0.5×  —  3×"))
         controls.addArrangedSubview(glowRow); controls.addArrangedSubview(status)
         let interludeRow = NSStackView(); interludeRow.orientation = .horizontal; interludeRow.spacing = 8
@@ -517,7 +517,7 @@ import UniformTypeIdentifiers
         default: lyrics.configuration.effects.isBlurEnabled = enabled
         }
     }
-    @objc private func openTTML() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.message = "Choose a TTML file (AMLL-compatible TTML is supported)"; panel.beginSheetModal(for:window) { [weak self] response in if response == .OK, let url = panel.url { self?.samplePopup.selectItem(at:-1); self?.libraryPopup.selectItem(at:-1); self?.load(url) } } }
+    @objc private func openTTML() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.message = "Choose a TTML file"; panel.beginSheetModal(for:window) { [weak self] response in if response == .OK, let url = panel.url { self?.samplePopup.selectItem(at:-1); self?.libraryPopup.selectItem(at:-1); self?.load(url) } } }
     @objc private func openAudio() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.beginSheetModal(for:window) { [weak self] response in if response == .OK, let url = panel.url { self?.attachAudio(url) } } }
     private func refreshLibraryCatalog(roots: [URL]) {
         let bundled = bundledLibrarySong()
@@ -630,7 +630,7 @@ import UniformTypeIdentifiers
         logger.error("\(error.localizedDescription,privacy:.public)")
         let alert = NSAlert(); alert.messageText = "Unable to load lyrics"
         let location = url.map { "\n\nFile: \($0.path)" } ?? ""
-        alert.informativeText = "\(error.localizedDescription)\(location)\n\nThe native engine accepts AMLL TTML directly. LRC and other lyric formats remain outside this Demo import path."
+        alert.informativeText = "\(error.localizedDescription)\(location)\n\nThe native engine accepts TTML directly. LRC and other lyric formats remain outside this Demo import path."
         alert.alertStyle = .warning; alert.addButton(withTitle:"OK"); alert.beginSheetModal(for:window)
     }
 }

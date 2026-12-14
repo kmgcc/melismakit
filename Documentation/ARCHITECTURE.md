@@ -58,7 +58,7 @@ TTML Data
 
 ### 解码与值模型
 
-`TTMLDecoder` 为 `Sendable` 值类型。默认使用 `.amllAbsolute` 将 `begin` / `end` 按媒体绝对时间解析；`.w3cRelative` 支持父子相对时间。产物 `LyricsDocument` 及其子类型全部为值类型，可安全跨线程传递并在多个 `LyricsView` 间共享。
+`TTMLDecoder` 为 `Sendable` 值类型。默认使用 `.absolute` 将 `begin` / `end` 按媒体绝对时间解析；`.w3cRelative` 支持父子相对时间。产物 `LyricsDocument` 及其子类型全部为值类型，可安全跨线程传递并在多个 `LyricsView` 间共享。
 
 ### 计时预处理与时间线
 

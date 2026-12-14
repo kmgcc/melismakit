@@ -19,7 +19,7 @@ final class CrossModuleExportTests: XCTestCase {
 
         // Direct TTMLDecoder access via MelismaFormats without importing MelismaTTML.
         let ttml = #"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>"#
-        let decoded: MelismaModel.LyricsDocument = try TTMLDecoder(profile: .amllAbsolute).decode(ttml)
+        let decoded: MelismaModel.LyricsDocument = try TTMLDecoder(profile: .absolute).decode(ttml)
         let processed: MelismaModel.LyricsDocument = try LyricsPipeline(.playback).process(decoded).document
         XCTAssertEqual(processed.groups.first?.main.text, "Hello")
     }
