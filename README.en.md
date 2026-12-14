@@ -2,10 +2,12 @@
 
 # MelismaKit
 
-Native Music UI Toolkit for Apple platforms (macOS 15+, iOS 18+, and iPadOS 18+). Built without WebViews on Core Text, Metal, and Core Animation, MelismaKit provides word-timed lyrics rendering, artwork-driven fluid backdrops, animated transport controls, and multi-format lyric parsing, cleaning, and conversion.
+**Native Music UI Toolkit for Apple Platforms**
+
+Native Swift music UI toolkit for macOS 15+, iOS 18+, and iPadOS 18+. Built without WebViews on Core Text, Metal, and Core Animation, MelismaKit provides word-timed lyrics rendering, artwork-driven fluid backdrops, animated transport controls, and multi-format lyric parsing, cleaning, and conversion.
 
 <p align="center">
-  <img src="Documentation/images/stage-preview.png" width="760" alt="MelismaStage single-canvas render showing a fluid artwork backdrop, word-highlighted lyrics, Ruby annotations, translation, duet alignment, and edge fade">
+  <img src="Documentation/images/playback-preview.webp" width="688" alt="Static preview of MelismaKit lyrics showing word-level highlight, duet alignment, Chinese translation, and depth-of-field blur">
 </p>
 
 ## Core Capabilities
@@ -38,7 +40,7 @@ Metal fluid-mesh and quarter-resolution Gaussian blur pipeline exposed via `Meli
 - Automatically relaxes and pauses the display loop when `isPlaying` is `false` and `pauseWhenIdle` is `true` (default).
 
 <p align="center">
-  <img src="Documentation/images/backdrop-preview.png" width="760" alt="Three live Metal MelismaBackground renders paired with their source album covers">
+  <img src="Documentation/images/backdrop-preview.png" width="688" alt="Three live Metal MelismaBackground fluid silk renders generated from distinct artwork palettes">
 </p>
 
 ### Animated Transport Controls (`MelismaControls`)
@@ -50,7 +52,7 @@ Provides a morphing play/pause button (`PlayPauseButton`), three-arrow vector re
 - Supports 18 blend modes (`ControlBlendMode`), configurable haptic feedback, and system Reduce Motion adaptation. Does not require Metal.
 
 <p align="center">
-  <img src="Documentation/images/controls-preview.png" width="760" alt="MelismaControls TransportControls rendered over a fluid backdrop, dark surface, and light surface">
+  <img src="Documentation/images/controls.gif" width="680" alt="Animated demonstration of MelismaControls play/pause morphing and three-arrow skip relay">
 </p>
 
 ### Multi-Format Lyric Processing and Conversion (`MelismaFormats` and `MelismaModel`)
@@ -260,6 +262,10 @@ Most deep-dive module guides are currently maintained in Chinese, with bilingual
 - **[MeloX](https://melox.luoxe.cn)** ([GitHub](https://github.com/youshen2/MeloX)): Native third-party NetEase Cloud Music client for iOS and macOS using MelismaKit for word-timed lyrics rendering.
 
 If your app ships with MelismaKit, open a pull request or issue with the project name, URL, and modules used.
+
+## Related Projects
+
+- **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**: Audio spectrum visualizer inspired by Apple's system animations, available for Swift and the web. Maintained independently from MelismaKit, it complements music player visual interfaces and can be paired alongside it as needed.
 
 ## Acknowledgments and License
 

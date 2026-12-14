@@ -7,7 +7,7 @@
 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐 UI 工具包。不依赖 WebView，基于 Core Text、Metal 与 Core Animation 提供逐字歌词渲染、封面驱动流动背景、动画播放控件，以及 8 种歌词格式的解析、修复、清洗与转换。
 
 <p align="center">
-  <img src="Documentation/images/stage-preview.png" width="760" alt="MelismaStage 单画布预览，展示封面流动背景、逐字高亮歌词、日文 Ruby 注音、翻译、对唱分列与边缘淡出">
+  <img src="Documentation/images/playback-preview.webp" width="688" alt="MelismaKit 歌词静态预览，展示逐字高亮、对唱分列、中文翻译与景深模糊">
 </p>
 
 ## 核心能力
@@ -40,7 +40,7 @@
 - 当 `isPlaying` 为 `false` 且 `pauseWhenIdle` 为 `true`（默认开启）时，过渡结束后自动暂停渲染循环以降低能耗。
 
 <p align="center">
-  <img src="Documentation/images/backdrop-preview.png" width="760" alt="MelismaBackground 三张不同封面的实时 Metal 流动背景渲染效果">
+  <img src="Documentation/images/backdrop-preview.png" width="688" alt="MelismaBackground 三种不同配色封面的实时 Metal 丝绸流动背景效果">
 </p>
 
 ### 动画播放控件 (`MelismaControls`)
@@ -52,7 +52,7 @@
 - 支持 18 种混合模式（`ControlBlendMode`）、自定义触觉反馈策略及系统 Reduce Motion 适配，不依赖 Metal。
 
 <p align="center">
-  <img src="Documentation/images/controls-preview.png" width="760" alt="MelismaControls 播放控制条在流动背景、深色与浅色界面的渲染效果">
+  <img src="Documentation/images/controls.gif" width="680" alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示">
 </p>
 
 ### 多格式歌词处理与转换 (`MelismaFormats` 与 `MelismaModel`)
@@ -262,6 +262,10 @@ struct NowPlayingStage: View {
 - **[MeloX](https://melox.luoxe.cn)**（[GitHub](https://github.com/youshen2/MeloX)）：面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。
 
 如果你的开源或商业应用使用了 MelismaKit，可以通过 Pull Request 或 Issue 提交项目名称、链接与使用模块说明。
+
+## 相关项目
+
+- **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**：参考 Apple 系统动效实现的音频频谱可视化组件，支持 Swift 与 Web。与 MelismaKit 相互独立，面向同类音乐播放界面的视觉表现，可按需搭配使用。
 
 ## 致谢与许可证
 
