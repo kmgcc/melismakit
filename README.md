@@ -2,12 +2,12 @@
 
 # MelismaKit
 
-**Native Music UI Toolkit for Apple Platforms**
-
-面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐 UI 工具包。不依赖 WebView，基于 Core Text、Metal 与 Core Animation 提供逐字歌词渲染、封面驱动流动背景、动画播放控件，以及 8 种歌词格式的解析、修复、清洗与转换。
+> **面向 Apple 平台的原生音乐 UI 工具包（Native Music UI Toolkit for Apple Platforms）。**
+>
+> 为 macOS、iOS 与 iPadOS 带来细腻流畅的逐字歌词动效、丝绸质感的流动封面背景、富有弹性反馈的动画播放控件，以及 8 种主流歌词格式的解析与转换。基于 Swift、Core Text、Metal 与 Core Animation 原生构建，支持最高 120 Hz ProMotion 刷新率；各模块既可独立接入，也可合体渲染，让音乐播放界面自然融入你的应用设计。
 
 <p align="center">
-  <img src="Documentation/images/playback-preview.webp" width="688" alt="MelismaKit 歌词静态预览，展示逐字高亮、对唱分列、中文翻译与景深模糊">
+  <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊">
 </p>
 
 ## 核心能力
@@ -19,10 +19,6 @@
 - 支持平滑逐字扫亮与离散高亮、长音节上浮缩放与辉光、伴唱独立展开收缩、间奏三点呼吸标记。
 - 支持对唱左右分列、多语种翻译副行、日文 Ruby 注音、罗马音、RTL 文本与独立拉丁/CJK 字体字重配置。
 - 提供 SwiftUI `LyricsPlayer`（声明式与 `LyricsController` 零父视图重绘两种入口）及 AppKit/UIKit `LyricsView`。
-
-<p align="center">
-  <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览">
-</p>
 
 | | |
 | :---: | :---: |

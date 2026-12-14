@@ -2,12 +2,12 @@
 
 # MelismaKit
 
-**Native Music UI Toolkit for Apple Platforms**
-
-Native Swift music UI toolkit for macOS 15+, iOS 18+, and iPadOS 18+. Built without WebViews on Core Text, Metal, and Core Animation, MelismaKit provides word-timed lyrics rendering, artwork-driven fluid backdrops, animated transport controls, and multi-format lyric parsing, cleaning, and conversion.
+> **Native Music UI Toolkit for Apple Platforms.**
+>
+> Bring fluid word-timed lyrics, silky artwork-driven backdrops, tactile animated transport controls, and multi-format lyric processing to macOS, iOS, and iPadOS. Built natively with Swift, Core Text, Metal, and Core Animation for up to 120 Hz ProMotion displays—each module integrates cleanly on its own or composes together to fit your app's design.
 
 <p align="center">
-  <img src="Documentation/images/playback-preview.webp" width="688" alt="Static preview of MelismaKit lyrics showing word-level highlight, duet alignment, Chinese translation, and depth-of-field blur">
+  <img src="Documentation/images/playback.gif" width="688" alt="Side-by-side animated playback preview of MelismaKit showing word-level sweep, duet alignment, translations, fluid backdrop, and depth-of-field blur">
 </p>
 
 ## Core Capabilities
@@ -19,10 +19,6 @@ Lays out text with Core Text and renders through a single Metal pipeline capable
 - Supports smooth word-by-word sweep and discrete highlight modes, emphasis float/scale/glow, independent background vocal expansion, and three-dot interlude indicators.
 - Supports duet split alignment, multi-language translations, Japanese Ruby annotations, romanization, RTL text, and separate Latin/CJK font and weight configuration.
 - Exposes SwiftUI `LyricsPlayer` (declarative mode and zero-parent-redraw `LyricsController` mode) alongside native AppKit/UIKit `LyricsView`.
-
-<p align="center">
-  <img src="Documentation/images/playback.gif" width="688" alt="Side-by-side animated playback preview of two tracks in MelismaKit">
-</p>
 
 | | |
 | :---: | :---: |
