@@ -64,7 +64,19 @@ public struct BackdropAudioResponse: Equatable, Sendable {
     /// Amount of independent mid-high saturation modulation, 0...1.
     public var colorResponse: Float = 0.15
 
-    public init() {}
+    public init(
+        threshold: Float = 0.10,
+        lowMidMix: Float = 0,
+        zoom: Float = 0.17,
+        decay: Float = 0.40,
+        colorResponse: Float = 0.15
+    ) {
+        self.threshold = threshold
+        self.lowMidMix = lowMidMix
+        self.zoom = zoom
+        self.decay = decay
+        self.colorResponse = colorResponse
+    }
 
     internal var decaySeconds: Double {
         decay.isFinite ? Double(min(max(decay, 0.15), 1.5)) : 0.40

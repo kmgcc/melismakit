@@ -23,15 +23,15 @@
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/your-org/MelismaKit.git", from: "1.0.0"),
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0"),
 ],
 targets: [
     .target(
         name: "YourPlayer",
         dependencies: [
-            .product(name: "MelismaStage", package: "MelismaKit"),
-            .product(name: "MelismaKit", package: "MelismaKit"),
-            .product(name: "MelismaBackground", package: "MelismaKit"),
+            .product(name: "MelismaStage", package: "melismakit"),
+            .product(name: "MelismaKit", package: "melismakit"),
+            .product(name: "MelismaBackground", package: "melismakit"),
         ]
     ),
 ]
@@ -48,6 +48,21 @@ import SwiftUI
 ```
 
 ## 声明式入口
+
+完整构造器签名：
+
+```swift
+MelismaStage(
+    document: LyricsDocument?,
+    time: Double,
+    isPlaying: Bool,
+    mediaDuration: Double? = nil,
+    artwork: CGImage? = nil,
+    configuration: LyricsConfiguration = LyricsConfiguration(),
+    stageConfiguration: MelismaStageConfiguration = MelismaStageConfiguration(),
+    audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
+)
+```
 
 声明式构造器直接接收 `LyricsDocument?`、当前播放时间与播放状态，适合快速接入或外部状态变化频率较低的页面：
 
@@ -101,6 +116,18 @@ struct SimpleStageView: View {
 | `.rowVisibilityMenu(translationTitle:romanizationTitle:)` | — | 配置内置翻译与音译切换菜单项的显示标题 |
 
 ## 控制器入口
+
+完整构造器签名：
+
+```swift
+MelismaStage(
+    controller: LyricsController,
+    configuration: LyricsConfiguration = LyricsConfiguration(),
+    stageConfiguration: MelismaStageConfiguration = MelismaStageConfiguration(),
+    artwork: CGImage? = nil,
+    audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)? = nil
+)
+```
 
 控制器入口接收一个 `LyricsController` 实例。`LyricsController` 刻意不遵循 `ObservableObject` 或 `@Observable`，播放时钟同步通过 `controller.synchronize(...)` 直接送入底层 `LyricsView`，不会触发 SwiftUI 父视图重建。
 

@@ -146,62 +146,70 @@ final class PlaybackCoordinator {
         loadTask = Task { [weak self] in
             guard let self else { return }
 
-            // 1. 后台并发启动时长、封面与歌词加载
-            async let resolvedDuration: Double? = Self.loadDuration(for: track.audioURL)
-            async let resolvedArtwork: CGImage? = Self.loadArtwork(from: track.artworkURL)
-            async let resolvedLyrics: Result<LyricsDocument?, Error> = Self.loadLyrics(from: track.lyricsURL)
-
-            // 封面就绪后即刻更新，驱动背景平滑 crossfade
-            let image = await resolvedArtwork
-            guard !Task.isCancelled, generation == self.loadGeneration else { return }
-            self.artwork = image
-
-            // 权威媒体时长到达后补齐尾奏判定与最后一句开放行
-            let mediaDuration = await resolvedDuration
-            guard !Task.isCancelled, generation == self.loadGeneration else { return }
-            if let mediaDuration {
-                self.duration = mediaDuration
-                for controller in self.allControllers {
-                    controller.setMediaDuration(mediaDuration)
+            // 后台并发加载封面、时长与歌词；三者独立到达、互不阻塞
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { [weak self] in
+                    let image = await Self.loadArtwork(from: track.artworkURL)
+                    await MainActor.run { [weak self] in
+                        guard let self, !Task.isCancelled, generation == self.loadGeneration else { return }
+                        self.artwork = image
+                    }
                 }
-            }
 
-            // 歌词解码结果处理：区分正常文档、纯音乐与解析失败
-            let lyricsOutcome = await resolvedLyrics
-            guard !Task.isCancelled, generation == self.loadGeneration else { return }
-            let now = self.currentPlayerSeconds()
-            let actuallyPlaying = self.isActuallyPlaying
+                group.addTask { [weak self] in
+                    let mediaDuration = await Self.loadDuration(for: track.audioURL)
+                    await MainActor.run { [weak self] in
+                        guard let self, !Task.isCancelled, generation == self.loadGeneration else { return }
+                        if let mediaDuration {
+                            self.duration = mediaDuration
+                            for controller in self.allControllers {
+                                controller.setMediaDuration(mediaDuration)
+                            }
+                        }
+                    }
+                }
 
-            switch lyricsOutcome {
-            case .success(let document?):
-                let host = CACurrentMediaTime()
-                for controller in self.allControllers {
-                    controller.install(
-                        document: document,
-                        mediaDuration: mediaDuration,
-                        time: now,
-                        playing: actuallyPlaying,
-                        hostTime: host
-                    )
-                    controller.synchronize(
-                        time: now,
-                        playing: actuallyPlaying,
-                        rate: self.playbackRate,
-                        seek: true,
-                        motion: .immediate,
-                        hostTime: host
-                    )
-                }
-            case .success(nil):
-                // 纯音乐或无歌词曲目：清空歌词并保持背景运行
-                for controller in self.allControllers {
-                    controller.clear(time: now, playing: actuallyPlaying)
-                }
-            case .failure(let error):
-                if error is CancellationError { return }
-                self.lyricError = error.localizedDescription
-                for controller in self.allControllers {
-                    controller.clear(time: now, playing: actuallyPlaying)
+                group.addTask { [weak self] in
+                    let lyricsOutcome = await Self.loadLyrics(from: track.lyricsURL)
+                    await MainActor.run { [weak self] in
+                        guard let self, !Task.isCancelled, generation == self.loadGeneration else { return }
+                        let now = self.currentPlayerSeconds()
+                        let actuallyPlaying = self.isActuallyPlaying
+                        let knownDuration: Double? = self.duration > 0 ? self.duration : nil
+
+                        switch lyricsOutcome {
+                        case .success(let document?):
+                            let host = CACurrentMediaTime()
+                            for controller in self.allControllers {
+                                controller.install(
+                                    document: document,
+                                    mediaDuration: knownDuration,
+                                    time: now,
+                                    playing: actuallyPlaying,
+                                    hostTime: host
+                                )
+                                controller.synchronize(
+                                    time: now,
+                                    playing: actuallyPlaying,
+                                    rate: self.playbackRate,
+                                    seek: true,
+                                    motion: .immediate,
+                                    hostTime: host
+                                )
+                            }
+                        case .success(nil):
+                            // 纯音乐或无歌词曲目：清空歌词并保持背景运行
+                            for controller in self.allControllers {
+                                controller.clear(time: now, playing: actuallyPlaying)
+                            }
+                        case .failure(let error):
+                            if error is CancellationError { return }
+                            self.lyricError = error.localizedDescription
+                            for controller in self.allControllers {
+                                controller.clear(time: now, playing: actuallyPlaying)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -263,8 +271,8 @@ final class PlaybackCoordinator {
     func updateScrub(to seconds: Double) {
         let target = clampMediaTime(seconds)
         displayTime = target
-        // 拖动期间以 .immediate 实时预览目标行，暂停自动推进
-        syncControllers(time: target, playing: false, seek: true, motion: .immediate)
+        // 拖动期间以 .preview 实时预览目标行（无过冲临界阻尼并临时清除模糊），暂停自动推进
+        syncControllers(time: target, playing: false, seek: true, motion: .preview)
     }
 
     func commitScrub(to seconds: Double) {
@@ -421,10 +429,12 @@ final class PlaybackCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] notification in
+            let finishedItemID = (notification.object as? AVPlayerItem).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let self,
-                      let finishedItem = notification.object as? AVPlayerItem,
-                      finishedItem === self.player.currentItem
+                      let finishedItemID,
+                      let currentItem = self.player.currentItem,
+                      finishedItemID == ObjectIdentifier(currentItem)
                 else { return }
                 self.syncControllers(time: self.duration, playing: false)
                 self.playNext()
@@ -491,7 +501,7 @@ final class PlaybackCoordinator {
 
 两种跳转交互应采用不同的同步策略：
 
-1. 拖动进度条：`beginScrub()` 屏蔽周期观察器回写；拖动过程中每次 `updateScrub(to:)` 以 `playing: false, seek: true, motion: .immediate` 实时预览目标行；松手时 `commitScrub(to:)` 对 `AVPlayer` 调用 `seek(to:toleranceBefore:.zero, toleranceAfter:.zero)` 并在完成后用实际时间重新锚定。
+1. 拖动进度条：`beginScrub()` 屏蔽周期观察器回写；拖动过程中每次 `updateScrub(to:)` 以 `playing: false, seek: true, motion: .preview` 实时预览目标行（无过冲并临时清除模糊）；松手时 `commitScrub(to:)` 对 `AVPlayer` 调用 `seek(to:toleranceBefore:.zero, toleranceAfter:.zero)` 并以 `.immediate` 用实际时间重新锚定。
 2. 点击歌词行：在 `.onLineTap { coordinator.seekFromLyricTap(to: $0.seekTime) }` 中使用 `motion: .cascade` 触发逐行波浪弹簧过渡，同时通过 `seekGeneration` 丢弃被连续点击覆盖的旧 seek 回调，防止播放头回跳。
 
 `AVPlayer.seek` 应传入 `toleranceBefore: .zero, toleranceAfter: .zero`。默认容差可能吸附到相距数百毫秒甚至数秒的关键帧，会导致逐字高亮明显偏移。

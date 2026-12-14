@@ -16,13 +16,13 @@ let package = Package(
     name: "LyricsTool",
     platforms: [.macOS(.v15), .iOS(.v18)],
     dependencies: [
-        .package(url: "https://github.com/your-org/MelismaKit.git", from: "1.0.0"),
+        .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0"),
     ],
     targets: [
         .executableTarget(
             name: "LyricsTool",
             dependencies: [
-                .product(name: "MelismaFormats", package: "MelismaKit"),
+                .product(name: "MelismaFormats", package: "melismakit"),
             ]
         ),
     ]

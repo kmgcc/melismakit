@@ -29,13 +29,13 @@ let package = Package(
     name: "MyPlayer",
     platforms: [.macOS(.v15), .iOS(.v18)],
     dependencies: [
-        .package(url: "https://github.com/your-org/MelismaKit.git", from: "1.0.0"),
+        .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0"),
     ],
     targets: [
         .executableTarget(
             name: "MyPlayer",
             dependencies: [
-                .product(name: "MelismaBackground", package: "MelismaKit"),
+                .product(name: "MelismaBackground", package: "melismakit"),
             ]
         ),
     ]
@@ -169,7 +169,7 @@ let lowPowerConfig = BackdropConfiguration(
 
 音频能量由 `BackdropAudioEnergy` 表示，提供四频段构造器 `init(bass:lowMid:midHigh:presence:)` 与单标量快捷构造器 `init(level:)`。各分量期望归一化在 `0...1`，越界值与非有限浮点数会在内部自动钳位或归零。`init(level:)` 会将输入按 `1.0 / 0.85 / 0.70 / 0.55` 权重分配到四个频段。
 
-响应曲线由 `BackdropAudioResponse` 控制。该结构体仅暴露无参构造器 `init()`，需创建实例后按字段修改，再赋值给 `BackdropConfiguration.audioResponse`。
+响应曲线由 `BackdropAudioResponse` 控制，支持按默认参数构造 `BackdropAudioResponse(threshold:lowMidMix:zoom:decay:colorResponse:)` 或先调用 `BackdropAudioResponse()` 再按字段修改，赋值给 `BackdropConfiguration.audioResponse`。
 
 在 SwiftUI 中接入高频音频分析（60/120 Hz）时，应通过 `audioEnergyProvider` 闭包按帧拉取数据，不要把音频能量放进 `@State` 或 `@Observable` 属性传入 `audioEnergy` 参数：
 
@@ -209,12 +209,13 @@ struct ReactiveBackdrop: View {
     let meter: AudioMeterBridge
 
     private var configuration: BackdropConfiguration {
-        var response = BackdropAudioResponse()
-        response.threshold = 0.12
-        response.lowMidMix = 0.25
-        response.zoom = 0.20
-        response.decay = 0.35
-        response.colorResponse = 0.20
+        let response = BackdropAudioResponse(
+            threshold: 0.12,
+            lowMidMix: 0.25,
+            zoom: 0.20,
+            decay: 0.35,
+            colorResponse: 0.20
+        )
 
         return BackdropConfiguration(
             audioReactivity: 0.90,
@@ -238,7 +239,19 @@ struct ReactiveBackdrop: View {
 
 ### AppKit 与 UIKit 原生接入
 
-`FluidBackdropView` 在 macOS 上继承 `NSView`，在 iOS/iPadOS 上继承 `UIView`，内部自持不透明 `MTKView`，外部无需直接操作 Metal 对象。除实时渲染外，还提供 `renderSnapshot(size:)` 同步导出当前状态的 sRGB `CGImage` 快照。
+`FluidBackdropView` 在 macOS 上继承 `NSView`，在 iOS/iPadOS 上继承 `UIView`，内部自持不透明 `MTKView`，外部无需直接操作 Metal 对象。
+
+`FluidBackdropView` 公开成员一览（均为 `@MainActor`）：
+
+| 成员 | 类型 / 签名 | 说明 |
+|---|---|---|
+| `configuration` | `BackdropConfiguration` | 调色、流动速度、帧率与空闲暂停配置（默认 `.standard`） |
+| `isPlaying` | `Bool` | 控制流动动画启停（默认 `true`） |
+| `audioEnergy` | `BackdropAudioEnergy` | 离散推送的四频段音频能量（默认 `.zero`） |
+| `audioEnergyProvider` | `(@MainActor () -> BackdropAudioEnergy)?` | 每帧绘制前主线程同步采样的能量回调，避免高频状态驱动 |
+| `setArtwork(_:animated:)` | `(CGImage?, Bool)` / macOS `(NSImage?, Bool)` / iOS `(UIImage?, Bool)` | 设置专辑封面并可选播放交叉淡入淡出过渡 |
+| `renderSnapshot(size:)` | `(CGSize) -> CGImage?` | 同步导出当前状态的 sRGB `CGImage` 快照 |
+| `releaseRenderingResources()` | `Void` | 停止显示循环并释放 GPU 纹理与管线资源 |
 
 macOS 示例：
 

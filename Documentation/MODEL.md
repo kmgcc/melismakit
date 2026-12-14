@@ -22,13 +22,13 @@ let package = Package(
     name: "LibraryModel",
     platforms: [.macOS(.v15), .iOS(.v18)],
     dependencies: [
-        .package(url: "https://github.com/your-org/MelismaKit.git", from: "1.0.0"),
+        .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0"),
     ],
     targets: [
         .target(
             name: "LibraryModel",
             dependencies: [
-                .product(name: "MelismaModel", package: "MelismaKit"),
+                .product(name: "MelismaModel", package: "melismakit"),
             ]
         ),
     ]

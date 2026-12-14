@@ -163,6 +163,23 @@ struct ControllerLyricsPanel: View {
 3. **异步补充总时长**：音频元数据晚于歌词加载完成时，调用 `setMediaDuration(_:)`。该调用只重算受影响的开放尾句与尾奏资格，不重置滚动位置和字形缓存；传入 `nil` 回退到文档自带的 `document.mediaDuration`。
 4. **未挂载期间缓冲**：在 `LyricsPlayer` 尚未创建原生视图时，可先调用 `install`、`setMediaDuration`、`synchronize`；视图挂载后控制器会自动回放缓冲的文档与最新锚点。
 
+`LyricsController` 公开成员一览（均为 `@MainActor`）：
+
+| 成员 | 签名 / 类型 | 说明 |
+|---|---|---|
+| `document` | `LyricsDocument?` | 当前已装载或缓冲的歌词文档（只读） |
+| `mediaDuration` | `Double?` | 当前生效的权威音频总时长（只读） |
+| `outroState` | `LyricsOutroState` | 最新尾奏阶段与可见性状态（只读） |
+| `isFollowing` | `Bool` | 当前是否处于自动跟随状态（只读） |
+| `load(ttml:mediaDuration:time:playing:hostTime:)` | `throws` | 同步解码 TTML `Data` 并原子装载 |
+| `install(document:mediaDuration:time:playing:hostTime:)` | `Void` | 装载已解码的 `LyricsDocument`（`hostTime` 默认 `CACurrentMediaTime()`） |
+| `clear(time:playing:hostTime:)` | `Void` | 清空当前文档并重置时钟锚点 |
+| `setMediaDuration(_:)` | `Void` | 异步补充或清除音频总时长，不重载整份文档 |
+| `synchronize(time:playing:rate:seek:motion:hostTime:)` | `@discardableResult -> Double` | 同步播放进度与倍率，返回被时钟接受后的媒体时间 |
+| `followCurrentLyrics()` | `Void` | 结束手动浏览，立即恢复自动跟随 |
+| `prepareWakeEntryAnimation()` | `Void` | 窗口恢复前台前准备平滑入场，避免画面跳变 |
+| `pruneTransientCaches()` | `Void` | 释放瞬态字形与模糊缓存，适合进入后台或收到内存警告时调用 |
+
 ## 原生 AppKit 与 UIKit 接入
 
 `LyricsView` 是 `@MainActor` 原生视图，通过 `MelismaPlatformView` 在 macOS 上继承 `NSView`、在 iOS / iPadOS 上继承 `UIView`，底层直接驱动单个透明 `CAMetalLayer`。
@@ -305,7 +322,7 @@ SwiftUI 修饰符与 `LyricsView` 回调属性一一对应：
 | `.onLongPress` | `onLongPress` | `LyricsLongPressEvent`：字段与点击事件相同，触发阈值 0.45 秒。在 iOS 上设置后会停用内置长按上下文菜单，避免手势冲突 |
 | `.onUserScroll` | `onUserScroll` | `LyricsScrollEvent`：含 `phase`（`.began` / `.changed` / `.ended`）、`delta`（正值向下浏览后续歌词，负值向上回看）与 `offset`，可用于联动隐藏或展开播放器控件 |
 | `.onOutroStateChange` | `onOutroStateChange` | `LyricsOutroState`：仅在状态变化时边沿触发，包含 `phase`（`LyricsPlaybackPhase`）、`visibility`（`.visible` / `.fadingOut` / `.hidden` / `.revealedByUser`）与 `outroRange` |
-| `.onFrame` | `onFrame` | `LyricsFrame`：包含时间线快照、每行帧状态、`renderMilliseconds`、`gpuMilliseconds`、`drawCalls`、`glyphCacheBytes`、`glyphCacheMisses`、`glyphAtlasBytes`、`glyphAtlasPages` 与 `layoutCount`。在渲染路径同步触发，只做轻量采集，不要执行同步 I/O 或触发布局 |
+| `.onFrame` | `onFrame` | `LyricsFrame`：包含 `timeline`（`LyricsTimelineSnapshot`）、`outro`（`LyricsOutroState`）、`groups`（`[LyricsGroupFrame]`）、`interlude`（`LyricsInterludeFrame?`）、`following`、`contentOpacity` 及耗时/图集遥测（`renderMilliseconds`、`gpuMilliseconds`、`drawCalls`、`glyphCacheBytes`、`glyphCacheMisses`、`glyphAtlasBytes`、`glyphAtlasPages`、`layoutCount`）。在渲染路径同步触发，只做轻量采集，不要执行同步 I/O 或触发布局 |
 
 ### 翻译、罗马音、Ruby 注音与内置菜单
 
