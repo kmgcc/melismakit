@@ -6,21 +6,21 @@
 >
 > 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库。将 Apple Music 级别的逐字歌词动效、封面驱动的流动渐变背景、带物理弹簧手感的播放控件，以及 8 种歌词格式的解析与转换直接带入你的应用。
 >
-> 基于 Core Text、Metal 与 Core Animation 原生构建，支持 120 Hz ProMotion 刷新率。6 个独立 Swift Package 产物按需组合，几行代码即可完成接入，也能按需微调每一处排版、色彩与动画曲线。
+> 基于 Core Text、Metal 与 Core Animation 原生构建，支持最高 120 Hz ProMotion 刷新率；6 个独立模块按需组合，兼顾开箱即用与精细定制。
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊">
 </p>
 
-## 核心能力
+## 核心亮点
 
-### 原生歌词渲染 (`MelismaKit`)
+### 原生逐字歌词渲染
 
-使用 Core Text 排版并由单条 Metal 管线绘制，在支持 ProMotion 的设备上可请求最高 120 Hz 刷新率。字形缓存至 `.r8Unorm` 纹理图集，逐字扫亮在着色器内解析计算，长音重音辉光在局部多尺度纹理上重建衰减，非焦点行按距离施加独立景深模糊。
+采用 Core Text 排版并由单条 Metal 管线统一绘制，支持 ProMotion 120 Hz 高刷渲染。字形缓存至轻量纹理图集，逐字扫亮与上下边缘羽化在着色器中解析完成，长音重音辉光与非焦点行景深模糊独立计算，兼顾细腻观感与低功耗。
 
-- 支持平滑逐字扫亮与离散高亮、长音节上浮缩放与辉光、伴唱独立展开收缩、间奏三点呼吸标记。
-- 支持对唱左右分列、多语种翻译副行、日文 Ruby 注音、罗马音、RTL 文本与独立拉丁/CJK 字体字重配置。
-- 提供 SwiftUI `LyricsPlayer`（声明式与 `LyricsController` 零父视图重绘两种入口）及 AppKit/UIKit `LyricsView`。
+- 支持平滑逐字扫亮与离散高亮、长音节上浮缩放与辉光、伴唱独立展开收缩、间奏三点呼吸指示。
+- 支持对唱左右分列、多语种翻译副行、日文 Ruby 注音、逐字对齐罗马音、RTL 文本及独立拉丁/CJK 字体字重。
+- 同时提供 SwiftUI 声明式 / 控制器双入口，以及原生 AppKit / UIKit 视图与系统级滚动手势体验。
 
 | | |
 | :---: | :---: |
@@ -29,247 +29,69 @@
 | <img src="Documentation/images/interlude-dots.png" width="440" alt="间奏三点呼吸动效"> | <img src="Documentation/images/glow.png" width="440" alt="长音重音上浮与辉光"> |
 | 演唱间隙的间奏三点呼吸 | 长音节重音上浮、辉光与伴唱 |
 
-### 流动封面背景 (`MelismaBackground`)
+### 流动封面背景
 
-基于 Metal 的封面驱动流体网格与四分之一分辨率高斯模糊管线，内置 `MelismaBackdropView`（SwiftUI）与 `FluidBackdropView`（AppKit/UIKit）。
+基于 Metal 流体网格与降采样高斯模糊的封面背景引擎，从专辑封面提取主色调并呈现丝绸般的流动光影。
 
-- 支持专辑封面切换交叉淡入淡出（默认 0.8 秒）与感知色域控制，在明亮封面上依然保持前景文字清晰易读。
-- 支持四频段音频能量驱动（`BackdropAudioEnergy`），通过逐帧采样回调（`audioEnergyProvider`）直接向渲染线程输送实时能量，保持 SwiftUI 视图树稳定。
-- 当 `isPlaying` 为 `false` 且 `pauseWhenIdle` 为 `true`（默认开启）时，过渡结束后自动暂停渲染循环以节省电量。
+- 支持封面切换平滑交叉淡入淡出与感知色域调节，在明亮封面上依然保证前景文字清晰可读。
+- 支持四频段音乐能量实时律动，播放暂停并过渡结束后自动休眠渲染循环以节省电量。
 
 <p align="center">
   <img src="Documentation/images/backdrop-preview.png" width="688" alt="MelismaBackground 三种不同配色封面的实时 Metal 丝绸流动背景效果">
 </p>
 
-### 动画播放控件 (`MelismaControls`)
+### 物理弹簧播放控件
 
-提供播放/暂停形变按钮（`PlayPauseButton`）、上一曲/下一曲三箭头接力按钮（`SkipButton`）与三键播放控制条（`TransportControls`），对应原生视图为 `PlayPauseButtonView`、`SkipButtonView` 与 `TransportControlsView`。
+提供播放/暂停形变按钮、上一曲/下一曲三箭头接力按钮与三键控制条，在桌面端与移动端均有自然的触感反馈。
 
-- 弹簧运动与矢量形变直接在 Core Animation 渲染服务器执行，按屏幕刷新率流畅响应连续点击。
-- 内置平台适配尺寸规范（`ControlMetrics.regular`：macOS 36 pt 点击区 / iOS 44 pt 点击区；`ControlMetrics.compact`：26 pt 点击区）。
-- 支持 18 种混合模式（`ControlBlendMode`）、自定义触觉反馈策略及系统 Reduce Motion 适配。
+- 弹簧动效与矢量形变直接在 Core Animation 渲染服务器执行，连续快速点击依然顺滑跟手。
+- 内置符合 macOS 与 iOS/iPadOS 交互规范的尺寸预设，支持多种混合模式、触觉反馈与系统减少动态效果适配。
 
 <p align="center">
   <img src="Documentation/images/controls.gif" width="680" alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示">
 </p>
 
-### 多格式歌词处理与转换 (`MelismaFormats` 与 `MelismaModel`)
+### 多格式歌词处理与单画布舞台
 
-纯 Foundation 实现，可直接用于 App 客户端、系统扩展与命令行工具。
+- **多格式解析与转换**：纯 Foundation 实现，可直接用于主应用、系统扩展与命令行工具。支持 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 共 8 种格式的自动识别、时间与结构修复、制作信息清洗、双语/音译辅轨合并以及结构化诊断导出。
+- **单画布合体舞台**：将流动背景与逐字歌词合入同一块 Metal 画布与单条命令流中渲染，减少额外图层合成开销，并支持背景半帧率节能绘制。
 
-- 自动检测并解析 8 种格式：`TTML`、`LRC`、`LRC-A2`、`YRC`、`QRC`、`LYS`、`LYL`、`LQE`。
-- `LyricsPipeline` 按固定 7 阶段顺序执行解析、时间偏移与边界修复、双语折叠、制作信息清洗、长间奏截断、括号伴唱/对唱推断与外挂翻译/罗马音辅轨合并，内置 `.raw`、`.standard`、`.playback` 三档预设。
-- `LyricsConverter` 与 `LyricsExporter` 支持导出为 `TTML`、`LRC` 或 `LRC-A2`，并在发生信息降级时返回精确的结构化诊断列表（`LyricsExportDiagnostic`）。
+## 文档与示例
 
-### 单画布舞台合成 (`MelismaStage`)
-
-`MelismaStage`（SwiftUI）与 `MelismaStageView`（AppKit/UIKit）将流动背景与歌词编码至同一个 `CAMetalLayer` 与单次命令缓冲区中完成合成，减少第二层 Metal 表面的显存与合成开销。默认 `backdropFrameStride` 为 `2`（60 fps 歌词搭配 30 fps 背景，120 fps 歌词搭配 60 fps 背景）。
-
-## 系统要求与安装
-
-- **系统版本**：macOS 15.0+、iOS 18.0+ / iPadOS 18.0+
-- **工具链**：Swift 6.1+（Package 使用 Swift 5 语言模式）
-- **图形与框架**：`MelismaKit`、`MelismaBackground`、`MelismaStage` 使用 Metal 渲染；`MelismaControls` 基于 Core Animation；`MelismaModel` 与 `MelismaFormats` 为纯 Foundation 实现。
-
-当前文档面向 **MelismaKit 1.0**。
-
-### Swift Package Manager
-
-在 `Package.swift` 中添加包依赖（目标版本 `1.0.0`）：
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0")
-]
-```
-
-在目标中按需链接公开产物：
-
-```swift
-.target(
-    name: "YourApp",
-    dependencies: [
-        .product(name: "MelismaKit", package: "melismakit"),
-        .product(name: "MelismaBackground", package: "melismakit"),
-        .product(name: "MelismaControls", package: "melismakit"),
-        .product(name: "MelismaFormats", package: "melismakit"),
-        .product(name: "MelismaStage", package: "melismakit")
-    ]
-)
-```
-
-### Xcode
-
-1. 打开菜单 **File -> Add Package Dependencies...**。
-2. 输入仓库地址 `https://github.com/kmgcc/melismakit.git`。
-3. 依赖规则选择 **Up to Next Major Version**，起始版本填写 `1.0.0`。
-4. 在产物列表中勾选实际需要的库并添加到应用目标。
-
-## 模块选择
-
-MelismaKit 共对外导出 6 个库产物，可独立或组合链接：
-
-| 公开产物 | 适用场景 | 图形 / 框架依赖 |
-|---|---|---|
-| `MelismaKit` | SwiftUI `LyricsPlayer`、原生 `LyricsView`、`LyricsController`、配置模型与 `TTMLDecoder` | Metal、Core Text、SwiftUI / AppKit / UIKit |
-| `MelismaBackground` | 独立封面流动背景（`MelismaBackdropView`、`FluidBackdropView`） | Metal、MetalKit、SwiftUI / AppKit / UIKit |
-| `MelismaControls` | 动画播放控制按钮（`TransportControls`、`PlayPauseButton`、`SkipButton`） | Core Animation、SwiftUI / AppKit / UIKit |
-| `MelismaFormats` | 8 种歌词格式检测、解析、修复、清洗、合并与转换（同时导出 `MelismaModel` 与 `TTMLDecoder`） | Foundation |
-| `MelismaModel` | 格式无关的歌词数据结构（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`） | Foundation |
-| `MelismaStage` | 单画布背景与歌词联合渲染（`MelismaStage`、`MelismaStageView`） | Metal、SwiftUI / AppKit / UIKit |
-
-模块导入说明：
-
-- 使用 `TTMLDecoder` 时，直接链接并导入 `MelismaKit` 或 `MelismaFormats`（`MelismaTTML` 为内部共享目标）。
-- 使用 `MelismaStage` 且同时引用 `LyricsDocument`、`LyricsController` 或 `BackdropConfiguration` 时，一并链接并导入对应的 `MelismaKit` 或 `MelismaBackground` 模块。
-
-## 快速示例
-
-以下示例分别对应 4 项核心能力与单画布组合接入。
-
-### 1. 渲染歌词 (`MelismaKit`)
-
-先使用 `let document = try await TTMLDecoder().decodeAsync(ttmlData)` 解码歌词，再传入 `LyricsPlayer`：
-
-```swift
-import MelismaKit
-import SwiftUI
-
-struct LyricsPanel: View {
-    let document: LyricsDocument
-    let time: Double
-    let isPlaying: Bool
-    let seek: (Double) -> Void
-
-    var body: some View {
-        LyricsPlayer(document: document, time: time, isPlaying: isPlaying)
-            .onLineTap { seek($0.seekTime) }
-    }
-}
-```
-
-### 2. 显示流动封面背景 (`MelismaBackground`)
-
-```swift
-import CoreGraphics
-import MelismaBackground
-import SwiftUI
-
-struct CoverBackdrop: View {
-    let artwork: CGImage?
-    let isPlaying: Bool
-
-    var body: some View {
-        MelismaBackdropView(
-            artwork: artwork,
-            configuration: .standard,
-            isPlaying: isPlaying
-        )
-    }
-}
-```
-
-### 3. 接入动画播放控件 (`MelismaControls`)
-
-```swift
-import MelismaControls
-import SwiftUI
-
-struct PlaybackBar: View {
-    let isPlaying: Bool
-    let onPrevious: () -> Void
-    let onPlayPause: () -> Void
-    let onNext: () -> Void
-
-    var body: some View {
-        TransportControls(
-            isPlaying: isPlaying,
-            configuration: .standard,
-            onPrevious: onPrevious,
-            onPlayPause: onPlayPause,
-            onNext: onNext
-        )
-    }
-}
-```
-
-### 4. 多格式解析与转换 (`MelismaFormats`)
-
-```swift
-import MelismaFormats
-
-func convertToTTML(_ rawLyrics: String) async throws -> String {
-    let result = try await LyricsConverter.convertAsync(rawLyrics, to: .ttml)
-    return result.text
-}
-```
-
-### 5. 单画布背景与歌词组合 (`MelismaStage`)
-
-```swift
-import CoreGraphics
-import MelismaKit
-import MelismaStage
-import SwiftUI
-
-struct NowPlayingStage: View {
-    let document: LyricsDocument?
-    let time: Double
-    let isPlaying: Bool
-    let artwork: CGImage?
-    let seek: (Double) -> Void
-
-    var body: some View {
-        MelismaStage(
-            document: document,
-            time: time,
-            isPlaying: isPlaying,
-            artwork: artwork
-        )
-        .onLineTap { seek($0.seekTime) }
-    }
-}
-```
-
-## 示例工程
-
-- **[Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)**：跨平台（macOS / iOS / iPadOS）SwiftUI 交互调参与播放应用，涵盖 Lyrics、Formats、Controls、Background、Now Playing 五个页面及性能 HUD。打开 `MelismaPlayground.xcodeproj` 即可运行。
-- **[Examples/ConsumerSmoke](Examples/ConsumerSmoke)**：独立包名的外部依赖验证工程，用于确保全部 6 个公开产物在 Swift 6 并发检查下仅凭公开符号即可编译通过。
-
-## 详细文档
+安装配置、模块选择与完整接入代码请查阅文档目录：
 
 | 文档 | 说明 |
 |---|---|
-| [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 安装、按场景选模块、首个可运行接入与常见排障 |
-| [文档总览](Documentation/README.md) | 全部公开文档按模块与专题分类索引 |
-| [歌词渲染指南](Documentation/LYRICS.md) | `LyricsPlayer`、`LyricsView`、`LyricsController`、事件、上下文菜单与尾奏状态 |
-| [歌词配置参考](Documentation/CONFIGURATION.md) | `LyricsConfiguration` 全部参数、macOS/iOS 默认值差异与组合说明 |
-| [流动背景指南](Documentation/BACKGROUND.md) | `MelismaBackdropView`、`FluidBackdropView`、调色参数与音频能量接入 |
-| [播放控件指南](Documentation/CONTROLS.md) | `TransportControls`、`PlayPauseButton`、`SkipButton`、尺寸、混合模式与动效配置 |
-| [多格式处理指南](Documentation/FORMATS.md) | 8 种格式解析、7 阶段管线、清洗修复选项、辅轨合并与有损诊断导出 |
-| [数据模型参考](Documentation/MODEL.md) | `LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord` 与时间边界语义 |
-| [单画布舞台指南](Documentation/STAGE.md) | `MelismaStage` 与 `MelismaStageView` 帧步长、布局与资源释放 |
-| [播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md) | 时钟同步、倍速、Seek 动效、多视图管理与音频分析桥接 |
-| [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线、图集与缓存设计 |
-| [性能与基准](Documentation/PERFORMANCE.md) | 渲染耗时指标、离屏/窗口基准与本地回归方法 |
-| [测试指南](Documentation/TESTING.md) | 单元测试、渲染探针与像素一致性校验流程 |
-| [变更记录](CHANGELOG.md) | 各版本功能变更与修复历史 |
+| [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 系统要求、SPM / Xcode 安装、按场景选模块与最小接入示例 |
+| [文档总览](Documentation/README.md) | 全部公开模块与专题指南索引 |
+| [歌词渲染指南](Documentation/LYRICS.md) | 歌词视图接入、交互事件、上下文菜单与尾奏状态 |
+| [歌词配置参考](Documentation/CONFIGURATION.md) | 排版、色彩、动效、效果与双端默认配置说明 |
+| [流动背景指南](Documentation/BACKGROUND.md) | 封面背景视图、调色分级与音频能量驱动 |
+| [播放控件指南](Documentation/CONTROLS.md) | 播控按钮、尺寸规范、混合模式与动效定制 |
+| [多格式处理指南](Documentation/FORMATS.md) | 8 种格式解析、清洗修复管线、辅轨合并与导出 |
+| [数据模型参考](Documentation/MODEL.md) | 格式无关歌词数据结构与时间语义 |
+| [单画布舞台指南](Documentation/STAGE.md) | 背景与歌词合体舞台的使用方式与渲染步长 |
+| [播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md) | 播放时钟同步、倍速、跳转动效与音频分析桥接 |
+| [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线与缓存设计 |
+| [性能与基准](Documentation/PERFORMANCE.md) | 帧耗时指标、基准工具与回归验证 |
+| [测试指南](Documentation/TESTING.md) | 单元测试、离线渲染探针与一致性校验 |
+| [变更记录](CHANGELOG.md) | 各版本功能更新与修复历史 |
+
+- **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md) 中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置。
 
 ## 使用 MelismaKit 的项目
 
 - **[Muci](https://player.kmgccc.cn)**（[GitHub](https://github.com/kmgcc/Muci)）：面向 macOS 的原生本地音乐播放器，使用 MelismaKit 驱动逐字歌词、流动封面背景与播放控件。
 - **[MeloX](https://melox.luoxe.cn)**（[GitHub](https://github.com/youshen2/MeloX)）：面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。
 
-如果你的开源或商业应用使用了 MelismaKit，可以通过 Pull Request 或 Issue 提交项目名称、链接与使用模块说明。
+如果你的开源或商业应用使用了 MelismaKit，欢迎通过 Pull Request 或 Issue 提交项目名称、链接与使用说明。
 
 ## 相关项目
 
-- **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**：参考 Apple 系统动效实现的音频频谱可视化组件，支持 Swift 与 Web。与 MelismaKit 相互独立，面向同类音乐播放界面的视觉表现，可按需搭配使用。
+- **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**：参考 Apple 系统动效实现的音频频谱可视化组件，支持 Swift 与 Web，可与 MelismaKit 搭配构建完整的音乐播放界面。
 
 ## 致谢与许可证
 
-MelismaKit 的歌词排版、动效曲线与部分格式规则基于 [AMLL (Apple Music-like Lyrics)](https://github.com/steve-xmh/applemusic-like-lyrics) 转写，并在 Apple 平台上使用 Metal、Core Text 与 Core Animation 重新实现与扩展。
+MelismaKit 的歌词排版、动效曲线与部分格式规则参考了 [AMLL (Apple Music-like Lyrics)](https://github.com/amll-dev/applemusic-like-lyrics) 并在 Apple 平台上以原生 Swift、Metal、Core Text 与 Core Animation 重新实现与扩展。感谢 AMLL 作者 [@Steve-xmh](https://github.com/Steve-xmh) 与社区贡献者的开源工作。
 
-感谢 AMLL 作者 [@Steve-xmh](https://github.com/Steve-xmh) 与社区贡献者的开源工作。
-
-本项目采用 **GNU Affero General Public License v3.0 (AGPL-3.0-only)** 许可分发。完整许可证条款见 [LICENSE](LICENSE)，上游归属与第三方声明见 [NOTICE](NOTICE)。
+本项目采用 **GNU Affero General Public License v3.0 (AGPL-3.0-only)** 许可分发。完整许可证条款见 [LICENSE](LICENSE)，版权归属与第三方声明见 [NOTICE](NOTICE)。
