@@ -21,7 +21,7 @@ MelismaKit 专注歌词解码、排版、动画与手势交互。以下能力由
 - 仅依赖 Apple 系统框架，无需额外第三方包
 
 ```sh
-git clone --branch develop/1.0 https://github.com/kmgcc/melismakit.git
+git clone https://github.com/kmgcc/melismakit.git
 cd melismakit
 swift build
 swift test

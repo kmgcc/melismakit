@@ -40,7 +40,7 @@
 
 ## 安装
 
-此页对应 **1.0 开发分支，尚未发布正式标签**。使用旧版请查阅 [0.5.2 文档](https://github.com/kmgcc/melismakit/tree/v0.5.2)；升级前请阅读[迁移指南](MIGRATION.md)。歌词渲染需要 Metal，解析歌词无需 GPU。
+此页对应 **MelismaKit 1.0**。使用旧版请查阅 [0.5.2 文档](https://github.com/kmgcc/melismakit/tree/v0.5.2)；升级前请阅读[迁移指南](MIGRATION.md)。歌词渲染需要 Metal，解析歌词无需 GPU。
 
 | 按需链接的库 | 用途 |
 |---|---|
@@ -57,7 +57,7 @@
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", branch: "develop/1.0")
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0")
 ]
 ```
 
@@ -74,7 +74,7 @@ dependencies: [
 
 ### Xcode
 
-选择 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit.git`，使用 Branch 规则 `develop/1.0`。SwiftUI、AppKit、UIKit 的基本接入都只需勾选 `MelismaKit`。正式标签发布后再切换版本规则，避免生产构建跟随开发分支。
+选择 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit.git`，选择 **Up to Next Major Version**，起始版本填 `1.0.0`。SwiftUI、AppKit、UIKit 的基本接入都只需勾选 `MelismaKit`。
 
 ## 快速接入
 

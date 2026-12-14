@@ -4,15 +4,23 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
 ### 1.0 迁移要点
 
 - 破坏性变更：移除 `MelismaKitSwiftUI`。SwiftUI、AppKit、UIKit 共用 `MelismaKit`，原挂载层由 `LyricsPlayer` 和 `LyricsController` 替代。点击回调改用 `onLineTap`，长按事件使用 `group` 与 `seekTime`。
 - 文档采用可选 `sourceID`、结构化诊断及独立的音频时长，配置划分为八组。TTML 解码错误类型改为 `TTMLDecodingError`。完整字段对照及缓存升级见[迁移指南](MIGRATION.md)。
 - 公开库共六个：`MelismaKit`、`MelismaModel`、`MelismaFormats`、`MelismaBackground`、`MelismaControls` 和 `MelismaStage`。多格式管线提供解析、修复、清洗、合并与导出。`MelismaTTML` 为内部共享目标。
 - 倍速播放请在每次 `synchronize` 时提供 `rate:`。补全音频时长可用 `setMediaDuration(_:)`。控制器重新挂载时恢复最近状态；同时显示多个画面请分别持有控制器。
-- 修复副轨时间与声部保留、格式转换时缺失的损失提示、异步取消传递和 Stage 的无歌词背景更新。修复手动步进测试受系统“减少动态效果”设置影响的问题，并增加双端独立 Swift 6 客户端编译检查。
 
-### 变更
+### 修复与验证
+
+- 切换歌词视图时保留播放位置和倍速。暂停时拖动进度条可跳到新位置，切歌和跳转会结束 iOS 滚动惯性。音频时长晚到时，会重新计算没有结束时间的末句。
+- 改善副轨时间与声部保留，补充格式转换时的信息损失提示。取消异步解析任务时，解析与清洗流程也会检查取消状态。
+- 无歌词时 Stage 仍能更新背景。暂停时更换封面，淡入淡出会绘制到最后一帧。
+- 字形绘制移出缓存锁，超长文本按图集容量调整掩膜分辨率。新增双端独立 Swift 6 客户端编译检查。
+
+### 歌词动效与时序
 
 - 逐字上浮、强调和辉光随本行切换节奏调整。新增 `effects.groupsEmphasisByWord`，关闭后可按歌词原始时间片精确强调长音。
 - 伴唱展开跟随主行的延迟和弹簧，进退场缩放幅度加大。
@@ -36,7 +44,7 @@
 - `LyricsFrame` 增加 `gpuMilliseconds`、`drawCalls`、`glyphAtlasBytes`、`glyphAtlasPages`，可直接观察 GPU 耗时与图集占用。
 - Playground 歌词页改用 `MelismaStage`，纯色背景仍走独立 `LyricsView`；顶部可切换背景帧率，HUD 增加 GPU 耗时、绘制调用与字形图集。
 
-### 变更
+### 渲染与性能
 
 - 渲染层换成单条 Metal 管线：字形掩膜进 `.r8Unorm` 图集实例化绘制，逐字扫光在着色器里解析合成，重音辉光通过多尺度滤波重建反平方衰减，可调整光源半径、扩散距离和曝光。
 - 非焦点行的景深模糊逐行独立计算：半径大时降到 1/2 或 1/4 分辨率做可分离高斯（1/4 路径按 1/2、1/4 逐级降采样），取样点钳制在该行已写区域内，宽半径不再出现条纹。
@@ -181,7 +189,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v0.5.2...develop/1.0
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/kmgcc/melismakit/compare/v0.5.2...v1.0.0
 [0.5.2]: https://github.com/kmgcc/melismakit/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/kmgcc/melismakit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/kmgcc/melismakit/compare/v0.4.0...v0.5.0

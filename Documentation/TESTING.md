@@ -8,7 +8,7 @@ MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：
 - Xcode（含 iOS 18+ Simulator 运行时与 Swift 6.1+ 工具链）
 
 ```sh
-git clone --branch develop/1.0 https://github.com/kmgcc/melismakit.git
+git clone https://github.com/kmgcc/melismakit.git
 cd melismakit
 swift package dump-package
 bash script/check-architecture.sh --strict

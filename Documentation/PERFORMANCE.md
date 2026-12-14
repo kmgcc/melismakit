@@ -1,6 +1,6 @@
 # 性能与基准
 
-## Metal 实测（1.0 开发版）
+## Metal 实测（1.0）
 
 普通 `--scale ... --json` CPU 基准创建未挂窗的视图，只计主线程布局和场景快照。使用 Release 构建的 `--gpu` 测量命令缓冲，在 macOS 上用 `--present` 检查实际呈现。两个模式都输出 JSON。可省略 `--song` 使用合成语料，或传入含 `lyrics.ttml` 和可选 `cover.jpg` 的本地目录。
 
