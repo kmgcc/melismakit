@@ -10,6 +10,7 @@ struct PreparedGroup {
     var mainWordIDs: [LyricRuntimeID]
     var backgroundWordIDs: [LyricRuntimeID]
 
+    var displayGroup: LyricGroup { LyricGroup(main: main, background: background) }
     var range: LyricRange { main.range }
     var backgroundFirst: Bool {
         (background?.words.first?.range.start ?? .infinity) < (main.words.first?.range.start ?? main.range.start)
@@ -47,6 +48,11 @@ enum TimingPolicy {
         let groupIndex: Int
         let slot: FlatSlot
         var line: LyricLine
+    }
+
+    static func seekTime(for source: LyricGroup, offset: Double) -> Double? {
+        let time = source.main.range.start + offset
+        return time.isFinite ? max(0, time) : nil
     }
 
     static func prepare(

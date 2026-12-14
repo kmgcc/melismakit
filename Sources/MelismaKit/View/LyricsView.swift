@@ -166,7 +166,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
     // MARK: Internal Test / Diagnostic Probes
 
-    var diagnosticTimings: [LyricGroup] { prepared.map { LyricGroup(main: $0.main, background: $0.background) } }
+    var diagnosticTimings: [LyricGroup] { prepared.map(\.displayGroup) }
     var preparedRuntimeLineIDs: [LyricRuntimeID] { prepared.map(\.mainID) }
     var preparedRuntimeWordIDs: [[LyricRuntimeID]] { prepared.map(\.mainWordIDs) }
     /// Overrides the system Reduce Motion setting for hosts that already
@@ -638,11 +638,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         prepared = TimingPolicy.prepare(document, configuration, mediaDurationOverride: hostMediaDuration)
         preparedIsDuet = prepared.map(\.main.isDuet)
         preparedBackgroundFirst = prepared.map(\.backgroundFirst)
-        timeline = LyricsTimeline(
-            bounds: prepared.map(\.range),
-            advanceStrategy: configuration.behavior.timing.advanceStrategy,
-            preserveParallelHighlight: configuration.behavior.timing.preservesCompletedParallelHighlight
-        )
+        timeline = LyricsTimeline(prepared: prepared, configuration: configuration)
         seekPending = true
         if invalidateLayout { layoutDirty = true }
     }
@@ -2023,7 +2019,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
     public func seekTime(forGroup index: Int) -> Double? {
         guard prepared.indices.contains(index) else { return nil }
-        return max(0, prepared[index].source.main.range.start + configuration.resolvedSeekOffset)
+        return TimingPolicy.seekTime(for: prepared[index].source, offset: configuration.resolvedSeekOffset)
     }
 
     private func makeLineTapEvent(forGroup index: Int) -> LyricsLineTapEvent? {

@@ -91,27 +91,24 @@ struct OutroController {
         hostMediaDuration: Double?,
         config: LyricsConfiguration
     ) {
+        qualifyingOutroRange = Self.qualifyingRange(
+            document: document,
+            mediaDuration: Self.effectiveMediaDuration(document: document, hostOverride: hostMediaDuration),
+            config: config
+        )
+    }
+
+    /// A presentation offset or inferred line end must never create a source-time outro.
+    static func qualifyingRange(
+        document: LyricsDocument?,
+        mediaDuration: Double?,
+        config: LyricsConfiguration
+    ) -> LyricRange? {
         guard config.behavior.outro.autoHide,
-              let document,
-              !document.isEmpty else {
-            qualifyingOutroRange = nil
-            return
-        }
-        let effectiveDuration = Self.effectiveMediaDuration(document: document, hostOverride: hostMediaDuration)
-        guard let effectiveDuration,
-              effectiveDuration.isFinite,
-              effectiveDuration > 0,
-              let reliableEnd = document.reliableLyricEndTime,
-              reliableEnd.isFinite else {
-            qualifyingOutroRange = nil
-            return
-        }
-        let outroLength = effectiveDuration - reliableEnd
-        if outroLength >= config.resolvedOutroMinimumDuration {
-            qualifyingOutroRange = LyricRange(start: reliableEnd, end: effectiveDuration)
-        } else {
-            qualifyingOutroRange = nil
-        }
+              let mediaDuration, mediaDuration.isFinite, mediaDuration > 0,
+              let reliableEnd = document?.reliableLyricEndTime, reliableEnd.isFinite,
+              mediaDuration - reliableEnd >= config.resolvedOutroMinimumDuration else { return nil }
+        return LyricRange(start: reliableEnd, end: mediaDuration)
     }
 
     static func effectiveMediaDuration(document: LyricsDocument?, hostOverride: Double?) -> Double? {

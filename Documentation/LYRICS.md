@@ -58,6 +58,30 @@ func decodeAnyFormat(_ data: Data) async throws -> LyricsDocument {
 }
 ```
 
+## 非视图歌词时间表（未发布）
+
+`LyricsCueSheet` 供自定义歌词界面或时间轴编辑器读取原生视图使用的行、词和间奏时间。**1.0.0 不包含这个接口**。它是可在后台同步构造的 `Sendable` 值，不创建视图、时钟或显示链路。
+
+```swift
+import MelismaKit
+
+func prepareCues(_ document: LyricsDocument, configuration: LyricsConfiguration,
+                 duration: Double?) -> LyricsCueSheet {
+    LyricsCueSheet(document: document, configuration: configuration, mediaDuration: duration)
+}
+
+func row(at index: Int, in sheet: LyricsCueSheet) -> (text: String, window: LyricRange, seek: Double?)? {
+    guard sheet.groups.indices.contains(index) else { return nil }
+    return (sheet.sourceGroups[index].main.text, sheet.groups[index].main.range,
+            sheet.seekTime(forGroup: index))
+}
+```
+
+- `groups` 是预处理后的显示顺序，包含提前切行、间隙桥接、伴唱让位和逐词时段。主行区间是行组的活动区间。时间单位为秒；`trackOffset` 已生效，不要再次叠加。连续扫亮的 `highlightAdvance` 不改变这些区间。
+- `sourceGroups` 保留原文和开放结束时间，按同一索引排列。输入乱序或 `sourceID` 重复时，不要改用 `document.groups[index]` 查找原文。点击目标按源主行起点加 `seekOffset` 计算，索引越界或起点非有限时返回 `nil`。
+- `interludes` 给出间奏标记区间（前奏锚点为 `-1`），`outroRange` 给出按可靠源结束时间判定的尾奏区间。实际焦点、标记探测、退场和手动浏览状态以 `onFrame` 为准。
+- 文档、时间配置、尾奏配置或有效音频时长改变时重建，不要逐帧或每次跳转重建。正且有限的宿主时长优先于文档时长；未知时长的开放末句仅在显示副本上补齐。
+
 ## 声明式 SwiftUI 接入
 
 当父视图本身已经持有当前播放时间且不需要倍速外推或显式跳转动效时，直接使用 `LyricsPlayer(document:time:isPlaying:mediaDuration:configuration:)`。

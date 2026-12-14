@@ -14,6 +14,14 @@ struct LyricsTimeline {
     let maxBoundEnd: Double
     let firstBoundStart: Double?
 
+    init(prepared: [PreparedGroup], configuration: LyricsConfiguration) {
+        self.init(
+            bounds: prepared.map(\.range),
+            advanceStrategy: configuration.behavior.timing.advanceStrategy,
+            preserveParallelHighlight: configuration.behavior.timing.preservesCompletedParallelHighlight
+        )
+    }
+
     init(
         bounds: [LyricRange],
         advanceStrategy: LyricsAdvanceStrategy = .adaptive,
