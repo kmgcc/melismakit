@@ -1,0 +1,478 @@
+# MelismaFormats
+
+`MelismaFormats` 是纯 Swift 歌词解析、修复、清洗、副轨合并与导出模块，面向命令行转换工具、后台曲库导入服务和播放器。它将 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 八种歌词格式统一解码为 `LyricsDocument`，并支持导出为 TTML、LRC 与 LRC-A2。
+
+模块仅依赖 Foundation、`MelismaModel` 与内部 TTML 解码实现，不依赖 SwiftUI、AppKit、UIKit、Metal 或 AVFoundation。在 macOS 15+、iOS 18+ 与 iPadOS 18+ 上行为完全一致，无 GPU 环境也可独立运行。
+
+## 安装与导入
+
+在 `Package.swift` 中添加 `MelismaKit` 依赖，并将 `MelismaFormats` 链接到目标：
+
+```swift
+// swift-tools-version: 6.1
+import PackageDescription
+
+let package = Package(
+    name: "LyricsTool",
+    platforms: [.macOS(.v15), .iOS(.v18)],
+    dependencies: [
+        .package(url: "https://github.com/your-org/MelismaKit.git", from: "1.0.0"),
+    ],
+    targets: [
+        .executableTarget(
+            name: "LyricsTool",
+            dependencies: [
+                .product(name: "MelismaFormats", package: "MelismaKit"),
+            ]
+        ),
+    ]
+)
+```
+
+在代码文件中导入 `MelismaFormats` 即可访问全部模型类型与 TTML 解码类型，无需单独再链接或导入 `MelismaModel`：
+
+```swift
+import Foundation
+import MelismaFormats
+```
+
+`MelismaFormats` 通过公开 `typealias` 重导出了 `MelismaModel` 的 10 个核心类型（`LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`、`RubySyllable`、`LyricTextLayer`、`LyricRange`、`LyricsTimingMode`、`LyricsDiagnostic`、`LyricsMetadataKey`），以及 `TTMLDecoder`、`TTMLDecoderOptions`、`TTMLTimingProfile` 与 `TTMLDecodingError`。
+
+## 支持格式与字符编码检测
+
+### 输入格式
+
+`LyricsFormat` 定义了全部 8 种可解析格式。`LyricsFormatDetector` 仅根据文本内容识别格式，不依赖文件扩展名（`LyricsFormat.fileExtensions` 仅供外部参考）。
+
+当多种格式的语法特征存在重叠时，`LyricsFormatDetector.detectionOrder` 按固定优先级判定：`[.ttml, .lqe, .yrc, .qrc, .lys, .lyl, .lrcA2, .lrc]`。
+
+| 格式 | `LyricsFormat` | 典型语法 | 常见扩展名 | `supportsWordTiming` |
+|---|---|---|---|---|
+| TTML | `.ttml` | `<tt ...><body><div ...><p ...>`，支持 AMLL 绝对时间与 W3C 相对时间 | `.ttml`, `.xml` | `true` |
+| LQE | `.lqe` | `[Lyricify Quick Export]` 或 `[lyrics: format@...]` 多段容器，含翻译/音译段 | `.lqe` | `true` |
+| YRC | `.yrc` | `[start,dur](wStart,wDur,0)text`（网易云逐字格式） | `.yrc` | `true` |
+| QRC | `.qrc` | `[start,dur]text(wStart,wDur)`，支持 `<QrcInfos>` XML 包装 | `.qrc` | `true` |
+| LYS | `.lys` | `[prop]text(wStart,wDur)`（Lyricify Syllable，含对唱/背景声部属性位） | `.lys` | `true` |
+| LYL | `.lyl` | `[startMs,endMs]text`（Lyricify Lines） | `.lyl` | `false` |
+| LRC-A2 | `.lrcA2` | `[mm:ss.xxx]<mm:ss.xxx>word<mm:ss.xxx>`（尖括号逐字增强 LRC） | `.lrc` | `true` |
+| LRC | `.lrc` | `[mm:ss.xx]line`、多时间戳复用 `[t1][t2]line`、行内方括号逐字 `[t1]w1[t2]w2[t3]` | `.lrc` | `false` |
+
+说明：`.lrc` 的 `supportsWordTiming` 为 `false`，表示标准 LRC 语法本身不保证逐字语义；但 `LRCParser` 在遇到行内方括号逐字语法（如 `[00:10.00]Hel[00:10.30]lo[00:11.00]`）时仍会解析出带词级时间范围的 `LyricWord` 并将该行 `isWordTimed` 设为 `true`。
+
+需要手动检测格式或判断文本是否包含时间标签时，可直接调用 `LyricsFormatDetector`：
+
+```swift
+import MelismaFormats
+
+let detected: LyricsFormat? = LyricsFormatDetector.detect(in: rawText)
+let hasTimestamps: Bool = LyricsFormatDetector.containsTimeTags(rawText)
+```
+
+### 输出格式
+
+`LyricsExportFormat` 支持 3 种导出格式：
+
+| 输出格式 | `LyricsExportFormat` | 输出能力 |
+|---|---|---|
+| TTML | `.ttml` | AMLL 绝对时间 TTML，支持逐字、背景人声 `x-bg`、对唱 `ttm:agent`、翻译 `x-translation`、音译 `x-roman`、注音 `tts:ruby`、段落 `itunes:song-part`、词级 `amll:obscene` / `amll:empty-beat` 与元数据 |
+| LRC | `.lrc` | 标准逐行 LRC，可选同时间戳双语输出与厘秒/毫秒精度，输出 `[ti:]/[ar:]/[al:]/[by:]/[offset:]/[tool:]` 头标签 |
+| LRC-A2 | `.lrcA2` | 尖括号逐字增强 LRC，逐字行输出 `<mm:ss.xxx>word<mm:ss.xxx>`，逐行内容回退为普通 LRC 行 |
+
+### 原始字节编码自动解码
+
+`LyricsTextDecoder.decode(_ data: Data) -> String?` 负责将历史歌词文件的原始字节转为规范化的 UTF-8 Swift `String`。解码按以下顺序执行：
+
+1. 检查字节顺序标记（BOM）：依次匹配 UTF-8 BOM（`EF BB BF`）、UTF-16 LE BOM（`FF FE`）、UTF-16 BE BOM（`FE FF`）。
+2. 无 BOM 时依次尝试以下编码：UTF-8、GB18030（`GB_18030_2000`）、Big5、Shift_JIS、EUC-KR。
+3. 移除所有 `U+FEFF`（包括行首与内嵌 BOM），并将 `\r\n` 与 `\r` 统一规范化为 `\n`。
+
+若所有候选编码均无法解码该字节序列，`LyricsTextDecoder.decode(_:)` 返回 `nil`，`LyricsParser` 会据此抛出 `LyricsFormatError.unreadableEncoding`。
+
+## 一步完成格式转换
+
+仅需将歌词文本或原始文件字节转换为目标格式时，使用 `LyricsConverter`。它在内部组合 `LyricsPipeline` 与 `LyricsExporter`，不会引入第二套解析或序列化逻辑。
+
+### 最小同步转换
+
+```swift
+import Foundation
+import MelismaFormats
+
+let yrcText = """
+[1000,2500](1000,1000,0)Hello (2000,1500,0)world
+"""
+
+let result = try LyricsConverter.convert(yrcText, to: .ttml)
+print("检测格式: \(result.detectedFormat?.rawValue ?? "unknown")")
+print("是否无损: \(result.isLossless)")
+print(result.text)
+```
+
+直接读取磁盘字节并保留自动编码检测时，传入 `Data`：
+
+```swift
+let fileData = try Data(contentsOf: fileURL)
+let result = try LyricsConverter.convert(fileData, to: .lrcA2)
+```
+
+### 为什么默认配置是 `.standard`
+
+`LyricsConverter` 的默认管线配置是 `LyricsPipelineConfiguration.standard`，与播放器管线 `LyricsPipeline` 的默认配置（`.playback`）不同：
+
+- `.standard` 执行确定性的结构与时间修复（应用 `[offset:]`、钳位异常时间、修复重叠、补全中间开放行结束时间、清理首尾空白并按时间排序、挂载独立背景行），但**不删除**作词作曲制作人员行、片头 `歌名 - 歌手` 行或纯音乐占位行，也不截断长间奏。格式转换工具默认应当保留原文行。
+- 需要零修改的原始解析结果时，传入 `configuration: .raw`。
+- 需要面向播放器展示的清洗（折叠双语、剥离制作人员信息、清除纯音乐占位、截断开放行长间奏）时，显式传入 `configuration: .playback`。
+
+### 异步转换、自定义选项与附带副轨
+
+在后台线程执行转换并响应 Swift 结构化并发取消，使用 `convertAsync`；附带翻译或音译文件时，通过 `sideTracks` 传入：
+
+```swift
+import Foundation
+import MelismaFormats
+
+func convertToFormattedTTML(
+    primaryData: Data,
+    translationText: String
+) async throws -> LyricsConversionResult {
+    var exportOptions = LyricsExportOptions()
+    exportOptions.prettyPrintXML = true
+    exportOptions.defaultTranslationLanguage = "zh-Hans"
+
+    let translationTrack = LyricsSideTrackInput(
+        source: .text(translationText),
+        mergeOptions: LyricsTrackMergeOptions(role: .translation, language: "zh-Hans")
+    )
+
+    return try await LyricsConverter.convertAsync(
+        primaryData,
+        to: .ttml,
+        sideTracks: [translationTrack],
+        configuration: .standard,
+        exportOptions: exportOptions
+    )
+}
+```
+
+也可以实例化 `LyricsConverter(configuration:exportOptions:)` 后反复调用实例方法 `convert(_:to:sideTracks:)` 或 `convertAsync(_:to:sideTracks:)` 复用配置。
+
+### `LyricsConversionResult` 字段
+
+| 属性 | 类型 | 说明 |
+|---|---|---|
+| `text` | `String` | 序列化后的目标格式文本（转发自 `exportResult.text`） |
+| `format` | `LyricsExportFormat` | 目标输出格式 |
+| `detectedFormat` | `LyricsFormat?` | 解析阶段识别出的输入格式 |
+| `document` | `LyricsDocument` | 管线处理完成、导出前的中间文档 |
+| `diagnostics` | `[LyricsExportDiagnostic]` | 导出阶段产生的有损转换或自动闭合诊断列表 |
+| `isLossless` | `Bool` | `diagnostics.isEmpty` 的简写，表示导出未触发任何有损诊断 |
+| `pipelineResult` | `LyricsPipelineResult` | 完整管线输出，含 `repairReport`、`cleanReport`、`mergeReports` |
+| `exportResult` | `LyricsExportResult` | 完整导出输出 |
+
+## 播放器完整管线处理
+
+播放器需要结构化文档 `LyricsDocument`（供引擎同步或 UI 渲染）以及各阶段的审计报告时，使用 `LyricsPipeline`。它按固定的 7 阶段因果顺序编排解析、修复、清洗与副轨合并：
+
+1. **解析主轨与全部副轨**：通过 `LyricsParser` 解析输入文本/字节及 `sideTracks`。
+2. **修复阶段 A**：应用 `[offset:]`、钳位非有限或负值时间、清理首尾空白并转移词首空格、按起始时间稳定排序。此阶段刻意保留开放行标记（`range.isOpen == true`），供后续间奏截断判断。
+3. **清洗阶段 A**：双语同时间戳行折叠、制作人员/版权/片头标题行剥离、纯音乐占位检测与清除、多说话人对唱前缀推断。
+4. **间奏截断与修复阶段 B**：对仍处于 `isOpen` 状态的逐行歌词执行长间奏截断；随后闭合剩余开放行与开放词、裁剪时间重叠、扩展闭合行边界覆盖可见词、将独立背景人声行挂载到前一行 `LyricGroup.background`。
+5. **清洗阶段 B**：括号内联背景人声拆分与整行圆括号对唱推断。
+6. **副轨合并**：通过 `LyricsTrackMerger` 将翻译与音译文档按 5 级容差打分 1 对 1 挂载到主文档。
+7. **文档指标收敛**：校验 `mediaDuration` 合法性；当文档非空且 `recomputeDocumentMetrics == true` 时，将 `declaredTimingMode` 同步为 `effectiveTimingMode`，同时保留 `sourceID`。
+
+### 预设对比
+
+`LyricsPipeline` 默认使用 `.playback`。三种 `LyricsPipelineConfiguration` 预设的组合如下：
+
+| 预设 | `parse` | `repair` | `clean` | 适用场景 |
+|---|---|---|---|---|
+| `.raw` | 默认 `LyricsParseOptions()` | `.none` | `.none` | 原始无损解析、单元测试、编辑器导入 |
+| `.standard` | 默认 `LyricsParseOptions()` | `.standard` | `.none` | 格式转换、曲库入库、需保留制作人员信息 |
+| `.playback` | 默认 `LyricsParseOptions()` | `.standard` | `.playback` | 播放器实时显示与时间同步 |
+
+### 播放器典型用法与结构化并发取消
+
+```swift
+import Foundation
+import MelismaFormats
+
+func loadLyricsForPlayer(
+    primaryData: Data,
+    translationData: Data?,
+    romanizationText: String?,
+    trackTitle: String?,
+    trackArtist: String?
+) async throws -> LyricsPipelineResult {
+    var config = LyricsPipelineConfiguration.playback
+    config.clean.trackTitleHint = trackTitle
+    config.clean.trackArtistHint = trackArtist
+    config.clean.pairedBilingualTranslationLanguage = "zh-Hans"
+
+    var sideTracks: [LyricsSideTrackInput] = []
+    if let translationData {
+        sideTracks.append(
+            LyricsSideTrackInput(
+                source: .data(translationData),
+                mergeOptions: LyricsTrackMergeOptions(role: .translation, language: "zh-Hans")
+            )
+        )
+    }
+    if let romanizationText {
+        sideTracks.append(
+            LyricsSideTrackInput(
+                source: .text(romanizationText),
+                mergeOptions: LyricsTrackMergeOptions(role: .romanization, language: "ja-Latn")
+            )
+        )
+    }
+
+    let pipeline = LyricsPipeline(config)
+    return try await pipeline.processAsync(primaryData, sideTracks: sideTracks)
+}
+```
+
+`processAsync`、`parseAsync`、`convertAsync` 与 `TTMLDecoder.decodeAsync` 均通过 `async let` 在调用方执行器之外执行 CPU 解析工作，并在进入、退出及各阶段循环内检查 `Task.checkCancellation()`。外部 `Task` 被取消时，调用方会收到 `CancellationError`。
+
+如果已有内存中的 `LyricsDocument`，可调用同步方法 `pipeline.process(document, sideTracks: ...)` 直接执行第 2 至第 7 阶段（结果的 `detectedFormat` 为 `nil`）。
+
+### 解析阶段选项与独立调用
+
+需要绕过管线仅执行原始解析时，直接实例化 `LyricsParser()`：
+
+```swift
+let parser = LyricsParser()
+let options = LyricsParseOptions(
+    format: nil,               // nil 时自动检测
+    ttmlProfile: .amllAbsolute,
+    maxInputBytes: 10 * 1024 * 1024
+)
+let parsed: LyricsParseResult = try parser.parse(rawData, options: options)
+```
+
+`LyricsParser` 提供 `parse(_ text:)`、`parse(_ data:)`、`parseDocument(_ text:)`、`parseDocument(_ data:)`、`parseAsync(_ text:)` 与 `parseAsync(_ data:)`。
+
+仅需解析 TTML 且要自定义 XML 最大嵌套深度时，可直接使用重导出的 `TTMLDecoder`：
+
+```swift
+let decoder = TTMLDecoder(
+    options: TTMLDecoderOptions(
+        profile: .w3cRelative,
+        maximumInputBytes: 5 * 1024 * 1024,
+        maximumElementDepth: 48
+    )
+)
+let document = try decoder.decode(ttmlData)
+```
+
+### 修复阶段行为与报告
+
+`LyricsRepairer` 对文档执行确定性、幂等的结构与时间修复，返回 `(document: LyricsDocument, report: LyricsRepairReport)`：
+
+- **应用 `[offset:]`**：读取 `document.metadata[LyricsMetadataKey.offset]`（单位毫秒，正值使歌词提前），平移所有主行、背景行、词、注音与逐字副层时间（负值钳位到 `0`），并移除该 metadata 键以保证重复调用幂等。若上游已预偏移时间戳，将 `applyOffsetMetadata` 设为 `false`。
+- **闭合开放行**：对 `range.isOpen == true` 的行，优先闭合到下一条非背景主行的起点；末行若存在 `document.mediaDuration` 则闭合到曲目时长，否则使用 `fallbackLastLineDuration`（默认 `nil`，即保持末行开放）。所有由修复器补全结束时间的行都会标记 `isEndEstimated = true`，避免 `LyricsDocument.reliableLyricEndTime` 将估算值误判为真实结束点。
+- **修复重叠**：裁剪同一行内相邻可见词的重叠；对同一声部（相同 `agent` 与 `isDuet`）的逐字行，裁剪跨入下一主行起点的末词。不同歌手交替进入不被视为重叠错误。
+- **空白规范化与背景挂载**：移除首尾空白词，将词首水平空格并入前词末尾以保持拼接文本不变，丢弃空行；将独立的 `isBackground == true` 组挂载到紧邻前一个主组的 `background` 上。
+
+### 清洗阶段行为与报告
+
+`LyricsCleaner` 执行语义清洗与启发式角色推断，所有删行操作均记录在 `LyricsCleanReport.removedLines`（每条为 `LyricsRemovedLineRecord`，含 `originalIndex`、`startTime`、`text` 与 `reason: LyricsLineRemovalReason`）：
+
+- **双语同时间戳折叠（`foldPairedBilingualLines`）**：将 LRC 中共享精确毫秒时间戳的成对行合并为主行 + `translations` 层。为避免误伤普通多声部歌词，仅在全部满足以下条件时触发：无任何时间戳出现 3 行及以上；成对时间戳至少 2 组且占全部去重时间戳的 50% 以上；成对行均无背景行、对唱标记、说话人前缀、已存在译文或逐字译文。
+- **制作人员与版权行剥离（`stripCreditLines`）**：结合 `document.metadata` 及外部传入的 `trackTitleHint` / `trackArtistHint`，识别片头 `歌名 - 歌手`（原因 `.introTitleHeader`）、前部连续制作人员块（前 25 行内）、正文版权/平台水印与末尾连续制作人员块（最多回扫 10 行，原因 `.creditLine`）。
+- **纯音乐占位检测（`detectInstrumentalPlaceholder` / `dropInstrumentalPlaceholder`）**：当文档仅含 1–2 行非空文本且匹配内置占位文本（如“纯音乐，请欣赏”、“Instrumental”）时，设置 `report.isInstrumentalPlaceholder = true`；开启 `dropInstrumentalPlaceholder` 时清空 `document.groups`（不抛出错误），并将移除记录标为 `.instrumentalPlaceholder`。
+- **长间奏截断（`truncateLongInterludes`）**：仅作用于开放的逐行歌词（`range.isOpen && !isWordTimed && !isBackground`），不修改原文已闭合的行。按字数/词数估算演唱时长（范围 2.5–8.0 秒）；当距离下一主行起点超过“估算时长 + `interludeThreshold`”时，截断结束时间并标记 `isEndEstimated = true`。
+- **启发式角色推断（默认全部关闭）**：
+  - `inferSpeakerDuet`：检测全文档中至少 2 个不同的非制作人员说话人前缀（如 `男：`/`女：`/`合：`），映射到 `v1`/`v2` 与 `isDuet`，删除独立标签行（原因 `.standaloneSpeakerLabel`）。若文档已有 `agent` 或 `isDuet` 标记，则不覆盖。
+  - `inferBracketBackground`：将行内圆括号片段拆分到 `LyricGroup.background`，并同步尝试拆分已有译文末尾的括号内容。忽略单个汉字或非人声提示（如“间奏”、“Solo”）。
+  - `inferBracketDuet`：将整行由圆括号包裹且未标注 `agent` 的非背景行标为 `isDuet = true`、`agent = "v2"`。
+
+### 副轨合并机制
+
+`LyricsTrackMerger` 将翻译或音译文档 1 对 1 挂载到主文档。合并前会先应用副轨自身的 `[offset:]`（可关闭），并跳过 `//` 开头注释行与制作人员行。
+
+匹配按 5 级确定性打分（分数越低优先级越高，同分按主文档行序号升序），每个主组最多匹配一次：
+
+1. **精确命中**：`|t_side - t_main| <= exactTolerance`（默认 `0.02` s），得分 `distance`。
+2. **常规提前**：`0 < t_main - t_side <= earlyTolerance`（默认 `0.8` s），得分 `10 + lead`。
+3. **行窗口内**：`t_side` 落在 `[t_main, nextMainStart)` 且 `distance <= max(fallbackTolerance, insideLineTolerance)`（`insideLineTolerance` 默认 `2.5` s），得分 `20 + distance`。
+4. **双向兜底**：`distance <= fallbackTolerance`（默认 `1.2` s），得分 `30 + distance`。
+5. **长提前兜底**：`earlyTolerance < t_main - t_side <= extendedEarlyTolerance`（默认 `8.0` s），用于匹配间奏后大幅提前的翻译，得分 `70 + lead`。
+
+当 `role == .translation`、开启 `splitTrailingBackgroundParentheses`（默认 `true`）且匹配到的主组存在 `background` 时，译文末尾的圆括号子句会自动拆分到 `background.translations`。若副轨行本身具备有效逐字时间，合并后会保留为 `.timed([LyricWord])` 层。
+
+## 导出与有损转换诊断
+
+使用 `LyricsExporter` 将内存中的 `LyricsDocument` 序列化为 `.ttml`、`.lrc` 或 `.lrcA2`：
+
+```swift
+import MelismaFormats
+
+let exporter = LyricsExporter()
+var options = LyricsExportOptions()
+options.lrcTimestampPrecision = .centiseconds
+options.lrcBilingualMode = .sameTimestamp
+
+let exported = try exporter.export(document, as: .lrc, options: options)
+if !exported.isLossless {
+    for diag in exported.diagnostics {
+        print("[\(diag.kind.rawValue)] 影响 \(diag.affectedCount) 项: \(diag.message)")
+    }
+}
+```
+
+`LyricsExportResult.isLossless` 为 `true` 表示本次导出未触发任何支持检测的有损或自动改写诊断（不代表输入与输出字节完全一致）。
+
+### 全部 11 种 `LyricsExportLossKind`
+
+| 枚举值 | 触发格式 | 触发条件与含义 |
+|---|---|---|
+| `.wordTiming` | LRC, LRC-A2 | LRC 丢失所有逐字时间戳；LRC-A2 在存在词间空隙/重叠、末词早于行尾或时间戳无法在指定精度下精确表达时触发 |
+| `.lineEndTime` | LRC, LRC-A2 | 显式行结束时间或超过 0.05 秒的间奏间隔无法被 LRC/LRC-A2 表示 |
+| `.backgroundVocals` | LRC, LRC-A2 | 存在背景人声（`group.background != nil` 或 `main.isBackground == true`） |
+| `.duetAlignment` | LRC, LRC-A2 | 存在对唱标记（`main.isDuet == true`） |
+| `.rubyAnnotations` | LRC, LRC-A2 | 存在词级注音（`!word.ruby.isEmpty`） |
+| `.translations` | TTML, LRC, LRC-A2 | 译文被选项关闭；LRC/LRC-A2 丢失背景译文、译文语言标签或逐字译文时间；TTML 内联逐字译文含开放/非法时间或词级附加属性 |
+| `.romanizations` | TTML, LRC, LRC-A2 | LRC/LRC-A2 无法独立编码音译层；TTML 中关闭了音译或逐字音译含不可表达的属性/时间 |
+| `.songStructure` | LRC, LRC-A2 | 存在歌曲结构段落标签（`main.songPart` 非空） |
+| `.wordAttributes` | TTML, LRC, LRC-A2 | LRC/LRC-A2 丢失 `isObscene`、`emptyBeat`、`word.romanization`；TTML 词级 `<span>` 无法承载 `word.romanization`（TTML 音译通过 `x-roman` 副层表达） |
+| `.metadata` | TTML, LRC, LRC-A2 | 关闭了 `includeMetadata`；或 LRC/LRC-A2 存在超出 `[ti:]/[ar:]/[al:]/[by:]/[offset:]/[tool:]` 的扩展元数据键 |
+| `.openLineAutoClosed` | TTML | 导出 TTML 时发现存在开放行（`range.end == nil` 或非有限），导出器在内部临时副本上自动补全了 `end` 时间戳 |
+
+### 为什么 LRC 转 TTML 会报告 `.openLineAutoClosed`
+
+标准 LRC 行没有原生结束时间戳，解析后所有行的 `range.end` 均为 `nil`（`range.isOpen == true`）。即使使用 `LyricsConverter` 的默认 `.standard` 配置：
+
+1. `LyricsRepairer` 会将前面各行闭合到下一行的起点，但当 `document.mediaDuration == nil` 且 `fallbackLastLineDuration == nil`（默认）时，**最后一行会刻意保持开放**以保留原始语义。
+2. TTML 规范要求每个非空 `<p>` 都必须有有限的 `end` 或 `dur`。因此 `TTMLExporter` 在不修改调用方原文档的前提下，会对内部副本上的开放行自动补全结束时间（优先下一主行起点，其次 `mediaDuration`，最后回退为 `start + 4.0` 秒），并记录 `.openLineAutoClosed`。
+
+因此，LRC 转 TTML 后看到 `isLossless == false` 且仅包含 `kind == .openLineAutoClosed` 属于预期行为。若在导出前为文档设置真实的 `document.mediaDuration` 并在修复阶段闭合末行，可消除该诊断。
+
+## 配置与错误参考
+
+### `LyricsParseOptions`
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `format` | `LyricsFormat?` | `nil` | 指定源格式；`nil` 时按内容自动识别 |
+| `ttmlProfile` | `TTMLTimingProfile` | `.amllAbsolute` | 透传给 `TTMLDecoder` 的时间语义（`.amllAbsolute` 或 `.w3cRelative`） |
+| `maxInputBytes` | `Int` | `10 * 1024 * 1024`（10 MB） | 最大允许输入字节数，初始化时钳位 `>= 1`（TTML 内部钳位 `>= 1024`） |
+
+### `TTMLDecoderOptions`
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `profile` | `TTMLTimingProfile` | `.amllAbsolute` | `.amllAbsolute` 为媒体绝对时钟；`.w3cRelative` 为 W3C 父节点相对时钟 |
+| `maximumInputBytes` | `Int` | `10 * 1024 * 1024`（10 MB） | 最大 XML 输入字节数，钳位 `>= 1024` |
+| `maximumElementDepth` | `Int` | `64` | 最大 XML 嵌套层级，钳位 `>= 8` |
+
+### `LyricsRepairOptions`
+
+| 属性 | 类型 | `.standard` 默认值 | `.none` | 说明 |
+|---|---|---|---|---|
+| `applyOffsetMetadata` | `Bool` | `true` | `false` | 应用并消费 `metadata["offset"]`（毫秒，正值提前） |
+| `sanitizeTimingBounds` | `Bool` | `true` | `false` | 钳位负值/非有限时间、修正倒置区间、扩展闭合行覆盖可见词 |
+| `fixOverlaps` | `Bool` | `true` | `false` | 裁剪相邻词重叠及同声部跨行末词 |
+| `closeOpenLines` | `Bool` | `true` | `false` | 闭合开放行与逐字行内的开放词，闭合行标记 `isEndEstimated = true` |
+| `fallbackLastLineDuration` | `Double?` | `nil` | `nil` | `mediaDuration == nil` 时开放末行的兜底时长（秒）；`nil` 保持末行开放 |
+| `fallbackLastWordDuration` | `Double` | `0.5` | `0.5` | 逐字行开放末词兜底时长（秒），钳位 `>= 0.1` |
+| `normalizeWhitespace` | `Bool` | `true` | `false` | 清理首尾空白、转移词首空格、丢弃空行 |
+| `attachBackgroundLines` | `Bool` | `true` | `false` | 将独立背景人声行挂载到前一行 `background` |
+| `sortChronologically` | `Bool` | `true` | `false` | 按 `main.range.start` 稳定升序排序 |
+| `recomputeDocumentMetrics` | `Bool` | `true` | `false` | 校验 `mediaDuration` 并将 `declaredTimingMode` 同步为 `effectiveTimingMode` |
+
+### `LyricsCleanOptions`
+
+| 属性 | 类型 | `.playback` 默认值 | `.none` | 说明 |
+|---|---|---|---|---|
+| `foldPairedBilingualLines` | `Bool` | `true` | `false` | 折叠同时间戳双语行 |
+| `pairedBilingualTranslationLanguage` | `String` | `""` | `""` | 折叠后译文层的语言标签 |
+| `stripCreditLines` | `Bool` | `true` | `false` | 剥离制作人员、版权水印与片头标题行 |
+| `trackTitleHint` | `String?` | `nil` | `nil` | 外部曲目标题提示，与 `metadata["title"]` 联合判定片头行 |
+| `trackArtistHint` | `String?` | `nil` | `nil` | 外部艺人提示，与 `metadata["artist"]` 联合判定片头行 |
+| `detectInstrumentalPlaceholder` | `Bool` | `true` | `false` | 检测纯音乐占位歌词并标记 `isInstrumentalPlaceholder` |
+| `dropInstrumentalPlaceholder` | `Bool` | `true` | `false` | 检测到纯音乐占位时清空 `document.groups` |
+| `truncateLongInterludes` | `Bool` | `true` | `false` | 截断开放逐行歌词在长间奏前的结束时间 |
+| `interludeThreshold` | `Double` | `4.0` | `4.0` | 触发间奏截断的额外静默阈值（秒），钳位 `>= 1.0` |
+| `inferSpeakerDuet` | `Bool` | `false` | `false` | 从多说话人前缀推断对唱（需 >= 2 个不同说话人） |
+| `inferBracketBackground` | `Bool` | `false` | `false` | 将行内圆括号子句拆分为 `background` |
+| `inferBracketDuet` | `Bool` | `false` | `false` | 将整行圆括号标记为 `isDuet = true` |
+
+### `LyricsTrackMergeOptions`
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `role` | `LyricsTrackRole` | 必填 | `.translation` 或 `.romanization` |
+| `language` | `String` | `""` | 合并后层的语言标签 |
+| `applyOffsetMetadata` | `Bool` | `true` | 合并前先应用副轨自身的 `[offset:]` |
+| `stripCreditLines` | `Bool` | `true` | 过滤副轨中的制作人员与版权行 |
+| `ignoreCommentLines` | `Bool` | `true` | 跳过 `//` 开头的翻译注释行 |
+| `exactTolerance` | `Double` | `0.02` | 第 1 级精确匹配容差（秒），钳位 `>= 0` |
+| `earlyTolerance` | `Double` | `0.8` | 第 2 级常规提前容差（秒），钳位 `>= 0` |
+| `insideLineTolerance` | `Double` | `2.5` | 第 3 级行窗口内最大距离（秒），钳位 `>= 0` |
+| `fallbackTolerance` | `Double` | `1.2` | 第 4 级双向兜底容差（秒），钳位 `>= 0` |
+| `extendedEarlyTolerance` | `Double` | `8.0` | 第 5 级间奏后大提前容差（秒），钳位 `>= 0` |
+| `splitTrailingBackgroundParentheses` | `Bool` | `true` | 主组含 `background` 时拆分译文末尾括号到背景译文 |
+
+### `LyricsExportOptions`
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `defaultTranslationLanguage` | `String` | `""` | 译文层 `language` 为空时的回退语言标签（TTML 中为空则省略 `xml:lang`） |
+| `includeMetadata` | `Bool` | `true` | 是否导出元数据标签 |
+| `includeTranslations` | `Bool` | `true` | 是否导出翻译层 |
+| `includeRomanizations` | `Bool` | `true` | 是否导出音译层 |
+| `prettyPrintXML` | `Bool` | `false` | TTML 是否输出缩进与换行（默认单行紧凑输出） |
+| `lrcBilingualMode` | `LRCBilingualExportMode` | `.sameTimestamp` | LRC/LRC-A2 译文模式：`.sameTimestamp` 或 `.omitTranslations` |
+| `lrcTimestampPrecision` | `LRCTimestampPrecision` | `.milliseconds` | LRC/LRC-A2 时间精度：`.milliseconds`（3 位）或 `.centiseconds`（2 位） |
+
+### 错误类型
+
+#### `LyricsFormatError`
+
+| 枚举值 | 触发条件 | 处理建议 |
+|---|---|---|
+| `.emptyInput` | 输入字节为空或文本仅含空白 | 跳过解析或提示无歌词 |
+| `.inputTooLarge(byteCount:limit:)` | 输入超过 `maxInputBytes` | 拒绝超大异常文件，或在可信来源下调高 `maxInputBytes` |
+| `.unreadableEncoding` | UTF-8/UTF-16/GB18030/Big5/Shift_JIS/EUC-KR 均无法解码 | 检查文件是否为二进制损坏数据或加密载荷 |
+| `.missingTimeline` | 文本不含任何可识别的时间标签（纯文本歌词） | 按无时间轴静态歌词展示，不进入同步管线 |
+| `.unrecognizedFormat` | 文本包含时间标签，但不符合 8 种已知格式 | 检查输入格式或通过 `LyricsParseOptions.format` 显式指定 |
+| `.emptyLyrics` | 非 TTML 格式解析后无任何有效歌词行 | 视为无可用歌词（注：TTML 允许空 `<body>` 文档） |
+| `.ttmlDecoding(TTMLDecodingError)` | TTML XML 或时间解析失败 | 检查底层 `TTMLDecodingError` |
+| `.unsupportedExportFormat(LyricsFormat)` | 请求不支持的导出目标 | 仅支持 `LyricsExportFormat` 中的 `.ttml`、`.lrc`、`.lrcA2` |
+
+#### `TTMLDecodingError`
+
+| 枚举值 | 触发条件 |
+|---|---|
+| `.inputTooLarge(byteCount:limit:)` | XML 字节数超过 `maximumInputBytes` |
+| `.nestingTooDeep(limit:)` | XML 元素嵌套超过 `maximumElementDepth` |
+| `.externalEntitiesDisallowed` | 包含 `<!DOCTYPE` 或外部/内部实体声明（安全防护，禁止 XXE） |
+| `.invalidXML(String)` | XML 语法错误或标签未闭合 |
+| `.unexpectedRoot(String)` | 根元素不是标准 TTML 命名空间下的 `<tt>`（`.w3cRelative` 下同时禁止无命名空间时间节点） |
+| `.missingBody` | 缺少 `<body>` 元素 |
+| `.invalidTiming(String)` | 时间格式非法、不支持非 `media` 的 `timeBase`、`end < begin`（AMLL 下超过 50 ms 倒置）或非空行缺少 `end`/`dur` |
+
+## 平台差异与常见问题
+
+`MelismaFormats` 仅使用 Foundation 与 CoreFoundation 编码转换表，在 macOS、iOS 与 iPadOS 上无平台 API 差异，也不需要任何图形或音频框架权限。
+
+### 纯音乐文件没有抛出错误，但 `groups` 为空
+
+在 `.playback` 配置下，`LyricsCleaner` 检测到纯音乐占位行（如“纯音乐，请欣赏”）且 `dropInstrumentalPlaceholder == true` 时，会清空 `document.groups` 并设置 `result.cleanReport.isInstrumentalPlaceholder = true`，不会抛出 `.emptyLyrics`。播放器应先检查 `cleanReport.isInstrumentalPlaceholder` 再决定是否显示纯音乐状态。
+
+### 转换后歌词整体提前或延后了几百毫秒
+
+检查源 LRC 是否包含 `[offset:...]` 标签。默认 `.standard` 与 `.playback` 都会应用 `[offset:]` 并移除该键。如果上游服务已经提前按 `[offset:]` 平移过时间戳却仍保留了原标签，再次应用会导致双重偏移；此时将 `repair.applyOffsetMetadata` 设为 `false`。
+
+### 同时间戳双语 LRC 没有折叠为译文层
+
+`BilingualLineFolder` 要求成对行至少占全部去重时间戳的 50% 且至少 2 对，且不能有任何时间戳出现 3 行以上。如果文件中混入了三行同时间戳（如原文 + 译文 + 音译）或只有极少数几行带译文，折叠不会触发；此类文件应拆分为独立 `LyricsSideTrackInput` 合并，或手动检查输入格式。
+
+### W3C 标准 TTML 解析后时间戳全错
+
+默认 `ttmlProfile` 为 `.amllAbsolute`（每个元素的 `begin`/`end` 视为媒体绝对时间）。如果来源是按 W3C TTML 规范编写、子元素时间相对于父级 `<div>`/`<p>` 偏移的字幕文件，需显式设置 `parse.ttmlProfile = .w3cRelative`。
+
+### 含 `<!DOCTYPE>` 的 XML 抛出 `.externalEntitiesDisallowed`
+
+`TTMLDecoder` 禁用外部实体解析并主动拦截 `<!DOCTYPE` 声明以防止 XML 实体注入。规范的 AMLL 与 Apple Music TTML 歌词文件不需要 `DOCTYPE`；导入第三方带 `DOCTYPE` 的旧文件前需在调用方预先剥离声明头。

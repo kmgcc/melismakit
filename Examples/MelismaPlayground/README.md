@@ -1,6 +1,6 @@
 # MelismaPlayground
 
-Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, iPadOS 18+) for the MelismaKit 1.0 suite (`MelismaModel`, `MelismaKit`, `MelismaFormats`, `MelismaBackground`, `MelismaControls`).
+Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, iPadOS 18+) for the MelismaKit 1.0 suite (`MelismaModel`, `MelismaKit`, `MelismaFormats`, `MelismaBackground`, `MelismaControls`, `MelismaStage`).
 
 ## Pages
 
@@ -8,7 +8,7 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 2. **Formats** — Multi-format auto-detection (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`), interactive Repair/Clean pipeline toggles, `isOpen` / `isEndEstimated` audit inspector, lossless/lossy export diagnostics, and one-click live handoff into the Lyrics page.
 3. **Controls** — `TransportControls`, `PlayPauseButton`, and `SkipButton` interactive stage with `ControlMetrics`, `ControlBlendMode`, tint colors, Reduce Motion override, 100 ms rapid-reversal test, and 80 ms main-thread hitch simulator.
 4. **Background** — Live `MelismaBackdropView` parameter grading, 4 curated contrast/readability cover presets (including pure white), local cover import, and 4-band `BackdropAudioEnergy` testing. Live band energy reaches the backdrop through `audioEnergyProvider`, which the view samples on every rendered frame.
-5. **Now Playing** — Full integrated player mockup combining fluid backdrop, zero-redraw `LyricsPlayer(controller:)`, transport controls, long-press lyric preview, and `onOutroStateChange` outro presentation.
+5. **Now Playing** — Full integrated player combining `MelismaStage` single-canvas backdrop + lyrics (or standalone `LyricsPlayer(controller:)`), `TransportControls`, live lyrics inspector, long-press lyric preview, and `onOutroStateChange` outro presentation.
 
 ## Performance HUD
 

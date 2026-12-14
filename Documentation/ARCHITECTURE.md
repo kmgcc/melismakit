@@ -10,8 +10,8 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 | `MelismaTTML` | 内部目标，TTML 解码 |
 | `MelismaKit` | 计时预处理、时间线、Core Text 排版、字形图集、Metal 渲染、动效、交互与公共 API |
 | `MelismaBackground` | 独立的流动背景视图与可复用的 `BackdropRenderPass` |
-| `MelismaStage` | 背景与歌词共享一个 `CAMetalLayer` 与一条命令流的合体舞台 |
-| `MelismaFormats` | LRC / YRC / QRC / Lyricify 等格式的解析、清洗与导出 |
+| `MelismaStage` | 背景与歌词共享一个 `CAMetalLayer` 与一条命令流的合体舞台（支持声明式与控制器两种入口） |
+| `MelismaFormats` | LRC / YRC / QRC / Lyricify / TTML 等格式的解析、修复、清洗、合并、导出与一步转换（`LyricsConverter`） |
 | `MelismaControls` | 播放控制按钮 |
 | `MelismaKitDemo` | macOS AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱样本 |
 | `MelismaKitProbe` | 确定性渲染探针，输出帧耗时、缓存统计与离线截图 |
@@ -98,11 +98,11 @@ GroupNode
 | 渲染环节 | 实现 |
 |---|---|
 | 字形绘制 | Core Text 光栅化成 8 位单通道掩膜，按行装箱进 `.r8Unorm` 图集；按连续的图集页分批实例化绘制 |
-| 逐字扫亮与墨水 | 片元着色器按 `smoothstep`（平滑）或 `step`（离散）解析合成两层墨色，颜色在构建实例时从 sRGB / Display P3 转到线性扩展 sRGB |
+| 逐字扫亮与墨水 | 片元着色器按 `smoothstep`（平滑）或 `step`（离散）解析合成两层墨色，并对歌词视口上下边缘应用独立不透明度羽化；颜色在构建实例时从 sRGB / Display P3 转到线性扩展 sRGB |
 | 非焦点行景深模糊 | 逐行裁出字形和滤波边缘，复用稳定行结果，其他行做可分离高斯；半径大时降到 1/2 或 1/4 分辨率计算，合成时双线性放大，所有行在同一画布通道合成 |
 | 长音重音辉光 | 局部多尺度滤波重建光晕，随后合成到画布 |
 | 悬停底板与间奏三点 | 解析 SDF（圆角矩形、圆形），与歌词同一条命令流结束 |
-| 平台交互 | macOS：鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制；iOS：拖拽与惯性甩动、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
+| 平台交互 | macOS：鼠标悬停去模糊、滚轮浏览、右键菜单、浮层指针抑制；iOS：原生 `UIScrollView` 惯性滚动与回弹、点击圆角反馈、`UIContextMenuInteraction` / `onLongPress` |
 
 ## 4. 动效状态机
 

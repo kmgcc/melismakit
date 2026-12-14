@@ -27,7 +27,7 @@ struct PlayerPanel: View {
 }
 ```
 
-同一份文档可多处共享；同时显示的两个视图请使用两个控制器。完整示例见[接入指南](Documentation/INTEGRATION.md)和[独立 Swift 6 客户端](Examples/ConsumerSmoke)。
+同一份文档可多处共享；同时显示的两个视图请使用两个控制器。完整示例见[歌词渲染指南](Documentation/LYRICS.md)、[播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md)和[独立 Swift 6 客户端](Examples/ConsumerSmoke)。
 
 ## 2. 播放和回调
 

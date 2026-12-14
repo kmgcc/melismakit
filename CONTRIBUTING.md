@@ -128,6 +128,6 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 
 ## 8. 文档入口
 
-- 使用与接入：[README](README.md)、[接入指南](Documentation/INTEGRATION.md)、[配置参考](Documentation/CONFIGURATION.md)
+- 使用与接入：[README](README.md)、[快速开始](Documentation/GETTING_STARTED.md)、[歌词渲染指南](Documentation/LYRICS.md)、[配置参考](Documentation/CONFIGURATION.md)
 - 架构与维护：[架构](Documentation/ARCHITECTURE.md)、[性能与基准](Documentation/PERFORMANCE.md)、[测试指南](Documentation/TESTING.md)
 - 许可与归属：[LICENSE](LICENSE)、[NOTICE](NOTICE)
