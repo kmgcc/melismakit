@@ -2,14 +2,15 @@
 """Validate local Markdown links and images in public documentation.
 
 External URLs are intentionally not fetched in CI. The check covers relative
-files, directory links, and headings in Markdown files outside generated or
-historical-only directories.
+files, directory links, and headings/anchors in Markdown files outside
+generated or historical-only directories.
 """
 
 from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -20,6 +21,7 @@ HTML_RE = re.compile(r"""<(?:img|a)\b[^>]*\b(?:src|href)=["']([^"']+)["']""", re
 REF_RE = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.M)
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$", re.M)
 HTML_ANCHOR_RE = re.compile(r"""<a\b[^>]*\bid=["']([^"']+)["']""", re.I)
+FENCE_RE = re.compile(r"^(?:```|~~~).*?^(?:```|~~~)\s*$", re.M | re.S)
 
 
 def markdown_files() -> list[Path]:
@@ -40,13 +42,18 @@ def markdown_files() -> list[Path]:
     return sorted({p for p in files if not any(part in SKIP_DIRS for part in p.relative_to(ROOT).parts)})
 
 
+def strip_fences(text: str) -> str:
+    return FENCE_RE.sub("", text)
+
+
 def github_slug(heading: str) -> str:
     heading = re.sub(r"`([^`]*)`", r"\1", heading)
     heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
     heading = heading.strip().lower()
     out = []
     for ch in heading:
-        if ch.isalnum() or ch in {"-", "_"} or ord(ch) > 127:
+        category = unicodedata.category(ch)
+        if ch in {"-", "_"} or category.startswith(("L", "N")):
             out.append(ch)
         elif ch.isspace():
             out.append("-")
@@ -54,7 +61,7 @@ def github_slug(heading: str) -> str:
 
 
 def anchors(path: Path) -> set[str]:
-    text = path.read_text(encoding="utf-8")
+    text = strip_fences(path.read_text(encoding="utf-8"))
     result = set()
     seen: dict[str, int] = {}
     for match in HEADING_RE.finditer(text):
@@ -67,12 +74,22 @@ def anchors(path: Path) -> set[str]:
 
 
 def targets(text: str) -> list[str]:
-    text = re.sub(r"^```.*?^```\s*$", "", text, flags=re.M | re.S)
+    text = strip_fences(text)
     text = re.sub(r"`[^`]*`", "", text)
     found = [m.group(1) for m in LINK_RE.finditer(text)]
     found += HTML_RE.findall(text)
     found += REF_RE.findall(text)
-    return [t.strip().strip("<>") for t in found]
+    cleaned = []
+    for raw in found:
+        raw = raw.strip()
+        if not raw:
+            continue
+        if raw.startswith("<") and ">" in raw:
+            raw = raw[1 : raw.index(">")]
+        elif any(ch.isspace() for ch in raw):
+            raw = raw.split()[0]
+        cleaned.append(raw)
+    return cleaned
 
 
 def main() -> int:
@@ -87,8 +104,9 @@ def main() -> int:
             if not target:
                 continue
             checked += 1
-            raw_path, _, fragment = target.partition("#")
+            raw_path, _, raw_fragment = target.partition("#")
             path_part = urllib.parse.unquote(raw_path.split("?", 1)[0])
+            fragment = urllib.parse.unquote(raw_fragment)
             target_path = source if not path_part else (source.parent / path_part).resolve()
             try:
                 target_path.relative_to(ROOT.resolve())

@@ -112,6 +112,8 @@ jobs:
     name: API compatibility
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      API_BASELINE_REF: ${{ vars.API_BASELINE_REF }}
     steps:
       - name: Check out source with tags
         uses: actions/checkout@v4
@@ -133,6 +135,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify Metal availability
+        run: |
+          set -euo pipefail
+          xcrun swift -e 'import Metal; import Foundation; guard MTLCreateSystemDefaultDevice() != nil else { FileHandle.standardError.write(Data("Metal device unavailable; run MelismaKitProbe on a Metal-capable Mac.\n".utf8)); exit(1) }'
       - name: Validate version and changelog
         shell: bash
         env:
@@ -159,3 +165,16 @@ jobs:
           test -s "$OUTPUT/frame.png"
           test -s "$OUTPUT/trace.json"
           test -s "$OUTPUT/timing.json"
+      - name: Upload release verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-evidence
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/bench.json
+            ${{ runner.temp }}/probe.json
+            ${{ runner.temp }}/melismakit-probe/frame.png
+            ${{ runner.temp }}/melismakit-probe/trace.json
+            ${{ runner.temp }}/melismakit-probe/timing.json

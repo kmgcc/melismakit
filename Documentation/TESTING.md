@@ -115,7 +115,7 @@ CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能�
 - **`macOS`**：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查和独立 Swift 6 客户端 Release 构建。
 - **`iOS`**：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。
 - **`API compatibility`**：拉取完整标签历史，从最新 stable 标签比较六个公开产物的 API。
-- **`Release candidate`**：仅在 `v*` 标签或手工 dispatch 时运行；校验版本与 CHANGELOG、执行 Release 构建、性能阈值门禁和确定性渲染探针。
+- **`Release candidate`**：仅在 `v*` 标签或手工 dispatch 时运行；先确认 Metal 可用（不可用时直接失败，需在有 Metal 的机器上运行），再校验版本与 CHANGELOG、执行 Release 构建、性能阈值门禁和确定性渲染探针，并上传 JSON 与渲染证据。
 
 `Release candidate` 中的性能门禁只拦截数量级回退，不能替代真机 `--gpu` / `--present` 测量；常规 PR 的性能改动仍需在本地附上同环境前后数据。模拟器、离屏渲染与 CI 均不能替代 [正式版硬件验收](#hardware)。
 

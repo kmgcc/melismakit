@@ -45,7 +45,7 @@ PR 需要标明公开 API 影响。破坏性变更附迁移示例，并且只进
 bash script/check_api_compatibility.sh
 ```
 
-CI 的 `API compatibility` 检查运行同一命令并输出每个公开产物的结果。开发下一个 MAJOR 时，维护者可用 `API_BASELINE_REF=<上一个主版本最新标签>` 指定对照基线，并在 PR 中保留完整差异与迁移说明；1.x 的常规 PR 不应绕过该检查。
+CI 的 `API compatibility` 检查运行同一命令并输出每个公开产物的结果。标签推送时会排除当前稳定标签，改用上一个 stable 标签；没有更早的稳定标签时跳过并在日志中说明。开发下一个 MAJOR 时，维护者可通过 CI 的仓库 Actions variable `API_BASELINE_REF` 传入上一个主版本的最新标签，并在 PR 中保留完整差异与迁移说明；普通的 1.x 开发应保持该变量未设置，不能用跳过检查绕过兼容性要求。
 
 ## 发布流程
 

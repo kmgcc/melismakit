@@ -50,9 +50,11 @@ def main() -> int:
         version = args.tag[1:]
         tag_ref = f"refs/tags/{args.tag}"
         try:
-            run("git", "rev-parse", "-q", "--verify", tag_ref)
+            tag_type = run("git", "cat-file", "-t", tag_ref)
         except subprocess.CalledProcessError:
             fail(f"{args.tag} does not exist")
+        if tag_type != "tag":
+            fail(f"{args.tag} must be an annotated tag")
         if os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF") != tag_ref:
             fail(f"workflow ref does not match {args.tag}")
         if args.require_main:
