@@ -259,6 +259,7 @@ struct NowPlayingStage: View {
 
 ## 使用 MelismaKit 的项目
 
+- **[Muci](https://player.kmgccc.cn)**（[GitHub](https://github.com/kmgcc/Muci)）：面向 macOS 的原生本地音乐播放器，使用 MelismaKit 驱动逐字歌词、流动封面背景与播放控件。
 - **[MeloX](https://melox.luoxe.cn)**（[GitHub](https://github.com/youshen2/MeloX)）：面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。
 
 如果你的开源或商业应用使用了 MelismaKit，可以通过 Pull Request 或 Issue 提交项目名称、链接与使用模块说明。

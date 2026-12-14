@@ -259,6 +259,7 @@ Most deep-dive module guides are currently maintained in Chinese, with bilingual
 
 ## Projects Using MelismaKit
 
+- **[Muci](https://player.kmgccc.cn)** ([GitHub](https://github.com/kmgcc/Muci)): Native local music player for macOS powered by MelismaKit for word-timed lyrics, fluid cover backdrops, and transport controls.
 - **[MeloX](https://melox.luoxe.cn)** ([GitHub](https://github.com/youshen2/MeloX)): Native third-party NetEase Cloud Music client for iOS and macOS using MelismaKit for word-timed lyrics rendering.
 
 If your app ships with MelismaKit, open a pull request or issue with the project name, URL, and modules used.
