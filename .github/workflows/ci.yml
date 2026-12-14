@@ -108,10 +108,12 @@ jobs:
             ${{ runner.temp }}/MelismaKit.xcresult
       - name: Compile standalone Swift 6 consumer for iOS
         working-directory: Examples/ConsumerSmoke
+        # Library targets are already built with warnings-as-errors above.
+        # Xcode adds -suppress-warnings to local SwiftPM dependencies, which
+        # conflicts with a global SWIFT_TREAT_WARNINGS_AS_ERRORS override.
         run: >-
           xcodebuild build -scheme ConsumerSmoke -configuration Release
           -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO
-          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 
   release-candidate:
     name: Release candidate
