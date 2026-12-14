@@ -71,7 +71,7 @@ Pure Foundation implementation with no UI framework or GPU dependencies, suitabl
 - **Toolchain**: Swift 6.1+ (package builds in Swift 5 language mode)
 - **Graphics**: Metal is required for `MelismaKit`, `MelismaBackground`, and `MelismaStage`. `MelismaControls` uses Core Animation only. `MelismaModel` and `MelismaFormats` depend only on Foundation and require no GPU.
 
-This documentation targets the **MelismaKit 1.0** release. For the previous release line, see [v0.5.2](https://github.com/kmgcc/melismakit/tree/v0.5.2). For upgrade instructions from 0.5.x, see [MIGRATION.md](MIGRATION.md).
+This documentation targets **MelismaKit 1.0**.
 
 ### Swift Package Manager
 
@@ -253,7 +253,6 @@ Most deep-dive module guides are currently maintained in Chinese, with bilingual
 | Engineering | [ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
 | Engineering | [PERFORMANCE.md](Documentation/PERFORMANCE.md) | GPU/CPU frame budgets, benchmark methodology, and local regression checks |
 | Engineering | [TESTING.md](Documentation/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
-| Upgrade | [MIGRATION.md](MIGRATION.md) | Breaking changes and migration mapping from 0.5.x to 1.0 |
 | Releases | [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
 
 ## Projects Using MelismaKit

@@ -10,8 +10,6 @@
 - **工具链**：Swift 6.1+（Xcode 16.3+）
 - **图形与框架**：歌词与背景渲染依赖 Metal；播放控件依赖 Core Animation；多格式解析与数据模型仅依赖 Foundation。
 
-从 0.5.x 升级的项目请先查阅 [迁移指南](../MIGRATION.md)。
-
 ## 1. 安装依赖
 
 ### 使用 Swift Package Manager

@@ -2,7 +2,7 @@
 
 `LyricsConfiguration` 是 `Sendable`、`Codable` 值类型，用于配置 `LyricsPlayer`、`MelismaStage` 和 `LyricsView` 的字体、排版、外观、动画、效果、内容、行为和性能。构建默认实例后修改所需字段，再整体传入视图或赋给 `LyricsView.configuration`。
 
-所有时长单位为秒，布局尺寸与半径单位为点（pt）。可选字段为 `nil` 时由组件按当前视口或平台规则解析；数值超出有效范围或为非有限值（`NaN` / `infinity`）时在渲染前自动钳位或回退到默认值。从旧版升级请查阅[迁移表](../MIGRATION.md)，歌词模块接入与生命周期说明见[歌词组件指南](./LYRICS.md)。
+所有时长单位为秒，布局尺寸与半径单位为点（pt）。可选字段为 `nil` 时由组件按当前视口或平台规则解析；数值超出有效范围或为非有限值（`NaN` / `infinity`）时在渲染前自动钳位或回退到默认值。歌词模块接入与生命周期说明见[歌词组件指南](./LYRICS.md)。
 
 ```swift
 import MelismaKit

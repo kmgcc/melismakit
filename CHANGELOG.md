@@ -6,10 +6,10 @@
 
 ## [1.0.0] - 2026-12-14
 
-### 1.0 迁移要点
+### 1.0 核心架构与接口变更
 
 - 破坏性变更：移除 `MelismaKitSwiftUI`。SwiftUI、AppKit、UIKit 共用 `MelismaKit`，原挂载层由 `LyricsPlayer` 和 `LyricsController` 替代。点击回调改用 `onLineTap`，长按事件使用 `group` 与 `seekTime`。
-- 文档采用可选 `sourceID`、结构化诊断及独立的音频时长，配置划分为八组。TTML 解码错误类型改为 `TTMLDecodingError`。完整字段对照及缓存升级见[迁移指南](MIGRATION.md)。
+- 文档采用可选 `sourceID`、结构化诊断及独立的音频时长，配置划分为八组。TTML 解码错误类型改为 `TTMLDecodingError`。
 - 公开库共六个：`MelismaKit`、`MelismaModel`、`MelismaFormats`、`MelismaBackground`、`MelismaControls` 和 `MelismaStage`。多格式管线提供解析、修复、清洗、合并与导出。`MelismaTTML` 为内部共享目标。
 - 倍速播放请在每次 `synchronize` 时提供 `rate:`。补全音频时长可用 `setMediaDuration(_:)`。控制器重新挂载时恢复最近状态；同时显示多个画面请分别持有控制器。
 

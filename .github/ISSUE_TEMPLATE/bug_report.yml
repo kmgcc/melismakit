@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: MelismaKit 版本
-      description: 例如 0.5.2，或 commit SHA
+      description: 例如 1.0.0，或 commit SHA
     validations:
       required: true
 

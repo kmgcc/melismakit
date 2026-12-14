@@ -15,7 +15,7 @@
 <!-- 实际运行的命令与结果。 -->
 
 - [ ] macOS：`swift build --configuration debug -Xswiftc -warnings-as-errors` 与 `swift test --configuration debug`
-- [ ] iOS：`xcodebuild build -scheme MelismaKit / MelismaKitSwiftUI -destination 'generic/platform=iOS'` 与模拟器测试（如涉及共享/iOS 路径）
+- [ ] iOS：`xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS'` 与模拟器测试（如涉及共享/iOS 路径）
 - [ ] 视觉/动效改动附截图或录屏
 - [ ] 性能改动附同环境基准前后数字
 - [ ] 已同步更新相关文档与 `CHANGELOG.md`（如适用）

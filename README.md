@@ -73,7 +73,7 @@
 - **工具链**：Swift 6.1+（Package 使用 Swift 5 语言模式）
 - **图形要求**：`MelismaKit`、`MelismaBackground`、`MelismaStage` 渲染需要 Metal 设备；`MelismaControls` 仅依赖 Core Animation；`MelismaModel` 与 `MelismaFormats` 仅依赖 Foundation，无需 GPU。
 
-当前文档面向 **MelismaKit 1.0** 目标发布版本。旧版用户请参阅 [v0.5.2 文档](https://github.com/kmgcc/melismakit/tree/v0.5.2)，从 0.5.x 升级请参阅 [迁移指南](MIGRATION.md)。
+当前文档面向 **MelismaKit 1.0**。
 
 ### Swift Package Manager
 
@@ -255,7 +255,6 @@ struct NowPlayingStage: View {
 | 工程 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线、图集与缓存设计 |
 | 工程 | [性能与基准](Documentation/PERFORMANCE.md) | 渲染耗时指标、离屏/窗口基准与本地回归方法 |
 | 工程 | [测试指南](Documentation/TESTING.md) | 单元测试、渲染探针与像素一致性校验流程 |
-| 升级 | [迁移指南](MIGRATION.md) | 从 0.5.x 升级至 1.0 的破坏性变更与对照表 |
 | 版本 | [变更记录](CHANGELOG.md) | 各版本功能变更与修复历史 |
 
 ## 使用 MelismaKit 的项目

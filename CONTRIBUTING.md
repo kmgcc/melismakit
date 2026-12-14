@@ -120,7 +120,7 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 发布由维护者执行：
 
 1. 确认候选提交工作树干净，macOS / iOS 的 CI 与外部客户端编译均通过，检查跳过的用例并完成[真机验收](Documentation/TESTING.md#hardware)。
-2. 对照[兼容边界](Documentation/ARCHITECTURE.md)审查公开符号差异，核对迁移指南、默认值、系统要求、NOTICE 与安装示例。新主版本发布前，在迁移分支验证既有下游应用。
+2. 对照[兼容边界](Documentation/ARCHITECTURE.md)审查公开符号差异，核对默认值、系统要求、NOTICE 与安装示例。
 3. 确定版本号与发布日期，整理 `CHANGELOG.md` 和 README 的版本规则；正式发布前不要宣称对应标签已存在。
 4. 将已验证的候选更改合入发布分支，复查最终提交的两端 CI，确认授权后才由维护者创建 `vX.Y.Z` annotated tag 并发布 Release。
 

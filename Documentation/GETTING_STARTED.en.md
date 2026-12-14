@@ -10,8 +10,6 @@ This guide walks through installing MelismaKit 1.0 on macOS 15+, iOS 18+, and iP
 - **Toolchain**: Swift 6.1+ (Xcode 16.3+)
 - **Graphics and frameworks**: Lyrics and backdrop rendering require Metal; transport controls require Core Animation only; lyric parsing and data models depend on Foundation only.
 
-If you are upgrading from 0.5.x, read [MIGRATION.md](../MIGRATION.md) first.
-
 ## 1. Installation
 
 ### Swift Package Manager

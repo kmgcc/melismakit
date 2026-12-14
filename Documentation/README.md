@@ -2,13 +2,12 @@
 
 本索引汇总 MelismaKit 1.0 全部公开文档，按入门、模块指南、播放集成与工程参考分类。目标支持平台为 macOS 15+、iOS 18+ 与 iPadOS 18+（Swift 6.1+ 工具链）。
 
-## 入门与迁移
+## 入门
 
 | 文档 | 内容 |
 |---|---|
 | [项目主页 (README)](../README.md) / [English](../README.en.md) | 工具包定位、效果预览、模块总览与最小示例 |
 | [快速开始](GETTING_STARTED.md) / [Getting Started (EN)](GETTING_STARTED.en.md) | SwiftPM 与 Xcode 安装、按场景选模块、首个 SwiftUI 接入与常见排障 |
-| [迁移指南](../MIGRATION.md) | 从 0.5.x 升级至 1.0 的依赖、视图、事件、模型与配置变更对照 |
 
 ## 模块指南
 
