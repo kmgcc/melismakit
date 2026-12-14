@@ -26,7 +26,7 @@ MelismaKit 的 Issue、Pull Request、代码评审和其他项目协作空间，
 
 ## 举报
 
-请通过 GitHub 联系维护者 [@kmgcc](https://github.com/kmgcc)，或发送邮件至 `kmgccc@outlook.com`。不要在公开 Issue 中披露事件涉及的个人信息或敏感材料。举报会被保密处理，只与必要的处理人共享。
+请通过 GitHub 联系维护者 [@kmgcc](https://github.com/kmgcc)；需要私密提交时，可使用仓库的[私密报告入口](https://github.com/kmgcc/melismakit/security/advisories/new)并在标题注明“行为准则”。不要在公开 Issue 中披露事件涉及的个人信息或敏感材料。举报会被保密处理，只与必要的处理人共享。
 
 ## 来源
 
