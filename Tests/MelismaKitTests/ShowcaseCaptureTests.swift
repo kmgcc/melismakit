@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 import XCTest
 @testable import MelismaKit
 
-/// Renders the README media: a playback frame sequence (turned into a GIF by
-/// `script/showcase/make.sh`) and the feature stills. Skipped unless
+/// Renders the README media inputs: a playback frame sequence and feature
+/// stills for the maintainer's media pipeline. Skipped unless
 /// `MELISMA_CAPTURE_DIR` is set (`TEST_RUNNER_MELISMA_CAPTURE_DIR` through
 /// xcodebuild), so it never runs in CI.
 @MainActor
@@ -37,9 +37,9 @@ final class ShowcaseCaptureTests: XCTestCase {
         return view
     }
 
-    /// The lyric surface exported by the Metal renderer at `scale`.
-    /// `script/showcase` composites it over frames of AMLL's mesh-gradient
-    /// background.
+    /// The lyric surface exported by the Metal renderer at `scale`. The
+    /// maintainer's media pipeline composites it over backdrop frames outside
+    /// this test.
     private func image(of view: LyricsView, scale: Double) throws -> CGImage {
         try XCTUnwrap(view.snapshotImage(scale: scale))
     }
