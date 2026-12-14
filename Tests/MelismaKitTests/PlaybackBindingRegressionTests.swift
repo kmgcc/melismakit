@@ -144,10 +144,11 @@ final class PlaybackBindingRegressionTests: XCTestCase {
 
     #if os(iOS)
     @MainActor
-    func testFollowSeekClearAndInstallCancelFling() {
+    func testFollowSeekClearAndInstallCancelFling() throws {
         let view = surface()
         let doc = document("A")
         view.install(document: doc, hostTime: 0)
+        let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? LyricsScrollView }.first)
         let actions: [() -> Void] = [
             { view.followCurrentLyrics() },
             { view.synchronize(time: 20, playing: false, seek: true, hostTime: 1) },
@@ -155,13 +156,65 @@ final class PlaybackBindingRegressionTests: XCTestCase {
             { view.clear(hostTime: 1) }
         ]
         for action in actions {
-            view.scroll(by: 10, hostTime: 1)
-            view.finishPan(velocity: 500, at: 1)
+            scroll.scrollViewWillBeginDragging(scroll)
+            scroll.contentOffset.y = 10
+            scroll.scrollViewDidEndDragging(scroll, willDecelerate: true)
+            XCTAssertTrue(scroll.ownsOffset)
             XCTAssertFalse(view.isFollowing)
             action()
-            view.advanceFling(1.02)
+            XCTAssertFalse(scroll.ownsOffset)
+            scroll.scrollViewDidScroll(scroll)
             XCTAssertTrue(view.isFollowing)
         }
+    }
+
+    @MainActor
+    func testUIKitOverscrollMovesMetalRowsAtBothEndsAndSurvivesRender() throws {
+        let view = surface()
+        let lines = (0..<24).map { i in
+            LyricGroup(main: LyricLine(range: .init(Double(i), Double(i+1)), text: "Row " + String(i)))
+        }
+        view.install(document: LyricsDocument(groups: lines), time: 12, hostTime: 0)
+        let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? LyricsScrollView }.first)
+        XCTAssertTrue(scroll.bounces && scroll.alwaysBounceVertical)
+        XCTAssertGreaterThan(scroll.contentOffset.y, 0)
+        let end = scroll.contentSize.height - scroll.bounds.height
+        XCTAssertGreaterThan(end, scroll.contentOffset.y)
+        var phases: [LyricsScrollPhase] = []
+        view.onUserScroll = { phases.append($0.phase) }
+        for (edge, pull) in [(0.0, -38.0), (end, 38.0)] {
+            phases.removeAll()
+            scroll.scrollViewWillBeginDragging(scroll)
+            scroll.contentOffset.y = edge
+            let atEdge = view.render(at: 1).groups[12].y
+            scroll.contentOffset.y = edge + pull
+            let outside = view.render(at: 1.1).groups[12].y
+            XCTAssertEqual(outside, atEdge - pull, accuracy: 0.1)
+            scroll.scrollViewDidEndDragging(scroll, willDecelerate: true)
+            scroll.contentOffset.y = edge + pull / 2
+            XCTAssertEqual(view.render(at: 1.2).groups[12].y, atEdge - pull / 2, accuracy: 0.1)
+            scroll.contentOffset.y = edge
+            scroll.scrollViewDidEndDecelerating(scroll)
+            XCTAssertEqual(view.render(at: 1.3).groups[12].y, atEdge, accuracy: 0.1)
+            XCTAssertEqual(phases, [.began, .changed, .changed, .ended])
+            XCTAssertFalse(scroll.ownsOffset)
+        }
+    }
+
+    @MainActor
+    func testSeekInReleaseCallbackCancelsNativeScrollImmediately() throws {
+        let view = surface()
+        view.install(document: document("One"), hostTime: 0)
+        let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? LyricsScrollView }.first)
+        view.onUserScroll = { [weak view] event in
+            if event.phase == .ended { view?.followCurrentLyrics() }
+        }
+        scroll.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset.y = -60
+        scroll.scrollViewDidEndDragging(scroll, willDecelerate: true)
+        XCTAssertFalse(scroll.ownsOffset)
+        XCTAssertTrue(view.render(at: 1).following)
+        XCTAssertEqual(scroll.contentOffset.y, 0)
     }
     #endif
 }

@@ -263,14 +263,12 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var returnSpring: SpringParameters?
     private var hoverInside = false
 
-    private var panTranslation = 0.0
-    private var flingVelocity = 0.0
-    private var flingLastHost: Double?
     #if os(macOS)
     private var macScrollGestureActive = false
     private var macLongPressRecognizer: NSPressGestureRecognizer?
     #endif
     #if os(iOS)
+    private let touchScroll = LyricsScrollView()
     private let contextMenuDelegate = LyricsContextMenuDelegate()
     private var longPressRecognizer: UILongPressGestureRecognizer?
     #endif
@@ -572,7 +570,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
     private func resumeFollowing() {
         #if os(iOS)
-        stopFling()
+        touchScroll.cancelMotion()
         #endif
         interaction.resume()
     }
@@ -607,6 +605,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     }
 
     public func releaseRenderingResources() {
+        #if os(iOS)
+        touchScroll.cancelMotion()
+        #endif
         displayLink?.invalidate(); displayLink = nil
         surface?.releaseResources()
         groups.removeAll(); cache.removeAll(); layoutDirty = true
@@ -729,6 +730,10 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     #elseif os(iOS)
     public override func layoutSubviews() {
         super.layoutSubviews()
+        if touchScroll.frame.size != bounds.size {
+            touchScroll.cancelMotion()
+            touchScroll.frame = bounds
+        }
         guard bounds.size != lastSize else { return }
         if abs(bounds.width - lastSize.width) > 0.5 || groups.isEmpty {
             layoutDirty = true
@@ -740,6 +745,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     }
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        touchScroll.cancelMotion()
         setPointerInsideInternal(false, hostTime: CACurrentMediaTime())
         displayLink?.invalidate(); displayLink = nil
         observations.forEach(NotificationCenter.default.removeObserver); observations.removeAll()
@@ -766,6 +772,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             wake()
             return
         }
+        touchScroll.cancelMotion()
         setPointerInsideInternal(false, hostTime: CACurrentMediaTime())
         stopDisplayLink()
         renderQueue?.waitUntilIdle()
@@ -775,6 +782,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         didSet {
             guard isHidden != oldValue else { return }
             if isHidden {
+                touchScroll.cancelMotion()
                 setPointerInsideInternal(false, hostTime: CACurrentMediaTime())
                 stopDisplayLink()
                 renderQueue?.waitUntilIdle()
@@ -857,9 +865,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             return
         }
         let wasSeeking = seekPending
-        #if os(iOS)
-        advanceFling(now)
-        #endif
         render(at: now)
         if !backdropNeedsFrame
             && !clock.isPlaying
@@ -936,7 +941,12 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         if !automaticDisplayUpdates { glyphAtlas?.drain(budget: 0.0015) }
 
         let resumeDelay = configuration.resolvedBrowseResumeDelay
-        if interaction.update(now: now, allowAutoResume: !hoverInside, resumeDelay: resumeDelay) {
+        #if os(iOS)
+        let canResume = !hoverInside && !touchScroll.ownsOffset
+        #else
+        let canResume = !hoverInside
+        #endif
+        if interaction.update(now: now, allowAutoResume: canResume, resumeDelay: resumeDelay) {
             followPending = true
         }
         let snapshot = timeline.update(
@@ -1110,7 +1120,16 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             + (introInterlude ? gapHeight : 0)
         scrollBoundary.min = min(0, -anchorOffset)
         scrollBoundary.max = max(0, scrollBoundary.min, baseOrigin + (offsets.last ?? 0) - bounds.height / 2)
-        interaction.offset = max(scrollBoundary.min, min(scrollBoundary.max, interaction.offset))
+        // UIKit may be carrying a real overscroll past either end. Clamping
+        // here would erase its rubber band on the very next Metal frame.
+        #if os(iOS)
+        if !touchScroll.ownsOffset {
+            clampBrowseOffset()
+            touchScroll.synchronize(viewport: bounds, range: scrollBoundary.min...scrollBoundary.max, offset: interaction.offset)
+        }
+        #else
+        clampBrowseOffset()
+        #endif
         var origin = baseOrigin
         if configuration.layout.focusAnchor == .center { origin -= anchorHeight / 2 }
         if configuration.layout.focusAnchor == .bottom { origin -= anchorHeight }
@@ -2056,11 +2075,22 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
     public func scroll(by delta: Double, hostTime: Double = CACurrentMediaTime()) {
         guard delta.isFinite else { return }
+        #if os(iOS)
+        touchScroll.cancelMotion()
+        #endif
+        browse(by: delta, hostTime: hostTime, elastic: false)
+    }
+
+    private func clampBrowseOffset() {
+        interaction.offset = max(scrollBoundary.min, min(scrollBoundary.max, interaction.offset))
+    }
+
+    private func browse(by delta: Double, hostTime: Double, elastic: Bool) {
         setPointerInsideInternal(true, hostTime: hostTime)
         let oldOffset = interaction.offset
         interaction.scroll(delta, now: hostTime, timeline: timeline.snapshot)
         outroController.handleUserBrowse(now: hostTime, reduceMotion: effectiveReduceMotion)
-        interaction.offset = max(scrollBoundary.min, min(scrollBoundary.max, interaction.offset))
+        if !elastic { clampBrowseOffset() }
         let translation = oldOffset - interaction.offset
         for group in groups { group.y.translate(translation) }
         wake()
@@ -2380,14 +2410,38 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
     fileprivate func installTouchInteraction() {
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleHover(_:)))
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
         longPress.minimumPressDuration = 0.45
         longPress.isEnabled = onLongPress != nil
         tap.require(toFail: longPress)
         longPressRecognizer = longPress
-        addGestureRecognizer(tap); addGestureRecognizer(pan); addGestureRecognizer(hover); addGestureRecognizer(longPress)
+        addSubview(touchScroll)
+        tap.require(toFail: touchScroll.panGestureRecognizer)
+        addGestureRecognizer(tap); addGestureRecognizer(hover); addGestureRecognizer(longPress)
+        touchScroll.onBegin = { [weak self] in
+            guard let self else { return }
+            pressedIndex = nil
+            setPointerInsideInternal(true)
+            onUserScroll?(LyricsScrollEvent(phase: .began, delta: 0, offset: interaction.offset))
+        }
+        touchScroll.onOffset = { [weak self] offset, dragging in
+            guard let self, offset.isFinite else { return }
+            let delta = offset - interaction.offset
+            guard delta != 0 else { return }
+            browse(by: delta, hostTime: CACurrentMediaTime(), elastic: true)
+            if dragging {
+                onUserScroll?(LyricsScrollEvent(phase: .changed, delta: delta, offset: interaction.offset))
+            }
+        }
+        touchScroll.onRelease = { [weak self] in
+            guard let self else { return }
+            onUserScroll?(LyricsScrollEvent(phase: .ended, delta: 0, offset: interaction.offset))
+        }
+        touchScroll.onRest = { [weak self] in
+            self?.setPointerInsideInternal(false)
+            self?.wake()
+        }
         contextMenuDelegate.view = self
         addInteraction(UIContextMenuInteraction(delegate: contextMenuDelegate))
     }
@@ -2398,7 +2452,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         guard pointerRegionContains(point),
               let i = groupIndex(at: point),
               let event = makeLongPressEvent(forGroup: i) else { return }
-        stopFling()
+        touchScroll.cancelMotion()
         pressedIndex = nil
         if configuration.resolvedTapHighlight {
             tapFlashIndex = i
@@ -2416,7 +2470,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
               let i = groupIndex(at: point),
               let tapEvent = makeLineTapEvent(forGroup: i)
         else { return }
-        stopFling()
+        touchScroll.cancelMotion()
         pressedIndex = nil
         if configuration.resolvedTapHighlight, onLineTap != nil {
             tapFlashIndex = i
@@ -2428,28 +2482,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         wake()
     }
 
-    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-        let now = CACurrentMediaTime()
-        switch recognizer.state {
-        case .began:
-            pressedIndex = nil
-            stopFling(exitPointer: false)
-            panTranslation = 0
-            setPointerInsideInternal(true, hostTime: now)
-            onUserScroll?(LyricsScrollEvent(phase: .began, delta: 0, offset: interaction.offset))
-        case .changed:
-            let translation = recognizer.translation(in: self).y
-            let delta = -(translation - panTranslation)
-            scroll(by: delta, hostTime: now)
-            panTranslation = translation
-            onUserScroll?(LyricsScrollEvent(phase: .changed, delta: delta, offset: interaction.offset))
-        case .ended, .cancelled, .failed:
-            let velocity = -recognizer.velocity(in: self).y
-            finishPan(velocity: recognizer.state == .ended ? velocity : 0, at: now)
-        default: break
-        }
-    }
-
     @objc private func handleHover(_ recognizer: UIHoverGestureRecognizer) {
         let now = CACurrentMediaTime()
         switch recognizer.state {
@@ -2458,35 +2490,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         default:
             if hoverInside { setPointerInsideInternal(false, hostTime: now) }
         }
-    }
-
-    func finishPan(velocity: Double, at now: Double) {
-        // Arm inertia before notifying the host: a seek or follow from the
-        // ended callback must be able to cancel it synchronously.
-        if interaction.suspended, velocity.isFinite, abs(velocity) > 60 {
-            flingVelocity = velocity; flingLastHost = now; wake()
-        } else {
-            setPointerInsideInternal(false, hostTime: now)
-        }
-        onUserScroll?(LyricsScrollEvent(phase: .ended, delta: 0, offset: interaction.offset))
-    }
-
-    func advanceFling(_ now: Double) {
-        guard flingVelocity != 0, let last = flingLastHost else { return }
-        let dt = min(0.05, max(0, now - last))
-        flingLastHost = now
-        let before = interaction.offset
-        scroll(by: flingVelocity * dt, hostTime: now)
-        flingVelocity *= pow(0.998, dt * 1000)
-        if abs(flingVelocity) < 20 || (dt > 0 && abs(interaction.offset - before) < 0.01) {
-            stopFling()
-        }
-    }
-
-    private func stopFling(exitPointer: Bool = true) {
-        guard flingVelocity != 0 else { return }
-        flingVelocity = 0; flingLastHost = nil
-        if exitPointer { setPointerInsideInternal(false) }
     }
 
     fileprivate func copyableText(at point: CGPoint) -> String? {

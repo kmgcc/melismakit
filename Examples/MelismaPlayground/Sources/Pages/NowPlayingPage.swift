@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 struct NowPlayingPage: View {
     @Bindable var state: PlaygroundState
 
+    #if os(iOS)
+    @State private var showSettings = false
+    @State private var showCodeSheet = false
+    #endif
     @State private var showFolderImporter = false
     @State private var showLyricImporter = false
     @State private var showAudioImporter = false
@@ -17,8 +21,22 @@ struct NowPlayingPage: View {
 
     var body: some View {
         GeometryReader { proxy in
+            #if os(iOS)
+            let short = proxy.size.height < 560 && proxy.size.width > proxy.size.height
+            let wide = proxy.size.width >= 820 && proxy.size.height >= 680
+            #else
+            let short = false
             let wide = proxy.size.width >= 820
-            if wide {
+            #endif
+            if short {
+                HStack(spacing: 18) {
+                    VStack(spacing: 12) {
+                        compactHeader
+                        compactDeckFooter
+                    }.frame(width: min(proxy.size.width * 0.43, 320))
+                    lyricsColumn.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.padding(12)
+            } else if wide {
                 HStack(spacing: 36) {
                     leftDeckColumn
                         .frame(width: min(360, proxy.size.width * 0.38))
@@ -45,7 +63,32 @@ struct NowPlayingPage: View {
                         }
                 }
             }
+            #if os(iOS)
+            // Resolve the lyric anchor in the expanded canvas, leaving the
+            // controls and the touch viewport inside the safe area.
+            .ignoresSafeArea(.container, edges: .all)
+            #endif
         }
+        #if os(iOS)
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                LyricsInspectorView(state: state, showCodeSheet: $showCodeSheet)
+                    .navigationTitle("歌词设置")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showSettings = false }
+                        }
+                    }
+                    .sheet(isPresented: $showCodeSheet) {
+                        SwiftCodeExportSheet(configuration: state.lyricsConfiguration)
+                    }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+        #endif
         .environment(\.colorScheme, .dark)
         .sheet(
             isPresented: Binding(
@@ -160,6 +203,15 @@ struct NowPlayingPage: View {
                 metrics: .large
             )
 
+            #if os(iOS)
+            HStack(spacing: 12) {
+                settingsButton
+                Button("完整 Playground", systemImage: "square.grid.2x2") { state.selectedPage = .lyrics }
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            #endif
+
             FlowLayout(spacing: 8, lineSpacing: 6) {
                 Button("歌曲文件夹", systemImage: "folder") { showFolderImporter = true }
                 Button("歌词", systemImage: "doc.text") { showLyricImporter = true }
@@ -212,6 +264,15 @@ struct NowPlayingPage: View {
 
     // MARK: - Compact Layout
 
+    #if os(iOS)
+    private var settingsButton: some View {
+        Button("歌词设置", systemImage: "slider.horizontal.3") {
+            showSettings = true
+        }
+        .accessibilityIdentifier("lyrics-settings")
+    }
+    #endif
+
     private var compactHeader: some View {
         HStack(spacing: 12) {
             artworkCard(size: 52)
@@ -225,8 +286,23 @@ struct NowPlayingPage: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            #if os(iOS)
+            settingsButton.labelStyle(.iconOnly)
+                .foregroundStyle(.white)
+                .frame(minWidth: 44, minHeight: 44)
+            #endif
             Menu {
+                #if os(iOS)
+                Button("完整 Playground", systemImage: "square.grid.2x2") { state.selectedPage = .lyrics }
+                if !state.loadedSongFolders.isEmpty {
+                    Section("歌曲") {
+                        ForEach(state.loadedSongFolders) { item in
+                            Button(item.displayTitle) { state.selectSongFolderItem(item) }
+                        }
+                    }
+                }
+                #endif
                 Button("导入测试歌曲文件夹…", systemImage: "folder") { showFolderImporter = true }
                 Divider()
                 Button("导入歌词", systemImage: "doc.text") { showLyricImporter = true }

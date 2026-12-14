@@ -17,7 +17,11 @@ struct PlaygroundRootView: View {
 private struct PlaygroundWorkspace: View {
     @Bindable var state: PlaygroundState
     @State private var formatsInput = FormatsInput()
+    #if os(iOS)
+    @State private var showInspector = false
+    #else
     @State private var showInspector = true
+    #endif
     @State private var showCodeSheet = false
 
     #if os(iOS)
@@ -54,11 +58,18 @@ private struct PlaygroundWorkspace: View {
 
     var body: some View {
         Group {
-            if useCompactTabs {
+            #if os(iOS)
+            if state.selectedPage == .nowPlaying {
+                // The player owns the whole screen, including the home indicator.
+                NowPlayingPage(state: state)
+            } else if useCompactTabs {
                 compactTabShell
             } else {
                 splitViewShell
             }
+            #else
+            splitViewShell
+            #endif
         }
         .overlay(alignment: .top) {
             ZStack {
@@ -152,6 +163,8 @@ private struct PlaygroundWorkspace: View {
                 #if os(macOS)
                 .navigationTitle(state.selectedPage.rawValue)
                 .frame(minWidth: 450, maxWidth: .infinity, maxHeight: .infinity)
+                #else
+                .toolbar { inspectorToolbar }
                 #endif
         }
         .inspector(isPresented: inspectorPresentedBinding) {
@@ -166,18 +179,23 @@ private struct PlaygroundWorkspace: View {
                 .inspectorColumnWidth(min: 340, ideal: 382, max: 460)
             #endif
         }
-        .toolbar {
-            if pageHasInspector(state.selectedPage) {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showInspector.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "sidebar.right")
+        #if os(macOS)
+        .toolbar { inspectorToolbar }
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private var inspectorToolbar: some ToolbarContent {
+        if pageHasInspector(state.selectedPage) {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showInspector.toggle()
                     }
-                    .help(showInspector ? "隐藏参数面板" : "显示参数面板")
+                } label: {
+                    Label("参数面板", systemImage: "sidebar.right")
                 }
+                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
             }
         }
     }

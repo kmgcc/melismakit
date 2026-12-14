@@ -228,6 +228,8 @@ lyrics.onLineTap = { event in
 
 用户在歌词区域滚动（macOS 滚轮/触控板，iOS 拖拽与惯性甩动）时，视图会自动解除行模糊并暂停跟随；停止操作经过 `configuration.behavior.interaction.browseResumeDelay` 秒（默认 `4.0` 秒，`nil` 时不自动恢复）后回到播放行，也可由宿主随时调用 `followCurrentLyrics()` 立即恢复。
 
+iOS 上，`UIScrollView` 只处理手势与滚动物理，Metal 画布保持固定。手指拖过边界时，`event.offset` 可以暂时越过首尾行。`.ended` 表示手指松开或拖动取消，惯性和回弹期间不再发送 `.changed`。等待恢复跟随的计时从滚动静止时开始。程序调用 `scroll(by:)` 仍限制在歌词范围内。
+
 若希望在手动滚动时联动隐藏或显示播放器底部控制栏，可监听 `onUserScroll`：
 
 ```swift
@@ -260,7 +262,7 @@ lyrics.onLongPress = { event in
 | 悬停去模糊 | 鼠标悬停清除模糊，移出后按 `pointerExitDelay` 恢复 | 无悬停；拖动浏览时清除模糊 |
 | 浮层指针抑制 | 浮层覆盖时调用 `setPointerInteractionSuppressed(true)` | 通常无需调用 |
 | 点击反馈 | `showsHoverBackground` / `showsTapHighlight`（默认关闭） | `showsTapHighlight`（默认开启圆角按压高亮） |
-| 滚动浏览 | 滚轮 / 触控板滚动 | 拖拽平移与速度衰减惯性滚动 |
+| 滚动浏览 | 滚轮 / 触控板滚动 | 系统拖拽、惯性滚动与上下边缘回弹 |
 | 上下文菜单 / 长按 | 右键菜单 + `contextMenuProvider` | 长按菜单 + `contextMenuProvider`，或通过 `onLongPress` 接管 |
 
 在 macOS 上，如果歌词上方盖有浮层或全屏控制栏，调用：
