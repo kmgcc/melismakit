@@ -390,6 +390,11 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var highlightMode: LyricsHighlightMode = .smooth
         /// Soft sweep gradient width as a multiple of primary font size (`0.05...2.0`).
         public var wordFadeWidth: Double = 1.0
+        /// Fraction of the lyric viewport height over which ink fades from
+        /// transparent at the top edge to full opacity. Range 0...0.5, zero disables.
+        public var topEdgeFadeFraction: Double = 0.08
+        /// Independent fade from the bottom edge, in the same units as the top.
+        public var bottomEdgeFadeFraction: Double = 0.14
         /// Forces line-level timing presentation even for word-timed documents.
         public var forcesLineTiming: Bool = false
         /// Depth-of-field blur on non-focused rows.
@@ -443,10 +448,14 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             groupsEmphasisByWord: Bool = true,
             isGlowEnabled: Bool = true,
             glowRadiusScale: Double = 1.0,
-            glowExposure: Double = 5
+            glowExposure: Double = 5,
+            topEdgeFadeFraction: Double = 0.08,
+            bottomEdgeFadeFraction: Double = 0.14
         ) {
             self.highlightMode = highlightMode
             self.wordFadeWidth = wordFadeWidth
+            self.topEdgeFadeFraction = topEdgeFadeFraction
+            self.bottomEdgeFadeFraction = bottomEdgeFadeFraction
             self.forcesLineTiming = forcesLineTiming
             self.isBlurEnabled = isBlurEnabled
             self.blurRadius = blurRadius
@@ -461,6 +470,15 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.isGlowEnabled = isGlowEnabled
             self.glowRadiusScale = glowRadiusScale
             self.glowExposure = glowExposure
+        }
+
+        var resolvedEdgeFade: SIMD2<Float> {
+            let defaults = Effects()
+            func fraction(_ value: Double, fallback: Double) -> Float {
+                Float(value.isFinite ? min(0.5, max(0, value)) : fallback)
+            }
+            return SIMD2(fraction(topEdgeFadeFraction, fallback: defaults.topEdgeFadeFraction),
+                         fraction(bottomEdgeFadeFraction, fallback: defaults.bottomEdgeFadeFraction))
         }
 
         private enum LegacyGlowKeys: String, CodingKey {
@@ -509,7 +527,11 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
                 isGlowEnabled: try values.decode(Bool.self, forKey: .isGlowEnabled),
                 glowRadiusScale: spread,
                 glowExposure: try values.decodeIfPresent(Double.self, forKey: .glowExposure)
-                    ?? min(6, max(0, migratedExposure))
+                    ?? min(6, max(0, migratedExposure)),
+                topEdgeFadeFraction: try values.decodeIfPresent(Double.self, forKey: .topEdgeFadeFraction)
+                    ?? defaults.topEdgeFadeFraction,
+                bottomEdgeFadeFraction: try values.decodeIfPresent(Double.self, forKey: .bottomEdgeFadeFraction)
+                    ?? defaults.bottomEdgeFadeFraction
             )
         }
     }

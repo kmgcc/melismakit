@@ -157,7 +157,7 @@ final class LyricsMetalRenderer {
         rowPool.beginFrame(rowCount: snapshot.blurRows.count)
         defer { rowPool.endFrame() }
         guard !snapshot.blurRows.isEmpty else { return [] }
-        let canvas = canvasUniforms(snapshot)
+        let canvas = canvasUniforms(snapshot, applyEdgeFade: false)
         let sx = Double(target.width) / snapshot.size.width
         let sy = Double(target.height) / snapshot.size.height
         var rows: [RowComposite] = []
@@ -375,7 +375,7 @@ final class LyricsMetalRenderer {
               let levels = glowTextures(width: Int((bounds.width * density).rounded()),
                                         height: Int((bounds.height * density).rounded()), count: top + 1),
               let emission = renderEncoder(commandBuffer: commandBuffer, target: levels[0], clear: true) else { return nil }
-        var local = canvasUniforms(snapshot)
+        var local = canvasUniforms(snapshot, applyEdgeFade: false)
         local.canvas = SIMD2<Float>(Float(bounds.width), Float(bounds.height))
         local.contentOffset -= SIMD2<Float>(Float(bounds.minX), Float(bounds.minY))
         emission.label = "Lyrics.Glow.Emission"
@@ -598,11 +598,16 @@ final class LyricsMetalRenderer {
         lastDrawCalls += 1
     }
 
-    private func canvasUniforms(_ snapshot: LyricsRenderSnapshot) -> CanvasUniforms {
-        CanvasUniforms(
+    // Keep intermediate blur and glow textures independent of scroll position.
+    // Only the final ink is faded, in the fixed lyric viewport of the stage.
+    private func canvasUniforms(_ snapshot: LyricsRenderSnapshot, applyEdgeFade: Bool = true) -> CanvasUniforms {
+        let clip = snapshot.lyricsClip ?? CGRect(origin: .zero, size: snapshot.size)
+        let depths = applyEdgeFade ? snapshot.edgeFade * Float(clip.height) : .zero
+        return CanvasUniforms(
             canvas: SIMD2<Float>(Float(snapshot.size.width), Float(snapshot.size.height)),
             contentOffset: SIMD2<Float>(Float(snapshot.contentOffset.x), Float(snapshot.contentOffset.y)),
-            contentOpacity: snapshot.contentOpacity
+            contentOpacity: snapshot.contentOpacity,
+            edgeFade: SIMD4(Float(clip.minY), Float(clip.maxY), depths.x, depths.y)
         )
     }
 
@@ -733,6 +738,7 @@ struct CanvasUniforms {
     var pad0: Float = 0
     var pad1: Float = 0
     var pad2: Float = 0
+    var edgeFade: SIMD4<Float>
 }
 
 struct BlendUniforms {

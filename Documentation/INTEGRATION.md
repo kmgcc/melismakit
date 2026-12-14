@@ -141,6 +141,18 @@ let stage = MelismaStage(
 
 `backdropFrameStride` 设为 `1` 时背景与歌词同帧重绘。`MelismaStageView` 提供同样的能力给 AppKit / UIKit 宿主，并通过 `lyricsView` 暴露内嵌的歌词表面，用于挂控制器与读取诊断信息。
 
+### 歌词上下边缘羽化
+
+默认从歌词视图的上边缘和下边缘向内渐变。边缘处的歌词完全透明，分别在视图高度的 8% 和 14% 处平滑恢复原有不透明度。`MelismaStage` 以 `lyricsFrame` 为准，背景保持原样。滚动和尾奏位移都不会移动渐变区域。
+
+```swift
+var configuration = LyricsConfiguration()
+configuration.effects.topEdgeFadeFraction = 0.08
+configuration.effects.bottomEdgeFadeFraction = 0.14
+```
+
+两个参数各自限制在 `0...0.5`。设为 `0` 可关闭对应一侧。宿主已提供蒙版时，可以两项都设为 `0` 以避免叠加。旧配置缺少这些字段时使用默认值。在 Playground 的「效果」中可按百分比调节。
+
 ## 4. 加载与缓存文档
 
 ### 同步加载

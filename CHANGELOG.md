@@ -24,6 +24,7 @@
 
 ### 歌词动效与时序
 
+- 新增默认开启的上下边缘透明度羽化。`effects.topEdgeFadeFraction` 和 `effects.bottomEdgeFadeFraction` 分别默认为歌词视图高度的 8% 和 14%，可独立调节至 0–50%。设为 0 关闭对应一边。
 - 逐字上浮、强调和辉光随本行切换节奏调整。新增 `effects.groupsEmphasisByWord`，关闭后可按歌词原始时间片精确强调长音。
 - 伴唱展开跟随主行的延迟和弹簧，进退场缩放幅度加大。
 - 新增 `behavior.timing.backgroundYieldsToNextLine`，默认允许伴唱用完空档，在下一句切入时让位。伴唱退场向主歌词收拢，淡出先于收拢结束，缩放跟随主行弹簧。

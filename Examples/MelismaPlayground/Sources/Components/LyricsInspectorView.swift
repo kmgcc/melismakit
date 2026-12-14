@@ -505,6 +505,15 @@ struct LyricsInspectorView: View {
 
     // MARK: - 5. Effects
 
+    private func edgeFadeRow(_ title: String, value: Binding<Double>, reset: Double) -> some View {
+        SnapSliderRow(
+            title: title,
+            value: Binding(get: { value.wrappedValue * 100 }, set: { value.wrappedValue = $0 / 100 }),
+            range: 0...50, defaultValue: reset * 100, step: 1, fractionDigits: 0, unit: "%",
+            info: "从歌词视图边缘向内逐渐恢复不透明度，范围按视图高度计算。设为 0 可关闭这一侧的羽化。"
+        )
+    }
+
     private var effectsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionHeader(
@@ -515,6 +524,10 @@ struct LyricsInspectorView: View {
                 state.lyricsConfiguration.effects = defaults.effects
             }
 
+            edgeFadeRow("顶部羽化", value: configBinding.effects.topEdgeFadeFraction,
+                        reset: defaults.effects.topEdgeFadeFraction)
+            edgeFadeRow("底部羽化", value: configBinding.effects.bottomEdgeFadeFraction,
+                        reset: defaults.effects.bottomEdgeFadeFraction)
             CapsulePickerRow(
                 title: "高亮模式",
                 options: [LyricsHighlightMode.smooth, .discrete],

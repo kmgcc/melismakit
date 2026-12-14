@@ -150,6 +150,8 @@ enum LyricsConfigurationCodeGenerator {
         let e = config.effects, be = base.effects
         if includeDefaults || e.highlightMode != be.highlightMode { lines.append("configuration.effects.highlightMode = .\(e.highlightMode.rawValue)") }
         if includeDefaults || e.wordFadeWidth != be.wordFadeWidth { lines.append("configuration.effects.wordFadeWidth = \(fmtDouble(e.wordFadeWidth))") }
+        if includeDefaults || e.topEdgeFadeFraction != be.topEdgeFadeFraction { lines.append("configuration.effects.topEdgeFadeFraction = \(fmtDouble(e.topEdgeFadeFraction))") }
+        if includeDefaults || e.bottomEdgeFadeFraction != be.bottomEdgeFadeFraction { lines.append("configuration.effects.bottomEdgeFadeFraction = \(fmtDouble(e.bottomEdgeFadeFraction))") }
         if includeDefaults || e.forcesLineTiming != be.forcesLineTiming { lines.append("configuration.effects.forcesLineTiming = \(e.forcesLineTiming)") }
         if includeDefaults || e.isBlurEnabled != be.isBlurEnabled { lines.append("configuration.effects.isBlurEnabled = \(e.isBlurEnabled)") }
         if includeDefaults || e.blurRadius != be.blurRadius { lines.append("configuration.effects.blurRadius = \(fmtDouble(e.blurRadius))") }

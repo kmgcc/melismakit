@@ -1550,6 +1550,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
 
         let description = LyricsSceneDescription(
             cacheBlur: configuration.effects.bakesSettledBlur,
+            edgeFade: configuration.effects.resolvedEdgeFade,
             size: bounds.size,
             drawableScale: CGFloat(backingScale),
             contentOffset: CGPoint(x: 0, y: -exitOffset),
@@ -1639,6 +1640,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         guard size.width > 0, size.height > 0 else { return }
         let description = LyricsSceneDescription(
             cacheBlur: configuration.effects.bakesSettledBlur,
+            edgeFade: configuration.effects.resolvedEdgeFade,
             size: size,
             drawableScale: CGFloat(platformBackingScale),
             contentOffset: .zero,

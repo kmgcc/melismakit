@@ -27,6 +27,7 @@ struct CanvasUniforms {
     float  pad0;
     float  pad1;
     float  pad2;
+    float4 edgeFade; // viewport top, bottom, top depth, bottom depth in points
 };
 
 struct GlyphInstance {
@@ -47,7 +48,18 @@ struct GlyphVaryings {
     float4 active;
     float4 sweep;
     float  mode;
+    float2 edgeDistance;
 };
+
+// Interpolate both distances separately so a single quad can span both fades.
+static inline float2 lyrics_edge_distance(float y, float4 edges) {
+    return float2(edges.z > 0.0 ? (y - edges.x) / edges.z : 1.0,
+                  edges.w > 0.0 ? (edges.y - y) / edges.w : 1.0);
+}
+
+static inline float lyrics_edge_opacity(GlyphVaryings in) {
+    return smoothstep(0.0, 1.0, min(in.edgeDistance.x, in.edgeDistance.y));
+}
 
 static inline float4 lyrics_clip_position(float2 point, float2 canvas) {
     return float4(point.x / canvas.x * 2.0 - 1.0,
@@ -70,6 +82,7 @@ vertex GlyphVaryings lyrics_glyph_vertex(uint vertexID [[vertex_id]],
 
     GlyphVaryings out;
     out.position = lyrics_clip_position(point, uniforms.canvas);
+    out.edgeDistance = lyrics_edge_distance(point.y, uniforms.edgeFade);
     out.uv = mix(glyph.uv.xy, glyph.uv.zw, corner);
     out.local = corner * glyph.dest.zw;
     out.size = glyph.dest.zw;
@@ -110,7 +123,7 @@ static inline float4 lyrics_glyph_ink(GlyphVaryings in, float mask, float opacit
         rgb = (in.active.rgb * sourceAlpha + in.base.rgb * destAlpha * (1.0 - sourceAlpha))
             / max(alpha, 1e-5);
     }
-    return float4(rgb, alpha * mask * opacity);
+    return float4(rgb, alpha * mask * opacity * lyrics_edge_opacity(in));
 }
 
 fragment float4 lyrics_glyph_fragment(GlyphVaryings in [[stage_in]],
@@ -250,7 +263,7 @@ fragment float4 lyrics_blur_composite_blend(GlyphVaryings in [[stage_in]],
                                             float4 framebuffer [[color(0)]])
 {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    const float4 sampled = source.sample(linearSampler, in.local / in.size) * opacity;
+    const float4 sampled = source.sample(linearSampler, in.local / in.size) * (opacity * lyrics_edge_opacity(in));
     if (sampled.a <= 1e-5) { return framebuffer; }
     // The blur pyramid stores premultiplied ink; the blend functions expect a
     // straight colour and apply the alpha themselves.
@@ -272,6 +285,7 @@ vertex GlyphVaryings lyrics_rect_vertex(uint vertexID [[vertex_id]],
 
     GlyphVaryings out;
     out.position = lyrics_clip_position(point, uniforms.canvas);
+    out.edgeDistance = lyrics_edge_distance(point.y, uniforms.edgeFade);
     out.uv = (rect.xy + corner * rect.zw) / uniforms.canvas;
     out.local = corner * rect.zw;
     out.size = rect.zw;
@@ -317,7 +331,7 @@ fragment float4 lyrics_blur_composite(GlyphVaryings in [[stage_in]],
                                       constant float &opacity [[buffer(0)]])
 {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    return source.sample(linearSampler, in.local / in.size) * opacity;
+    return source.sample(linearSampler, in.local / in.size) * (opacity * lyrics_edge_opacity(in));
 }
 
 // MARK: - Analytic SDF shapes (hover pill, interlude dots)
@@ -391,7 +405,7 @@ fragment float4 lyrics_glow_composite(GlyphVaryings in [[stage_in]],
 {
     // Transparent surface: leave a bounded premultiplied halo for the host.
     const float4 light = lyrics_sample_halo(halo, in.local / in.size) * exposure;
-    return light / (1.0 + light.a);
+    return light * (lyrics_edge_opacity(in) / (1.0 + light.a));
 }
 
 fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
@@ -412,7 +426,8 @@ fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
         const float3 delta = sqrt(min(dst, tint) + toe) - start;
         const float room = abs(lyrics_luminance(delta));
         const float3 shadow = start + delta * (strength / (max(room, 0.10) + strength / 0.75));
-        return float4(max(float3(0.0), shadow * shadow - toe) * framebuffer.a, framebuffer.a);
+        return mix(framebuffer, float4(max(float3(0.0), shadow * shadow - toe) * framebuffer.a, framebuffer.a),
+                   lyrics_edge_opacity(in));
     }
 
     // Display-space plusLighter, like the surface blend. Attenuate the
@@ -424,7 +439,8 @@ fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
     // Only Plus Lighter clamps individual channels at the display limit.
     const float gain = headroom * (5.2 * strength / (1.0 + 6.7 * strength));
     const float3 emission = lyrics_linear_to_gamma(tint) * gain;
-    return float4(lyrics_gamma_to_linear(lyrics_plus_lighter(base, emission)) * framebuffer.a, framebuffer.a);
+    const float3 lit = lyrics_gamma_to_linear(lyrics_plus_lighter(base, emission)) * framebuffer.a;
+    return float4(mix(framebuffer.rgb, lit, lyrics_edge_opacity(in)), framebuffer.a);
 }
 
 // MARK: Offscreen capture
@@ -457,7 +473,7 @@ static inline float4 lyrics_sdf_ink(GlyphVaryings in, constant ShapeUniforms &un
         aa = max(fwidth(distance), 1e-5);
     }
     const float coverage = 1.0 - smoothstep(-aa, aa, distance);
-    return float4(uniforms.color.rgb, uniforms.color.a * coverage * uniforms.params.z);
+    return float4(uniforms.color.rgb, uniforms.color.a * coverage * uniforms.params.z * lyrics_edge_opacity(in));
 }
 
 fragment float4 lyrics_sdf_fragment(GlyphVaryings in [[stage_in]],

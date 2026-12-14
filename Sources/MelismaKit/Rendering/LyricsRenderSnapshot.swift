@@ -52,6 +52,7 @@ struct LyricsRenderSnapshot {
     var atlasGeneration: UInt64?
     var hasPendingGlyphs = false
     var cacheBlur = true
+    var edgeFade: SIMD2<Float> = .zero
     var size: CGSize
     /// In stage points, fixed even while the outro translates the ink.
     var lyricsClip: CGRect?
@@ -108,6 +109,7 @@ struct LyricsRenderSnapshot {
 /// What the view knows about the scene for one frame.
 struct LyricsSceneDescription {
     var cacheBlur = true
+    var edgeFade: SIMD2<Float> = .zero
     var size: CGSize
     var drawableScale: CGFloat
     var contentOffset: CGPoint
@@ -155,6 +157,7 @@ enum LyricsSceneComposer {
         var snapshot = LyricsRenderSnapshot(
             atlasGeneration: atlas?.generation,
             cacheBlur: description.cacheBlur,
+            edgeFade: description.edgeFade,
             size: description.size,
             hostTime: description.hostTime,
             drawableScale: description.drawableScale,

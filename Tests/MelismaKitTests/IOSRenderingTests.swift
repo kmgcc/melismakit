@@ -451,6 +451,84 @@ final class IOSRenderingTests: XCTestCase {
         XCTAssertEqual(diagonal / far, 1, accuracy: 0.20)
     }
 
+    func testEdgeFadeCompatibilityAndIndependentBounds() throws {
+        var effects = LyricsConfiguration.Effects()
+        XCTAssertEqual(effects.resolvedEdgeFade, SIMD2<Float>(0.08, 0.14))
+        let encoded = try JSONEncoder().encode(effects)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacy.removeValue(forKey: "topEdgeFadeFraction")
+        legacy.removeValue(forKey: "bottomEdgeFadeFraction")
+        let data = try JSONSerialization.data(withJSONObject: legacy)
+        XCTAssertEqual(try JSONDecoder().decode(LyricsConfiguration.Effects.self, from: data), effects)
+        effects.topEdgeFadeFraction = -1
+        effects.bottomEdgeFadeFraction = 0.75
+        XCTAssertEqual(effects.resolvedEdgeFade, SIMD2<Float>(0, 0.5))
+        effects.topEdgeFadeFraction = .nan
+        effects.bottomEdgeFadeFraction = 0
+        XCTAssertEqual(effects.resolvedEdgeFade, SIMD2<Float>(0.08, 0))
+    }
+
+    func testEdgeFadeUsesFixedLyricViewportAndPreservesBackdrop() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal required") }
+        let renderer = try LyricsMetalRenderer(device: device, atlas: nil)
+        var snapshot = emptySnapshot(size: CGSize(width: 40, height: 100))
+        snapshot.backdrop = nil
+        snapshot.overlays = [ShapeDraw(rect: CGRect(x: 0, y: -50, width: 40, height: 200),
+            color: SIMD4(repeating: 1), cornerRadius: 0, isCircle: false, opacity: 1)]
+        snapshot.placeLyrics(at: CGPoint(x: 5, y: 20), in: CGSize(width: 50, height: 150))
+        snapshot.contentOffset.y -= 8 // outro moves the ink, never the fade
+        func sample(_ fade: SIMD2<Float>) throws -> (Int) -> Int {
+            snapshot.edgeFade = fade
+            let rgba = try capture(snapshot, renderer: renderer)
+            return { y in Int(rgba[(y * 50 + 25) * 4 + 3]) }
+        }
+        let both = try sample(SIMD2(0.10, 0.30))
+        XCTAssertLessThan(both(20), 4)
+        XCTAssertEqual(both(24), 108, accuracy: 3)
+        XCTAssertEqual(both(70), 255)
+        XCTAssertEqual(both(104), 134, accuracy: 3)
+        XCTAssertLessThan(both(119), 4)
+        let top = try sample(SIMD2(0.10, 0))
+        let bottom = try sample(SIMD2(0, 0.30))
+        XCTAssertEqual(top(24), both(24))
+        XCTAssertEqual(top(119), 255)
+        XCTAssertEqual(bottom(20), 255)
+        XCTAssertEqual(bottom(104), both(104))
+        snapshot.backdrop = SIMD4(0.05, 0.15, 0.25, 1)
+        let opaque = try sample(SIMD2(0.10, 0.30))
+        XCTAssertEqual(opaque(20), 255)
+        XCTAssertEqual(opaque(119), 255)
+    }
+
+    func testEdgeFadeChangesRealLyricInkOnlyAtEdges() throws {
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 393, height: 760))
+        view.automaticDisplayUpdates = false
+        view.reduceMotionOverride = true
+        view.configuration.appearance.backdropColor = nil
+        view.configuration.effects.isBlurEnabled = false
+        let groups = (0..<25).map { index in
+            LyricGroup(main: LyricLine(range: .init(Double(index), Double(index + 1)), text: "Lyric line \(index)"))
+        }
+        view.install(document: LyricsDocument(groups: groups), time: 12, hostTime: 0)
+        // Finish incremental layout before comparing the same paused frame.
+        play(view, seconds: 1)
+        let faded = try pixels(of: XCTUnwrap(view.snapshotImage(scale: 1)))
+        try writePreview(view, name: "edges-default")
+        view.configuration.effects.topEdgeFadeFraction = 0
+        view.configuration.effects.bottomEdgeFadeFraction = 0
+        view.render(at: 1)
+        let plain = try pixels(of: XCTUnwrap(view.snapshotImage(scale: 1)))
+        try writePreview(view, name: "edges-off")
+        func alpha(_ pixels: [UInt8], _ rows: Range<Int>) -> Int {
+            stride(from: rows.lowerBound * 393 * 4 + 3, to: rows.upperBound * 393 * 4, by: 4)
+                .reduce(0) { $0 + Int(pixels[$1]) }
+        }
+        for rows in [0..<60, 655..<760] {
+            XCTAssertLessThan(alpha(faded, rows), alpha(plain, rows))
+        }
+        XCTAssertEqual(alpha(faded, 70..<640), alpha(plain, 70..<640))
+    }
+
     func testInterludeDotCoverageAcrossFractionalRadii() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal required") }
         let renderer = try LyricsMetalRenderer(device: device, atlas: nil)
