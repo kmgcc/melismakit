@@ -292,7 +292,7 @@ public final class MelismaStageView: UIView {
 #endif
 
 /// Backdrop options for a shared stage.
-public struct MelismaStageConfiguration: Equatable {
+public struct MelismaStageConfiguration: Equatable, Sendable {
     public var backdrop: BackdropConfiguration
     /// Re-render the backdrop every `n`-th frame. `2` pairs 60 fps lyrics with a
     /// 30 fps backdrop, and 120 fps lyrics with a 60 fps backdrop.

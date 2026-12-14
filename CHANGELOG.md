@@ -42,6 +42,8 @@
 
 ### 新增
 
+- `LyricsConverter` 便利入口：支持 `String` 与 `Data` 同步/异步一步转换歌词格式，默认采用 `.standard` 预设（做结构与时序修复，不删减原始文本），并完整保留识别格式、管线报告与有损导出诊断。
+- `MelismaStage` 声明式入口：`MelismaStage(document:time:isPlaying:mediaDuration:artwork:...)` 无需手动持有 `LyricsController` 即可在同一 Metal 画布渲染背景与歌词，且 `isPlaying` 同步驱动背景启停；`MelismaStageConfiguration` 补充 `Sendable` 一致性。
 - `MelismaStage` 产物：流动背景与歌词共享一个 `CAMetalLayer` 与一条命令流。背景默认 1:2 重绘（60 fps 歌词对应 30 fps 背景，120 fps 对应 60 fps），`backdropFrameStride` 可调。
 - `MelismaBackground.BackdropRenderPass`：把流动背景编码进外部命令缓冲与目标纹理，并复用缓存结果。
 - `LyricsFrame` 增加 `gpuMilliseconds`、`drawCalls`、`glyphAtlasBytes`、`glyphAtlasPages`，可直接观察 GPU 耗时与图集占用。

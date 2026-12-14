@@ -29,4 +29,21 @@ struct NowPlaying: View {
         try Task.checkCancellation()
         controller.install(document: document, playing: isPlaying)
     }
+
+    func convertToTTML(_ lrc: String) async throws -> String {
+        let converted = try await LyricsConverter.convertAsync(lrc, to: .ttml)
+        return converted.text
+    }
+}
+
+struct DeclarativeStageSmoke: View {
+    let document: LyricsDocument?
+    let time: Double
+    let isPlaying: Bool
+    let seek: (Double) -> Void
+
+    var body: some View {
+        MelismaStage(document: document, time: time, isPlaying: isPlaying)
+            .onLineTap { seek($0.seekTime) }
+    }
 }

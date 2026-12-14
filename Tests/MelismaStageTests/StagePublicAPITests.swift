@@ -10,4 +10,10 @@ final class StagePublicAPITests: XCTestCase {
         stage.stageConfiguration.isPlaying = true
         XCTAssertTrue(stage.isPlaying)
     }
+
+    func testStageConfigurationIsSendable() {
+        let config = MelismaStageConfiguration(backdropFrameStride: 2, isPlaying: false)
+        let sendableCheck: any Sendable = config
+        XCTAssertNotNil(sendableCheck)
+    }
 }
