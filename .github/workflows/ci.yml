@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "候选版本号（已写入 CHANGELOG，例如 1.1.0 或 1.1.0-rc.1）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate package manifest
+        run: swift package dump-package >/dev/null
+      - name: Build all products and tests with warnings as errors
+        run: swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
+      - name: Run tests
+        run: swift test --configuration debug --skip-build
+      - name: Verify fixture corpus integrity
+        run: swift run --quiet MelismaKitBench --verify-fixtures
+      - name: Check module boundaries and iOS test coverage
+        run: bash script/check-architecture.sh --strict
+      - name: Check documentation links
+        run: python3 script/check_docs.py
+      - name: Compile standalone Swift 6 consumer for macOS
+        run: swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate package manifest
+        run: swift package dump-package >/dev/null
+      - name: Build public products for iOS with warnings as errors
+        run: |
+          set -euo pipefail
+          for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
+            xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' \
+              -quiet CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+          done
+      - name: Run tests on the iOS Simulator
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          UDID=$(python3 - <<'PY'
+          import json, re, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              match = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)", runtime)
+              if not match:
+                  continue
+              version = (int(match.group(1)), int(match.group(2)))
+              if version < (18, 0):
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and "iPhone" in device.get("name", ""):
+                      candidates.append((version, device["name"], device["udid"]))
+          candidates.sort(reverse=True)
+          assert candidates, "No iOS 18+ iPhone simulator available"
+          print(candidates[0][2])
+          PY
+          )
+          echo "Booting simulator: $UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -scheme MelismaKitTests -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/MelismaKit.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/ios-tests.log"
+      - name: Preserve simulator diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/ios-tests.log
+            ${{ runner.temp }}/MelismaKit.xcresult
+      - name: Compile standalone Swift 6 consumer for iOS
+        working-directory: Examples/ConsumerSmoke
+        run: >-
+          xcodebuild build -scheme ConsumerSmoke -configuration Release
+          -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO
+          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+
+  api-compatibility:
+    name: API compatibility
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out source with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check public API against the latest stable release
+        run: bash script/check_api_compatibility.sh
+
+  release-candidate:
+    name: Release candidate
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [macos, ios, api-compatibility]
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and changelog
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            python3 script/check_release.py --version "$RELEASE_VERSION"
+          else
+            python3 script/check_release.py --tag "${GITHUB_REF_NAME}" --require-main
+          fi
+      - name: Build release with warnings as errors
+        run: swift build --configuration release -Xswiftc -warnings-as-errors
+      - name: Run performance threshold gate
+        run: |
+          set -euo pipefail
+          swift run -c release --quiet MelismaKitBench --scale 120 --json > "$RUNNER_TEMP/bench.json"
+          python3 script/bench_gate.py "$RUNNER_TEMP/bench.json"
+      - name: Run deterministic rendering probe
+        run: |
+          set -euo pipefail
+          OUTPUT="$RUNNER_TEMP/melismakit-probe"
+          rm -rf "$OUTPUT"
+          swift run -c release --quiet MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml "$OUTPUT" 2 760 720 --paused > "$RUNNER_TEMP/probe.json"
+          test -s "$OUTPUT/frame.png"
+          test -s "$OUTPUT/trace.json"
+          test -s "$OUTPUT/timing.json"
