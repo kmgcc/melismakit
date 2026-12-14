@@ -73,7 +73,7 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - `MelismaTTML` 是内部目标。Demo、Probe、Bench、Parity、Playground、测试、Fixtures 和 `specs/` 是开发与验证材料，不属于第三方接入契约。
 - 源码目录：`Sources/`；测试：`Tests/`；公开文档：`Documentation/`；示例与独立消费者：`Examples/`；合成语料：`Fixtures/`；维护脚本：`script/`。
 - 公共 API 与发布规则：`Documentation/API_STABILITY.md`；测试方法：`Documentation/TESTING.md`；性能口径：`Documentation/PERFORMANCE.md`；CI 配置：`.github/workflows/ci.yml`。
-- 仓库只有单一 CI 工作流。`macOS`、`iOS`、`API compatibility` 是合并前置检查；`Release candidate` 只在标签或手工 dispatch 时运行。
+- 仓库只有单一 CI 工作流。`macOS`、`iOS` 是合并前置检查，API 兼容性检测在 `macOS` job 内运行；`Release candidate` 只在标签或手工 dispatch 时运行。
 
 ## 常用验证命令
 

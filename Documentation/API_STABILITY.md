@@ -45,13 +45,13 @@ PR 需要标明公开 API 影响。破坏性变更附迁移示例，并且只进
 bash script/check_api_compatibility.sh
 ```
 
-CI 的 `API compatibility` 检查运行同一命令并输出每个公开产物的结果。标签推送时会排除当前稳定标签，改用上一个 stable 标签；没有更早的稳定标签时跳过并在日志中说明。开发下一个 MAJOR 时，维护者可通过 CI 的仓库 Actions variable `API_BASELINE_REF` 传入上一个主版本的最新标签，并在 PR 中保留完整差异与迁移说明；普通的 1.x 开发应保持该变量未设置，不能用跳过检查绕过兼容性要求。
+CI 的 `macOS` job 内运行同一命令并输出每个公开产物的结果。标签推送时会排除当前稳定标签，改用上一个 stable 标签；没有更早的稳定标签时跳过并在日志中说明。开发下一个 MAJOR 时，维护者可通过 CI 的仓库 Actions variable `API_BASELINE_REF` 传入上一个主版本的最新标签，并在 PR 中保留完整差异与迁移说明；普通的 1.x 开发应保持该变量未设置，不能用跳过检查绕过兼容性要求。
 
 ## 发布流程
 
 发布由维护者执行，基于 `main` 上已审查并通过 CI 的提交：
 
-1. 完成功能或修复 PR，通过 `macOS`、`iOS`、`API compatibility` 必需检查；同步更新 `CHANGELOG.md`、相关文档与示例。
+1. 完成功能或修复 PR，通过 `macOS`、`iOS` 必需检查；同步更新 `CHANGELOG.md`、相关文档与示例。
 2. 将目标版本写入 `CHANGELOG.md`（包含 `## [x.y.z] - YYYY-MM-DD` 和底部版本链接），运行 **Actions → CI → Run workflow**，填写版本号。该流程检查版本元数据，并执行 Release 构建、性能阈值门禁与确定性渲染冒烟。
 3. 验证通过后，在 `main` 的同一提交上创建 annotated tag `vX.Y.Z`；预发布使用 `vX.Y.Z-rc.N`。标签不可移动、不可删除，标签推送会再次运行完整 CI 与 `Release candidate` 检查。
 4. 只有标签对应的 CI 通过后，才发布 GitHub Release。Release notes 基于 CHANGELOG，写明公开 API 影响、平台支持、验证结果和未验证边界。

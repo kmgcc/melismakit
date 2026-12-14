@@ -29,6 +29,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Validate package manifest
         run: swift package dump-package >/dev/null
@@ -42,6 +43,10 @@ jobs:
         run: bash script/check-architecture.sh --strict
       - name: Check documentation links
         run: python3 script/check_docs.py
+      - name: Check public API against the latest stable release
+        env:
+          API_BASELINE_REF: ${{ vars.API_BASELINE_REF }}
+        run: bash script/check_api_compatibility.sh
       - name: Compile standalone Swift 6 consumer for macOS
         run: swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 
@@ -108,25 +113,10 @@ jobs:
           -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 
-  api-compatibility:
-    name: API compatibility
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      API_BASELINE_REF: ${{ vars.API_BASELINE_REF }}
-    steps:
-      - name: Check out source with tags
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check public API against the latest stable release
-        run: bash script/check_api_compatibility.sh
-
   release-candidate:
     name: Release candidate
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [macos, ios, api-compatibility]
+    needs: [macos, ios]
     runs-on: macos-15
     timeout-minutes: 25
     steps:
