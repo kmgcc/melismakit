@@ -1,0 +1,81 @@
+name: 接入问题 / Integration help
+description: 第三方应用接入六个公开模块时遇到的安装、编译、集成或用法问题
+title: "[Integration] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先查看[快速开始（中文）](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)、[Getting Started (English)](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md) 和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)。如果已经确认是可复现的缺陷，请改用“缺陷报告”。安全问题请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)私密报告。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及的模块
+      description: 可多选；不确定就选最后一项
+      multiple: true
+      options:
+        - MelismaKit（歌词计时、排版、渲染与视图）
+        - MelismaModel（歌词数据模型）
+        - MelismaFormats（解析、修复、清洗、合并与导出）
+        - MelismaBackground（流动背景）
+        - MelismaControls（播放控件）
+        - MelismaStage（单画布舞台）
+        - 不确定 / 多个模块交界
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: MelismaKit 版本
+      description: 例如 1.0.0，或 commit SHA
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 目标平台
+      options:
+        - macOS 15+
+        - iOS 18+
+        - iPadOS 18+
+        - 其他平台
+    validations:
+      required: true
+
+  - type: textarea
+    id: integration
+    attributes:
+      label: 当前接入方式
+      description: 说明使用 Swift Package Manager 还是本地包，以及 SwiftUI、AppKit、UIKit、命令行或后台任务的接入方式；附上 Package.swift 中声明 product 依赖的相关片段。
+      placeholder: |
+        例如：Xcode 15+ 本地包依赖，在 macOS App 的 target 中链接 MelismaKit 与 MelismaFormats。
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题与期望结果
+      description: 实际现象、完整错误信息，以及你希望得到的结果。
+    validations:
+      required: true
+
+  - type: textarea
+    id: minimal
+    attributes:
+      label: 最小代码或配置
+      description: 去掉无关业务后的 Swift 代码、Package.swift 片段或 TTML 输入；请先移除密钥和未公开歌词。
+      render: swift
+    validations:
+      required: false
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已尝试的方法
+      description: 已经核对过的文档、修改过的版本或配置，以及结果。
+    validations:
+      required: false

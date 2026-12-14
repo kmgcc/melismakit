@@ -1,6 +1,6 @@
 # MelismaKit 文档索引
 
-本索引汇总 MelismaKit 1.0 全部公开文档，按入门、模块指南、播放集成与工程参考分类。目标支持平台为 macOS 15+、iOS 18+ 与 iPadOS 18+（Swift 6.1+ 工具链）。
+本索引汇总 MelismaKit 1.x 的公开文档，按入门、模块指南、播放集成与工程参考分类。目标支持平台为 macOS 15+、iOS 18+ 与 iPadOS 18+（Swift 6.1+ 工具链）。完整模块指南以中文维护，英文入口见 [README.en.md](../README.en.md) 与 [Getting Started](GETTING_STARTED.en.md)。
 
 ## 入门
 
@@ -36,7 +36,8 @@
 | [内部架构](ARCHITECTURE.md) | 解码、时间轴、Core Text 排版、Metal 渲染管线、字形图集与模糊缓存设计 |
 | [性能与基准](PERFORMANCE.md) | 离屏 GPU、窗口呈现耗时指标与本地回归测试方法 |
 | [测试指南](TESTING.md) | macOS 与 iOS 单元测试、确定性渲染探针、基准工具与像素一致性校验 |
-| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、测试门禁、提交约定与发布流程 |
+| [API 稳定性与发布规范](API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 Swift Package Index 收录条件 |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、测试门禁、分支与提交约定、文档和许可证责任 |
 
 ## 版本与许可
 
@@ -45,3 +46,5 @@
 | [变更记录](../CHANGELOG.md) | 各版本功能新增、修复与行为变更 |
 | [许可证 (LICENSE)](../LICENSE) | GNU Affero General Public License v3.0 完整条款 |
 | [版权与归属声明 (NOTICE)](../NOTICE) | AMLL 上游来源、修改说明与第三方声明 |
+| [安全策略](../SECURITY.md) | 支持版本、私密漏洞报告与处理范围 |
+| [行为准则](../CODE_OF_CONDUCT.md) | 社区协作标准与举报方式 |

@@ -1,11 +1,14 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: 文档总览与快速开始
+  - name: 快速开始（中文）
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md
+    about: 系统要求、SPM / Xcode 安装、模块选择与最小接入示例
+  - name: Getting Started (English)
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md
+    about: Requirements, installation, product selection, and minimal examples
+  - name: 文档索引
     url: https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md
-    about: 模块指南、AVPlayer 集成与配置索引
-  - name: 配置参考
-    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/CONFIGURATION.md
-    about: 全部配置项、默认值与常用组合
-  - name: 贡献指南
-    url: https://github.com/kmgcc/melismakit/blob/main/CONTRIBUTING.md
-    about: 开发、测试、提交与发布流程
+    about: 六个公开模块、配置、性能、测试与贡献文档入口
+  - name: 私密报告安全问题
+    url: https://github.com/kmgcc/melismakit/security/advisories/new
+    about: 不要通过公开 Issue 披露漏洞、密钥或用户隐私

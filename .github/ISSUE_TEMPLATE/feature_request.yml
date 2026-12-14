@@ -1,18 +1,36 @@
-name: 功能建议
-description: 提议新的渲染能力、配置项或工具
+name: 功能建议 / Feature request
+description: 提议新的能力、配置项、工具或文档改进
 title: "[Feature] "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        MelismaKit 专注歌词渲染。音频播放、曲库、歌词抓取、封面提取与主题持久化属于宿主应用。
+        MelismaKit 是面向 Apple 平台的原生音乐 UI 工具包，覆盖 `MelismaKit`、`MelismaModel`、`MelismaFormats`、`MelismaBackground`、`MelismaControls` 与 `MelismaStage` 六个公开模块。音频播放、曲库与元数据、歌词抓取、封面提取、账号和宿主应用设置由接入应用负责。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及的模块
+      description: 可多选；不确定就选最后一项
+      multiple: true
+      options:
+        - MelismaKit（歌词计时、排版、渲染与视图）
+        - MelismaModel（歌词数据模型）
+        - MelismaFormats（解析、修复、清洗、合并与导出）
+        - MelismaBackground（流动背景）
+        - MelismaControls（播放控件）
+        - MelismaStage（单画布舞台）
+        - 文档 / 示例 / 工具链
+        - 不确定 / 多个模块交界
+    validations:
+      required: true
 
   - type: textarea
     id: problem
     attributes:
       label: 要解决的问题
-      description: 请描述具体场景、当前体验与期望行为。
+      description: 具体场景、当前行为、现有替代方案为什么不够用。
     validations:
       required: true
 
@@ -20,28 +38,22 @@ body:
     id: proposal
     attributes:
       label: 建议方案
-      description: 如果已经有想法，可以给出配置字段、API 形状或参考实现。
+      description: 配置字段、公共 API 形状、示例或参考实现均可；请说明是否会影响 1.x 源码兼容性。
     validations:
       required: false
 
   - type: textarea
     id: alternatives
     attributes:
-      label: 已经尝试或考虑过的替代方案
+      label: 考虑过的替代方案
+      description: 已经尝试或权衡过的做法及结果。
     validations:
       required: false
 
-  - type: dropdown
-    id: scope
+  - type: textarea
+    id: impact
     attributes:
-      label: 影响范围
-      options:
-        - 解码 / TTML 支持
-        - 排版 / 多语言
-        - 动效 / 渲染
-        - 配置 / API
-        - 性能
-        - Demo / Probe / Bench
-        - 文档
+      label: 平台与性能影响
+      description: macOS、iOS、iPadOS、Metal 渲染、内存或耗时的潜在变化；不确定可留空。
     validations:
-      required: true
+      required: false

@@ -29,6 +29,7 @@ dependencies: [
     name: "YourApp",
     dependencies: [
         .product(name: "MelismaKit", package: "melismakit"),
+        .product(name: "MelismaModel", package: "melismakit"),
         .product(name: "MelismaFormats", package: "melismakit"),
         .product(name: "MelismaBackground", package: "melismakit"),
         .product(name: "MelismaControls", package: "melismakit"),
@@ -247,6 +248,7 @@ In declarative mode, `isPlaying` drives both the lyric timeline and `stageConfig
 
 - Run the interactive app: open `Examples/MelismaPlayground/MelismaPlayground.xcodeproj` on macOS or an iOS / iPadOS 18+ Simulator to tune all modules live and export configuration diffs.
 - Inspect external public API usage: see [Examples/ConsumerSmoke](../Examples/ConsumerSmoke).
+- Review the public API boundary, versioning, and release policy: [API Stability and Release Policy](API_STABILITY.md) (Chinese).
 - Continue to module guides (maintained in Chinese):
   - [LYRICS.md](LYRICS.md) and [CONFIGURATION.md](CONFIGURATION.md)
   - [BACKGROUND.md](BACKGROUND.md)

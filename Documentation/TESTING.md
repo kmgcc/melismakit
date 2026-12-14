@@ -29,6 +29,10 @@ swift build --package-path Examples/ConsumerSmoke --configuration release
 # 运行 macOS 单元测试
 swift test --configuration debug
 
+# 公共 API 兼容性与文档链接检查
+bash script/check_api_compatibility.sh
+python3 script/check_docs.py
+
 # 运行 AppKit Demo
 swift run MelismaKitDemo
 swift run MelismaKitDemo --ttml /path/to/lyrics.ttml
@@ -106,10 +110,14 @@ CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能�
 
 ## 7. GitHub Actions CI
 
-仓库在每次 `push` 与 `pull_request` 上并行运行两条轻量工作流，聚焦快速验证编译与测试；性能基准、严格警告检查与视觉验收建议在本地真机/本机环境完成：
+仓库只保留一条工作流 `.github/workflows/ci.yml`，在 PR 到 `main`、push 到 `main`、推送 `v*` 标签和手工 `workflow_dispatch` 时运行。普通功能分支的 push 不再触发重复 CI；PR 的 `pull_request` 运行负责合并前检查。
 
-- **`.github/workflows/macos-ci.yml`**：清单、Debug 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查和独立 Swift 6 客户端 Release 构建。
-- **`.github/workflows/ios-ci.yml`**：清单、六个公开库的通用 iOS 构建、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。
+- **`macOS`**：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查和独立 Swift 6 客户端 Release 构建。
+- **`iOS`**：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。
+- **`API compatibility`**：拉取完整标签历史，从最新 stable 标签比较六个公开产物的 API。
+- **`Release candidate`**：仅在 `v*` 标签或手工 dispatch 时运行；校验版本与 CHANGELOG、执行 Release 构建、性能阈值门禁和确定性渲染探针。
+
+`Release candidate` 中的性能门禁只拦截数量级回退，不能替代真机 `--gpu` / `--present` 测量；常规 PR 的性能改动仍需在本地附上同环境前后数据。模拟器、离屏渲染与 CI 均不能替代 [正式版硬件验收](#hardware)。
 
 ## 8. 编写测试的原则
 

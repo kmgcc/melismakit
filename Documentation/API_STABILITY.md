@@ -1,0 +1,82 @@
+# API 稳定性与发布规范
+
+本文规定 MelismaKit 公开 API 的兼容边界、语义化版本规则和发布流程。六类公开产物的职责与使用方式见 [文档索引](README.md)，内部实现见 [架构](ARCHITECTURE.md)。
+
+## 公开 API 范围
+
+对外稳定的接入面是 `Package.swift` 中六个 `.library` 产物的 `public` 声明：
+
+| 产物 | 稳定接入面 |
+|---|---|
+| `MelismaModel` | 格式无关的歌词值模型与时间语义 |
+| `MelismaKit` | 歌词计时、排版、Metal 渲染、SwiftUI/AppKit/UIKit 入口与配置 |
+| `MelismaFormats` | 格式检测、解析、修复、清洗、合并、导出与 `LyricsConverter` |
+| `MelismaBackground` | 流动背景视图、配置与 `BackdropRenderPass` |
+| `MelismaControls` | 播放/暂停、切歌按钮与 `TransportControls` |
+| `MelismaStage` | 背景与歌词的单画布舞台入口与配置 |
+
+`MelismaTTML` 是内部共享目标，不在公开产物中。Demo、Probe、Bench、Parity、Playground、测试、Fixtures 和 `specs/` 属于开发与验证材料，也不构成第三方接入契约。
+
+兼容目标是 Swift 源码兼容：现有接入工程升级到同一主版本的新版本时，不需要修改调用代码即可编译。Swift 不承诺二进制 ABI 稳定；逐帧像素、精确帧耗时、图集页数、绘制次数等诊断字段也不作为业务契约。`render(at:)`、`onFrame`、`snapshotImage(scale:)`、`BackdropRenderPass` 等公开进阶入口仍需保持源码兼容。
+
+## 版本规则
+
+版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)：
+
+- **MAJOR**：不兼容的公开 API 或已文档化默认行为变更，例如删除或重命名符号、改变参数标签或类型、改变默认配置导致现有接入行为破坏、删除公开枚举 case、新增无默认实现的协议要求、放弃平台，或提高最低系统/Swift 工具链版本。
+- **MINOR**：向后兼容的新能力、类型、配置项、默认关闭的行为开关，以及兼容的改进。
+- **PATCH**：向后兼容的缺陷修复与安全修复，不改变公开 API 和已文档化默认行为。
+
+新增带默认值的可选参数、新类型或新配置字段通常属于 MINOR；是否破坏源码兼容，以独立消费者工程和兼容性检查的实际结果为准。向公开枚举新增 case 可能破坏穷举 `switch`，无法保持兼容时按 MAJOR 处理。内部目标、内部实现和非公开诊断数据的调整不属于公开 API 变更，但不能改变公开行为。
+
+1.x 的平台下限是 macOS 15、iOS 18、iPadOS 18 和 Swift 6.1+ 工具链；1.x 内不提高这些要求。渲染需要 Metal，播控需要 Core Animation，数据模型与格式处理仅依赖 Foundation。120 Hz ProMotion 受设备、系统、渲染负载和宿主设置影响；模拟器和 CI 不能替代真机验收。
+
+## 废弃与迁移
+
+需要淘汰的公开 API 先在次版本标记 `@available(*, deprecated, message:)`，并在文档与 CHANGELOG 给出替代方案；至少保留一个 MINOR 版本后再考虑在下一个 MAJOR 删除。安全漏洞或无法兼容的正确性问题可以缩短周期，但发布说明必须写明原因。
+
+PR 需要标明公开 API 影响。破坏性变更附迁移示例，并且只进入下一个 MAJOR；不得用删除测试、跳过检查或改写已发布标签的方式规避。
+
+## 兼容性检查
+
+本地和 CI 都以最新 stable 标签为基线，使用 SwiftPM 的 API digester 比较六个公开产物：
+
+```sh
+bash script/check_api_compatibility.sh
+```
+
+CI 的 `API compatibility` 检查运行同一命令并输出每个公开产物的结果。开发下一个 MAJOR 时，维护者可用 `API_BASELINE_REF=<上一个主版本最新标签>` 指定对照基线，并在 PR 中保留完整差异与迁移说明；1.x 的常规 PR 不应绕过该检查。
+
+## 发布流程
+
+发布由维护者执行，基于 `main` 上已审查并通过 CI 的提交：
+
+1. 完成功能或修复 PR，通过 `macOS`、`iOS`、`API compatibility` 必需检查；同步更新 `CHANGELOG.md`、相关文档与示例。
+2. 将目标版本写入 `CHANGELOG.md`（包含 `## [x.y.z] - YYYY-MM-DD` 和底部版本链接），运行 **Actions → CI → Run workflow**，填写版本号。该流程检查版本元数据，并执行 Release 构建、性能阈值门禁与确定性渲染冒烟。
+3. 验证通过后，在 `main` 的同一提交上创建 annotated tag `vX.Y.Z`；预发布使用 `vX.Y.Z-rc.N`。标签不可移动、不可删除，标签推送会再次运行完整 CI 与 `Release candidate` 检查。
+4. 只有标签对应的 CI 通过后，才发布 GitHub Release。Release notes 基于 CHANGELOG，写明公开 API 影响、平台支持、验证结果和未验证边界。
+5. 正式发布后的问题通过新版本修复，例如 `1.0.1` 或 `1.1.0`。`v1.0.0` 等已发布标签保持不动；候选版本失败时创建新的版本或 RC 标签。
+
+`main` 受 PR、必需状态检查、线性历史和禁止强推/删除的规则保护；`v*` 标签受禁止更新、移动和删除的规则保护。单维护者项目可将必需审批数设为 0，但 PR 与检查仍是合并前置条件。
+
+## Swift Package Index
+
+[Swift Package Index](https://swiftpackageindex.com/add-a-package) 的基础收录条件：
+
+- 仓库公开可访问；
+- 根目录有合法的 `Package.swift`；
+- 使用 Swift 5.0 或更高版本；
+- 至少有一个语义化版本标签；
+- `swift package dump-package` 输出合法 JSON；
+- 包 URL 带协议和 `.git` 后缀；
+- 使用最新 Swift 工具链可编译；
+- 内容遵守其行为准则。
+
+本仓库当前满足这些基础条件：公开仓库、根目录 `Package.swift`、Swift 6.1 tools、`v1.0.0` 稳定标签、manifest JSON 有效、macOS/iOS 构建通过，并已提供 [行为准则](../CODE_OF_CONDUCT.md)。尚未提交收录；提交时使用 `https://github.com/kmgcc/melismakit.git`。DocC 托管是 SPI 的可选功能，不参与基础收录判定，仓库当前没有 DocC catalog。
+
+## 相关文档
+
+- [贡献指南](../CONTRIBUTING.md)
+- [测试指南](TESTING.md)
+- [安全策略](../SECURITY.md)
+- [行为准则](../CODE_OF_CONDUCT.md)

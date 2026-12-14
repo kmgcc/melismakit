@@ -1,25 +1,39 @@
 ## 改动
 
-<!-- 一句话说明这个 PR 改变了什么可观察行为。 -->
+<!-- 说明可观察的变化；视觉改动附改动后的截图或录屏。 -->
 
 ## 为什么
 
-<!-- 问题背景、用户场景或性能数据。 -->
+<!-- 问题、使用场景、关联 Issue。 -->
 
-## 实现要点
+## 公开 API 与兼容性
 
-<!-- 关键取舍、平台差异与需要 reviewer 特别注意的地方。 -->
+- [ ] 未改变公开 API 或已文档化的默认行为
+- [ ] 新增或修改了公开 API，已同步文档、示例与 `CHANGELOG.md`
+- [ ] 包含破坏性变更，已注明目标主版本与迁移方式（1.x PR 不得破坏公开 API）
 
-## 验证
+<!-- 说明受影响的产品：MelismaModel / MelismaKit / MelismaFormats / MelismaBackground / MelismaControls / MelismaStage，以及默认值、系统版本、Swift 版本或已知接入方影响。 -->
 
-<!-- 实际运行的命令与结果。 -->
+## 跨平台影响
 
-- [ ] macOS：`swift build --configuration debug -Xswiftc -warnings-as-errors` 与 `swift test --configuration debug`
-- [ ] iOS：`xcodebuild build -scheme MelismaKit -destination 'generic/platform=iOS'` 与模拟器测试（如涉及共享/iOS 路径）
-- [ ] 视觉/动效改动附截图或录屏
-- [ ] 性能改动附同环境基准前后数字
-- [ ] 已同步更新相关文档与 `CHANGELOG.md`（如适用）
+- [ ] macOS
+- [ ] iOS / iPadOS（含 iOS Simulator）
+- [ ] 仅文档、脚本或 CI
 
-## 待验证的边界
+<!-- 说明平台差异、未覆盖的路径，以及需要真机验证的交互、Metal 特性或性能表现。 -->
 
-<!-- 测试覆盖之外的平台、真机或宿主场景。 -->
+## 性能与视觉回归
+
+- [ ] 不涉及渲染、动效、布局或性能
+- [ ] 已附同环境下的优化前后基准或探针数据及命令
+- [ ] 已附同一输入的截图、录屏或像素对比结果
+
+<!-- 视觉改动不能只写“编译通过”。无法在当前环境验证时，请在下一节明确写出。 -->
+
+## 验证证据
+
+<!-- 列出实际执行的命令与结果；可以附 CI 链接。不要填写未运行的检查。 -->
+
+## 未验证边界
+
+<!-- 真机、特定系统版本、模拟器 Metal 能力、宿主应用集成或其他未覆盖范围。 -->
