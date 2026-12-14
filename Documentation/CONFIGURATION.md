@@ -77,6 +77,7 @@ style.performance.fpsCap = 60
 | `isInactiveRowScaleEnabled` / `inactiveRowScale` | `true` / `0.98` | 非焦点行比例 0.8…1 |
 | `isEmphasisEnabled` / `groupsEmphasisByWord` | `true` / `true` | 长音强调；关闭后者按独立时间片计算 |
 | `isGlowEnabled` / `glowRadiusScale` / `glowExposure` | `true` / `1` / `5` | 辉光开关、扩散、强度 |
+| `topEdgeFadeFraction` / `bottomEdgeFadeFraction` | `0.08` / `0.14` | 从歌词视图上下边缘向内的透明度羽化范围（按视图高度占比，各限 0…0.5；设为 0 关闭对应一侧） |
 
 ## 6. 内容 `content`
 
