@@ -1,12 +1,17 @@
 [简体中文](README.md) | [English](README.en.md)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/kmgcc/melismakit/ci.yml?branch=main&style=flat-square)](https://github.com/kmgcc/melismakit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kmgcc/melismakit?display_name=tag&sort=semver&style=flat-square)](https://github.com/kmgcc/melismakit/releases)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%2015%2B%20%7C%20iOS%2018%2B-blue?style=flat-square)](#平台支持与-api-稳定性)
+
 # MelismaKit
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库。将 Apple Music 级别的逐字歌词动效、封面驱动的流动渐变背景、带物理弹簧手感的播放控件，以及 8 种歌词格式的解析与转换直接带入你的应用。
+> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库。将 Apple Music 风格的逐字歌词动效、封面驱动的流动渐变背景、带物理弹簧手感的播放控件，以及 8 种歌词格式的解析与转换接入你的应用。
 >
-> 基于 Core Text、Metal 与 Core Animation 原生构建，支持最高 120 Hz ProMotion 刷新率；6 个独立模块按需组合，兼顾开箱即用与精细定制。
+> 基于 Core Text、Metal 与 Core Animation 原生构建，渲染节奏跟随显示刷新率，在支持的设备上最高为 120 Hz ProMotion；六个公开模块按需组合，提供可用的默认视图和可配置的细节。
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊">
@@ -16,7 +21,7 @@
 
 ### 原生逐字歌词渲染
 
-采用 Core Text 排版并由单条 Metal 管线统一绘制，支持 ProMotion 120 Hz 高刷渲染。字形缓存至轻量纹理图集，逐字扫亮与上下边缘羽化在着色器中解析完成，长音重音辉光与非焦点行景深模糊独立计算，兼顾细腻观感与低功耗。
+采用 Core Text 排版并由单条 Metal 管线统一绘制，渲染节奏跟随显示刷新率，在支持的设备上最高为 120 Hz ProMotion。字形缓存至单通道纹理图集，逐字扫亮与上下边缘羽化在着色器中解析完成，长音重音辉光与非焦点行景深模糊独立计算。
 
 - 支持平滑逐字扫亮与离散高亮、长音节上浮缩放与辉光、伴唱独立展开收缩、间奏三点呼吸指示。
 - 支持对唱左右分列、多语种翻译副行、日文 Ruby 注音、逐字对齐罗马音、RTL 文本及独立拉丁/CJK 字体字重。
@@ -33,8 +38,8 @@
 
 基于 Metal 流体网格与降采样高斯模糊的封面背景引擎，从专辑封面提取主色调并呈现丝绸般的流动光影。
 
-- 支持封面切换平滑交叉淡入淡出与感知色域调节，在明亮封面上依然保证前景文字清晰可读。
-- 支持四频段音乐能量实时律动，播放暂停并过渡结束后自动休眠渲染循环以节省电量。
+- 支持封面切换淡入淡出与感知色域调节，帮助明亮封面上的前景文字保持可读。
+- 支持四频段音乐能量实时律动；暂停且过渡结束后停止渲染循环。
 
 <p align="center">
   <img src="Documentation/images/backdrop-preview.png" width="688" alt="MelismaBackground 三种不同配色封面的实时 Metal 丝绸流动背景效果">
@@ -42,10 +47,10 @@
 
 ### 物理弹簧播放控件
 
-提供播放/暂停形变按钮、上一曲/下一曲三箭头接力按钮与三键控制条，在桌面端与移动端均有自然的触感反馈。
+提供播放/暂停形变按钮、上一曲/下一曲三箭头接力按钮与三键控制条，分别适配 macOS 与 iOS/iPadOS 的交互尺寸。
 
-- 弹簧动效与矢量形变直接在 Core Animation 渲染服务器执行，连续快速点击依然顺滑跟手。
-- 内置符合 macOS 与 iOS/iPadOS 交互规范的尺寸预设，支持多种混合模式、触觉反馈与系统减少动态效果适配。
+- 弹簧动效与矢量形变交由 Core Animation 渲染服务器执行。
+- 支持多种混合模式、可配置触觉反馈与系统减少动态效果。
 
 <p align="center">
   <img src="Documentation/images/controls.gif" width="680" alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示">
@@ -54,7 +59,39 @@
 ### 多格式歌词处理与单画布舞台
 
 - **多格式解析与转换**：纯 Foundation 实现，可直接用于主应用、系统扩展与命令行工具。支持 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 共 8 种格式的自动识别、时间与结构修复、制作信息清洗、双语/音译辅轨合并以及结构化诊断导出。
-- **单画布合体舞台**：将流动背景与逐字歌词合入同一块 Metal 画布与单条命令流中渲染，减少额外图层合成开销，并支持背景半帧率节能绘制。
+- **单画布合体舞台**：将流动背景与逐字歌词合入同一块 Metal 画布与单条命令流中渲染，支持可配置的背景帧步长（默认每两帧重绘一次）。
+
+## 六个公开模块
+
+| 模块 | 内容 |
+|---|---|
+| `MelismaKit` | 歌词计时、Core Text 排版、Metal 渲染与 SwiftUI / AppKit / UIKit 入口 |
+| `MelismaModel` | 格式无关的歌词值模型、时间与元数据语义 |
+| `MelismaFormats` | 8 种格式的检测、解析、修复、清洗、合并、导出与一步转换 |
+| `MelismaBackground` | 封面驱动的流动背景与可复用 `BackdropRenderPass` |
+| `MelismaControls` | 播放/暂停形变按钮、切歌动画与 `TransportControls` |
+| `MelismaStage` | 背景与歌词共享 `CAMetalLayer` 的单画布舞台 |
+
+各模块可单独链接，依赖关系与接入方式见[快速开始](Documentation/GETTING_STARTED.md)。
+
+## 安装
+
+Swift Package Manager（macOS 15+、iOS 18+ / iPadOS 18+，Swift 6.1+ 工具链）：
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0")
+]
+```
+
+在目标中按需链接 `.product(name: "MelismaKit", package: "melismakit")` 等公开产物。完整安装、模块选择与最小接入代码见[快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md)。
+
+## 平台支持与 API 稳定性
+
+- 支持 macOS 15+、iOS 18+ 与 iPadOS 18+；工具链要求 Swift 6.1+（Xcode 16.3+）。
+- 1.x 以 Swift 源码兼容为目标，遵循 SemVer；破坏性变更只进入下一个主版本，已发布标签不移动。
+- 歌词与背景渲染需要 Metal，实际刷新率取决于设备、系统与渲染负载；CI 和模拟器不能替代真机 120 Hz 验收。
+- 公开 API 范围、废弃流程、发布步骤与 Swift Package Index 收录条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
 
 ## 文档与示例
 
@@ -76,6 +113,10 @@
 | [性能与基准](Documentation/PERFORMANCE.md) | 帧耗时指标、基准工具与回归验证 |
 | [测试指南](Documentation/TESTING.md) | 单元测试、离线渲染探针与一致性校验 |
 | [变更记录](CHANGELOG.md) | 各版本功能更新与修复历史 |
+| [贡献指南](CONTRIBUTING.md) | 开发环境、分支与 PR、测试、文档与许可证约定 |
+| [安全策略](SECURITY.md) | 支持版本与私密漏洞报告 |
+| [行为准则](CODE_OF_CONDUCT.md) | 社区协作与举报方式 |
+| [API 稳定性与发布规范](Documentation/API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 SPI 收录条件 |
 
 - **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md) 中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置。
 
@@ -92,6 +133,8 @@
 
 ## 致谢与许可证
 
-MelismaKit 的歌词排版、动效曲线与部分格式规则参考了 [AMLL (Apple Music-like Lyrics)](https://github.com/amll-dev/applemusic-like-lyrics) 并在 Apple 平台上以原生 Swift、Metal、Core Text 与 Core Animation 重新实现与扩展。感谢 AMLL 作者 [@Steve-xmh](https://github.com/Steve-xmh) 与社区贡献者的开源工作。
+MelismaKit 的歌词排版、动效曲线与部分格式规则参考了 [AMLL (Apple Music-like Lyrics)](https://github.com/amll-dev/applemusic-like-lyrics) 并在 Apple 平台上以原生 Swift、Metal、Core Text 与 Core Animation 重新实现与扩展。
+
+感谢 AMLL 作者 [@Steve-xmh](https://github.com/Steve-xmh) 与社区贡献者的开源工作。
 
 本项目采用 **GNU Affero General Public License v3.0 (AGPL-3.0-only)** 许可分发。完整许可证条款见 [LICENSE](LICENSE)，版权归属与第三方声明见 [NOTICE](NOTICE)。
