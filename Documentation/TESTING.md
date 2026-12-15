@@ -16,6 +16,21 @@ bash script/check-architecture.sh --strict
 
 ## 2. 常用命令
 
+### 统一入口（本地与 CI）
+
+本地与 CI 使用同一个入口，避免两套检查逐渐分歧：
+
+```sh
+bash script/verify.sh macos    # Debug 构建/测试、语料、架构、文档链接、API 兼容性和 macOS 消费者
+bash script/verify.sh ios      # 六个公开产物的 iOS 构建、iOS 模拟器测试和 iOS 消费者
+bash script/verify.sh release  # Release 严格构建、性能门禁与确定性渲染探针（需要 Metal）
+bash script/verify.sh all      # 完整本地验证
+```
+
+验证报告默认写入 `.local/verify/<mode>-<commit>-<时间>/report.md`，记录实际验证的 Commit SHA、macOS/Xcode/Swift 工具链与目标平台、执行命令、测试数量/失败/跳过项、未覆盖范围以及日志和产物路径。可通过 `VERIFY_LOG_DIR` 修改目录，或用 `--report PATH` 指定报告。报告不提交到仓库；PR 中填写等价摘要。
+
+日常开发可按改动范围选择本地、远程或组合验证。正式发布、重大架构重构与公共 API 变更优先考虑本地和 CI 双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付；未覆盖的验证范围必须明确写出。以下单项命令用于定向调试，统一入口会调用同一套底层检查。
+
 ### macOS（SwiftPM）
 
 ```sh
@@ -110,13 +125,15 @@ CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能�
 
 ## 7. GitHub Actions CI
 
-仓库只保留一条工作流 `.github/workflows/ci.yml`，在 PR 到 `main`、push 到 `main`、推送 `v*` 标签和手工 `workflow_dispatch` 时运行。普通功能分支的 push 不再触发重复 CI；PR 的 `pull_request` 运行负责合并前检查。
+仓库只保留一条工作流 `.github/workflows/ci.yml`，在 PR 到 `main`、push 到 `main`、推送 `v*` 标签和手工 `workflow_dispatch` 时运行。普通功能分支的 push 不再触发重复 CI。远程 CI 是可选的验证路径：`main` 的分支保护不强制要求状态检查，PR 合并前必须完成与改动匹配的验证并在 PR 中留下证据，验证可以由本地、远程或组合完成。
 
-- **`macOS`**：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查、API 兼容性比较（拉取完整标签历史，对照最新 stable 标签）和独立 Swift 6 客户端 Release 构建。
-- **`iOS`**：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。客户端由其 SwiftPM 包直接构建；全局 warnings-as-errors 只用于公开产物构建，避免 Xcode 给包依赖附加的 `-suppress-warnings` 造成选项冲突。
-- **`Release candidate`**：仅在 `v*` 标签或手工 dispatch 时运行；先确认 Metal 可用（不可用时直接失败，需在有 Metal 的机器上运行），再校验版本与 CHANGELOG、执行 Release 构建、性能阈值门禁和确定性渲染探针，并上传 JSON 与渲染证据。
+三个 job 都调用 `script/verify.sh` 的对应模式，和本地使用同一套底层检查：
 
-`Release candidate` 中的性能门禁只拦截数量级回退，不能替代真机 `--gpu` / `--present` 测量；常规 PR 的性能改动仍需在本地附上同环境前后数据。模拟器、离屏渲染与 CI 均不能替代 [正式版硬件验收](#hardware)。
+- **`macOS`**（`script/verify.sh macos`）：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查、API 兼容性比较（拉取完整标签历史，对照最新 stable 标签）和独立 Swift 6 客户端 Release 构建。
+- **`iOS`**（`script/verify.sh ios`）：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。客户端由其 SwiftPM 包直接构建；全局 warnings-as-errors 只用于公开产物构建，避免 Xcode 给包依赖附加的 `-suppress-warnings` 造成选项冲突。
+- **`Release candidate`**（`script/verify.sh release`）：仅在 `v*` 标签或手工 dispatch 时运行；先校验版本与 CHANGELOG，再确认 Metal 可用并执行 Release 严格构建、性能阈值门禁和确定性渲染探针，上传 JSON 与渲染证据。手工 dispatch（填写已写入 CHANGELOG 的候选版本号）只做候选验证，**不会创建或移动任何标签**；正式版本仍由维护者按发布流程创建 annotated tag。
+
+如果主动触发或推送触发了远程 CI，需要确认工作流对应最新提交并跟踪到终态；真实编译/测试失败必须修复，Runner 容量、网络等基础设施问题可有限重试后切换到等价本地验证，并明确标注基础设施阻塞。`Release candidate` 中的性能门禁只拦截数量级回退，不能替代真机 `--gpu` / `--present` 测量；常规 PR 的性能改动仍需在本地附上同环境前后数据。模拟器、离屏渲染与 CI 均不能替代 [正式版硬件验收](#hardware)。
 
 ## 8. 编写测试的原则
 

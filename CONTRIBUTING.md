@@ -41,7 +41,7 @@ iOS 构建、模拟器测试、Probe、Bench 和性能门禁的完整命令见 [
 - 开发分支可以保留迭代提交，不要求事先整理成完美历史；合并时由维护者 Squash Merge，使 `main` 上每个逻辑任务保留一条有意义的提交。
 - 提交信息和 PR 标题遵循 Conventional Commits（如 `fix(formats): ...`、`docs: ...`），破坏性变更使用 `!` 或 `BREAKING CHANGE:` 说明。一个 PR 聚焦一个逻辑任务，跨模块的大型改动可以拆成多个独立 PR。
 - 推送前检查 `git status`、分支与远端；不要覆盖他人的未提交修改。不要强推共享分支、重写已公开历史、删除或移动正式版本标签；需要清理历史时先与维护者确认风险与方案。
-- 提交 PR 后保持 CI 监视：确认最新 commit 的 `macOS` 和 `iOS` 检查全部结束并通过；API 兼容性检测包含在 `macOS` job 内。失败时读日志修复后重推；`pending`、`cancelled` 或缺失检查不算通过。
+- 本地验证与 GitHub Actions CI 是可组合的验证路径；合并不强制等待远程 CI，但必须完成与改动匹配的验证，并在 PR 中写明实际验证的 Commit SHA、环境、命令、测试数量/失败/跳过与未覆盖范围。主动触发或推送触发的 CI 仍需跟踪到终态：真实失败要读日志修复后重新验证；Runner 容量、网络等基础设施问题有限重试后可切换到等价本地验证并注明阻塞，不能把 `cancelled` 或缺失检查写成通过。
 - PR 使用仓库模板说明公开 API、跨平台影响、性能/视觉证据、实际执行的验证和未验证边界。行为或视觉改动附同输入的前后截图或录屏；性能改动附同环境基准前后数据。
 - 合并前更新分支并解决冲突；合并后删除开发分支。外部贡献者不需要重写整个仓库历史，也不需要在 PR 前自行压缩全部提交。
 
@@ -62,7 +62,16 @@ iOS 构建、模拟器测试、Probe、Bench 和性能门禁的完整命令见 [
 
 ## 测试与验证
 
-本地先跑与改动相关的检查，再交给 CI 做完整矩阵：
+本地与 CI 调用同一套底层检查，统一入口为 `script/verify.sh`；报告写入 `.local/verify/`，记录 Commit SHA、macOS/Xcode/Swift 与目标平台、命令、测试数量/失败/跳过和未覆盖范围：
+
+```sh
+bash script/verify.sh macos   # Debug 严格构建与测试、语料、架构、文档、API 兼容性、macOS 消费者
+bash script/verify.sh ios     # 六个公开产物 iOS 构建、iOS 模拟器测试、iOS 消费者
+bash script/verify.sh release # Release 严格构建、性能门禁与确定性渲染探针（需要 Metal）
+bash script/verify.sh all     # 完整本地验证
+```
+
+也可按需单独运行：
 
 ```sh
 swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
@@ -72,9 +81,11 @@ python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
+日常开发可以按任务内容选择本地、远程或组合验证；正式发布、重大架构重构及公共 API 变更优先考虑双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付，无法覆盖的验证范围必须如实写明。
+
 触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附前后对比与 `script/bench_gate.py` 结果；视觉改动附同输入的截图或录屏，并说明是否完成真机验收。不能验证的真机、120 Hz、特定 GPU 或字体路径要明确写出，不能把编译通过或模拟器结果写成真机验收。
 
-不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。CI 因基础设施故障失败时，先保存日志与分析，再做有限次重试。
+不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触发远程 CI 后遇到真实失败要修复；基础设施故障先保存日志与分析，再做有限次重试，必要时以等价本地验证完成并记录阻塞。
 
 ## 文档与文案
 
@@ -95,7 +106,7 @@ AMLL 的归属与修改说明集中在 [NOTICE](NOTICE)、README 和文档中；
 
 ## 发布
 
-发布由维护者执行，步骤包括版本元数据检查、候选版本验证、annotated tag、标签触发的完整 CI 和 GitHub Release。已发布标签不可移动；正式版本发布后的问题必须通过新版本修复。完整流程和 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
+发布由维护者执行，步骤包括版本元数据检查、候选版本验证（本地或 CI，正式版本优先双环境）、annotated tag、标签触发的 CI 或等价本地完整验证，以及 GitHub Release。已发布标签不可移动；正式版本发布后的问题必须通过新版本修复。完整流程和 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
 
 ## 文档入口
 

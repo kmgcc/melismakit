@@ -14,21 +14,14 @@
 - 禁止未经授权强制推送、重写已公开历史、移动或删除正式版本标签、覆盖他人的未提交修改。正式发布后的修复只能通过新版本完成。
 - 推送前检查 `git diff`、`git diff --check` 和未跟踪文件，不提交 `.build`、DerivedData、临时截图、本机路径或密钥。
 
-### CI 全生命周期责任
+### 验证与 CI 生命周期责任
 
-- push、创建 PR 或成功触发 CI 都不代表任务完成。每次推送后确认当前 PR、分支、Commit SHA 与预期工作流确实触发且对应最新提交。
-- 主动等待并监视所有相关 CI 到明确终态；失败时读取日志、定位根因、修复并重新推送，再等待新提交的 CI。可使用：
-
-```sh
-gh pr checks --watch --interval 30
-gh run list --commit <sha>
-gh run watch <run-id> --exit-status --interval 30
-gh run view <run-id> --log-failed
-```
-
-- `pending`、`cancelled`、`timed out`、缺失或针对旧提交的检查不得视为通过；只有明确不适用且符合既定规则的跳过项才可接受。
-- 严禁为了变绿删除测试、弱化断言、关闭检查或降低质量门槛。基础设施故障需分析证据后有限次重试；无法继续时保存工作并报告阻塞。
-- 交付状态按实际情况标注：`IMPLEMENTED`、`LOCAL VERIFIED`、`CI PENDING`、`CI PASSED`、`READY FOR MERGE`、`MERGED`、`DONE`、`BLOCKED`。只有任务范围内验收全部完成才可标为 `DONE`；未获合并授权时不得自行合并。
+- 本地验证与 GitHub Actions CI 是可组合的验证路径，验证本身必须完成，但不强制依赖远程 Runner。按改动范围、环境和资源选择本地、远程或组合；正式发布、重大架构重构与公共 API 变更优先双环境验证，但远程基础设施不可用时不得无条件阻塞交付。
+- 本地验证使用统一入口 `bash script/verify.sh macos|ios|release|all`。验证必须记录实际 Commit SHA、macOS/Xcode/Swift 工具链与目标平台、执行命令、测试数量、失败项、跳过项和未覆盖范围；报告写入 `.local/verify/`，不提交到仓库。
+- 如果推送、创建 PR 或手动触发远程 CI，必须确认工作流对应最新提交，并持续跟踪到明确终态；真实编译或测试失败必须读日志、定位根因、修复并重新验证，不得仅凭本地通过忽略。Runner 容量、网络、服务不可用等基础设施问题可在有限重试后切换到等价的本地验证，并明确记录阻塞与替代证据。
+- `pending`、`cancelled`、`timed out`、缺失或只对应旧提交的检查不得当作通过；因基础设施取消的检查必须标注为基础设施阻塞，不能用本地结果冒充 CI 通过。
+- 严禁为了让验证变绿而删除测试、弱化断言、关闭检查、降低质量门槛或伪造状态。
+- 交付状态按实际情况标注：`IMPLEMENTED`、`LOCAL VERIFIED`、`CI PENDING`、`CI PASSED`、`READY FOR MERGE`、`MERGED`、`DONE`、`BLOCKED`。`LOCAL VERIFIED` 与 `CI PASSED` 是两条可组合的证据；只有任务范围内的验证（本地、远程或组合）完成且未验证边界已说明才可标为 `DONE`，不要求远程 CI 全部通过；未获合并授权时不得自行合并。
 
 ### 公共 API 与发布
 
@@ -52,7 +45,7 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 
 ### 验证与视觉质量
 
-- 常规改动运行与影响范围匹配的编译、测试和静态检查。所有公开模块、警告检查、iOS 构建、独立消费者、文档链接与架构检查以 `.github/workflows/ci.yml` 为准。
+- 常规改动运行与影响范围匹配的编译、测试和静态检查。统一入口为 `script/verify.sh`，本地与 CI 调用同一套底层检查；所有公开模块、警告检查、iOS 构建、独立消费者、文档链接与架构检查的定义以该脚本和 `.github/workflows/ci.yml` 为准。
 - 涉及渲染、歌词动效、背景、交互或 UI 的改动，不能只靠阅读代码和编译通过验收。尽可能用相同输入提供修改前后的截图、录屏、性能数据和真实运行对比；无法进行真机或图形验证时明确标注限制，不得把模拟器结果写成真机验收，也不得编造视觉结果。
 - 性能改动附同环境前后基准数据与命令；视觉改动附同输入前后素材。跳过或省略的检查在 PR 中列出原因。
 - 提交前进行第二轮审查，检查正确性、架构边界、边界条件、并发、性能、冗余、公共 API 兼容性、测试有效性和文档同步。
@@ -73,11 +66,18 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - `MelismaTTML` 是内部目标。Demo、Probe、Bench、Parity、Playground、测试、Fixtures 和 `specs/` 是开发与验证材料，不属于第三方接入契约。
 - 源码目录：`Sources/`；测试：`Tests/`；公开文档：`Documentation/`；示例与独立消费者：`Examples/`；合成语料：`Fixtures/`；维护脚本：`script/`。
 - 公共 API 与发布规则：`Documentation/API_STABILITY.md`；测试方法：`Documentation/TESTING.md`；性能口径：`Documentation/PERFORMANCE.md`；CI 配置：`.github/workflows/ci.yml`。
-- 仓库只有单一 CI 工作流。`macOS`、`iOS` 是合并前置检查，API 兼容性检测在 `macOS` job 内运行；`Release candidate` 只在标签或手工 dispatch 时运行。
+- 仓库只有单一 CI 工作流。`macOS`、`iOS` 与 `Release candidate` 是可选的远程验证路径，分支保护不强制状态检查；所需验证可由本地、远程或组合完成并留证据。API 兼容性检测在 `macOS` job 内运行；`Release candidate` 只在标签或手工 dispatch 时运行，手工 dispatch 只校验候选版本与 CHANGELOG，不创建或移动标签。
 
 ## 常用验证命令
 
 ```sh
+# 统一验证入口（本地与 CI 共用；报告写入 .local/verify/）
+bash script/verify.sh macos
+bash script/verify.sh ios
+bash script/verify.sh release
+bash script/verify.sh all
+
+# 单项检查
 swift package dump-package
 swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
 swift test --configuration debug
@@ -92,4 +92,4 @@ iOS 模拟器测试、Probe、Bench、像素一致性检查与真机验收见 [�
 
 ## 交付报告
 
-报告开发分支、PR 和最终 Commit SHA、本地实际执行的验证、CI 运行链接与结论、未验证内容、新发现的债务或风险，以及最终交付状态。只写实际完成和实际验证过的内容。
+报告开发分支、PR 和最终 Commit SHA、本地实际执行的验证（含 Commit SHA、环境、命令、测试数量/失败/跳过）、远程 CI 运行链接与结论（区分 `CI PASSED` 与基础设施阻塞）、未验证内容、新发现的债务或风险，以及最终交付状态。只写实际完成和实际验证过的内容。
