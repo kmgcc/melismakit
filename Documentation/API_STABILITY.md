@@ -73,7 +73,7 @@ bash script/check_api_compatibility.sh
 - 使用最新 Swift 工具链可编译；
 - 内容遵守其行为准则。
 
-本仓库当前满足这些基础条件：公开仓库、根目录 `Package.swift`、Swift 6.1 tools、`v1.0.0` 稳定标签、manifest JSON 有效、macOS/iOS 构建通过，并已提供 [行为准则](../CODE_OF_CONDUCT.md)。尚未提交收录；提交时使用 `https://github.com/kmgcc/melismakit.git`。DocC 托管是 SPI 的可选功能，不参与基础收录判定，仓库当前没有 DocC catalog。
+本仓库当前满足这些基础条件：公开仓库、根目录 `Package.swift`、Swift 6.1 tools、稳定版本标签、manifest JSON 有效、macOS/iOS 构建通过，并已提供 [行为准则](../CODE_OF_CONDUCT.md)。尚未提交收录；提交时使用 `https://github.com/kmgcc/melismakit.git`。DocC 托管是 SPI 的可选功能，不参与基础收录判定，仓库当前没有 DocC catalog。
 
 ## 相关文档
 

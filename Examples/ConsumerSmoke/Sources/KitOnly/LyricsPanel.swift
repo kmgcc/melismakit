@@ -27,3 +27,23 @@ func mount(_ data: Data, controller: LyricsController) async throws -> LyricsVie
     }
     return view
 }
+
+func checkCueSheet(_ document: LyricsDocument, config: LyricsConfiguration, duration: Double?) -> any Sendable {
+    let sheet = LyricsCueSheet(document: document, configuration: config, mediaDuration: duration)
+    return (sheet, sheet.groups, sheet.sourceGroups, sheet.interludes, sheet.mediaDuration,
+            sheet.outroRange, sheet.seekTime(forGroup: 0))
+}
+
+func prepareCueSheetInBackground(
+    document: LyricsDocument,
+    configuration: LyricsConfiguration,
+    mediaDuration: Double?
+) async -> LyricsCueSheet {
+    await Task.detached(priority: .userInitiated) {
+        LyricsCueSheet(
+            document: document,
+            configuration: configuration,
+            mediaDuration: mediaDuration
+        )
+    }.value
+}

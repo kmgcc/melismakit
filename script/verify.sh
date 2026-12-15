@@ -9,8 +9,8 @@ usage() {
   cat <<'EOF'
 用法: script/verify.sh <macos|ios|release|all> [--report PATH]
 
-  macos    Debug 严格构建与测试、语料、架构、文档链接、公共 API 兼容性和 macOS 独立消费者
-  ios      六个公开产物的 iOS 构建、iOS 模拟器测试和 iOS 独立消费者
+  macos    Debug 严格构建与测试、语料、架构、文档链接、公共 API 兼容性和 macOS 独立消费者构建与测试
+  ios      六个公开产物的 iOS 构建、iOS 模拟器测试、iOS 独立消费者构建与测试
   release  Release 严格构建、性能门禁和确定性渲染探针（需要 Metal）
   all      依次执行 macos、ios、release
 
@@ -133,6 +133,7 @@ verify_macos() {
   run_step macos-docs python3 script/check_docs.py
   run_step macos-api bash script/check_api_compatibility.sh
   run_step macos-consumer-smoke swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
+  run_step macos-consumer-tests swift test --package-path Examples/ConsumerSmoke --configuration debug -Xswiftc -warnings-as-errors
 }
 
 verify_ios() {
@@ -174,6 +175,8 @@ PY
     -resultBundlePath "$run_dir/MelismaKit.xcresult"
   run_step ios-consumer-smoke bash -c \
     'cd Examples/ConsumerSmoke && xcodebuild build -scheme ConsumerSmoke -configuration Release -destination "generic/platform=iOS" -quiet CODE_SIGNING_ALLOWED=NO'
+  run_step ios-consumer-tests bash -c \
+    'cd Examples/ConsumerSmoke && xcodebuild test -scheme ConsumerSmoke -destination "platform=iOS Simulator,id=$1" -parallel-testing-enabled NO -quiet CODE_SIGNING_ALLOWED=NO' _ "$udid"
 }
 
 verify_release() {
@@ -202,7 +205,7 @@ finish_report() {
   fi
   case "$mode" in
     macos)
-      uncovered="iOS 构建与模拟器测试（使用 ios 模式）；真机、物理 120 Hz 与人工视觉/交互验收；Release 性能门禁与渲染探针（使用 release 模式）。"
+      uncovered="iOS 构建、模拟器测试与 iOS 消费者构建/测试（使用 ios 模式）；真机、物理 120 Hz 与人工视觉/交互验收；Release 性能门禁与渲染探针（使用 release 模式）。"
       ;;
     ios)
       uncovered="macOS 构建、测试、架构、文档链接与公共 API 兼容性检查（使用 macos 模式）；真机、物理 120 Hz 与人工视觉/交互验收。"

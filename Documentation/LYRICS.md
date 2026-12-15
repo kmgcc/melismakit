@@ -58,6 +58,110 @@ func decodeAnyFormat(_ data: Data) async throws -> LyricsDocument {
 }
 ```
 
+## 非视图歌词时间表
+
+`LyricsCueSheet` 把 `LyricsView` 使用的歌词时间预处理结果做成不可变、`Sendable` 的值。适用于自定义歌词渲染器、桌面歌词、时间轴编辑器、外接显示设备等不需要创建 `LyricsView` 的场景。构造同步执行，可以在后台线程或任意 actor 调用，不会创建视图、显示链路、Metal 设备、播放时钟或后台任务。
+
+### 构造与更新
+
+```swift
+import Foundation
+import MelismaKit
+
+func prepareCueSheet(
+    document: LyricsDocument,
+    configuration: LyricsConfiguration,
+    mediaDuration: Double?
+) async -> LyricsCueSheet {
+    await Task.detached {
+        LyricsCueSheet(
+            document: document,
+            configuration: configuration,
+            mediaDuration: mediaDuration
+        )
+    }.value
+}
+```
+
+`configuration` 与 `LyricsView` 共用同一个 `LyricsConfiguration` 类型，时间表只读取 `behavior.timing` 和 `behavior.outro`；排版、外观、内容、动效、交互与性能配置不影响结果。要让原生视图和自定义界面使用相同时间，把同一个配置值传给两边即可，不需要另建一套时间配置。`mediaDuration` 是宿主媒体时长，单位为秒；正且有限的宿主时长优先于 `document.mediaDuration`，`nil`、0、负数、NaN 和无穷大会回退到文档中的有效时长，两者都无效时按未知处理。
+
+时间表是快照，每次构造都会重新复制歌词数据。文档、时间或尾奏配置、有效媒体时长变化后重建一次，不要逐帧或每次跳转都重建。它遵循 `Equatable`、`Hashable` 和 `Sendable`。
+
+### 显示时间与原始时间
+
+`groups` 是按显示顺序排列的预处理结果，时间单位为秒，`trackOffset`、提前入场、近切换修正、短间隙桥接、伴唱让位和异常时间修复都已生效。自定义绘制直接读取 `groups[index]`，不要再次叠加偏移或提前量。每个 `LyricGroup` 包含主唱 `main`、可选伴唱 `background`，以及词、Ruby、翻译和罗马音的对应时间（显示副本中已同步处理）；主行 `main.range` 是该组的活动区间。`highlightAdvance` 只影响连续扫亮采样，不改变这些区间。
+
+`sourceGroups` 是未修改原始组的副本，与 `groups` 使用同一索引，顺序与 `groups` 一致，不一定等于 `document.groups` 的文件顺序。它保留开放的结束时间（`end == nil`）、NaN、无穷大、负值和倒置区间，也不会写入 `trackOffset` 或视觉提前量。读取原文、原始时间或需要保留原始数据做编辑时，请用 `sheet.sourceGroups[index]`，不要拿这个索引去访问 `document.groups`；预处理会按显示起点重排，输入里还可能有重复的 `sourceID`。如果需要文件顺序，请直接使用自己持有的 `document.groups`。
+
+显示副本里的主行与伴唱行区间保证是有限、闭合、非负的；缺失的结束时间按“下一句显示起点 → 有效媒体时长 → 起点后 5 秒”补齐。`sourceGroups` 中的原始值保持不变。
+
+### 跳转时间
+
+用 `sheet.seekTime(forGroup: index)` 获取点击或跳转目标，不要直接使用 `groups[index].main.range.start`。它按原始主行起点加 `behavior.timing.seekOffset` 计算，并钳制到 0；视觉提前量和 `trackOffset` 不参与。索引越界或原始主行起点为 NaN 或无穷大时返回 `nil`。`LyricsView.seekTime(forGroup:)` 使用同一套计算，相同文档与配置下两者结果一致；原始起点无效时，原生视图也不会再发出带错误 `seekTime` 的点击事件。
+
+### 间奏与尾奏
+
+`interludes` 与原生视图使用的间奏标记一致，`range` 位于预处理后的显示时间轴，按当前 `advanceStrategy` 和 `LyricsTimeline` 的间隙规则计算；`anchor` 为 `-1` 表示前奏间奏，否则是前一个显示行组的索引。末尾尾奏不放进 `interludes`。
+
+`outroRange` 是按原始时间判定的长尾奏资格区间，范围为 `[reliableLyricEndTime, effectiveMediaDuration)`。只有开启 `behavior.outro.autoHide`、源结束时间可靠（不是开放行、异常值或估算结束）、总时长已知且差值不小于 `behavior.outro.minimumDuration` 时才非空。`outroRange` 不含 `trackOffset`、视觉补齐和淡出窗口。退场延迟、淡出时长、手动浏览恢复以及 `LyricsOutroState` 由视图的实时状态机维护，不在这个值里。
+
+### 静态时间表与实时播放状态
+
+`LyricsCueSheet` 只描述“何时显示哪些行与区间”，不是“当前正在唱哪一句”的查询器。它不包含播放时间、`playing`、`highlighted`、`focus`、间奏呼吸进度、弹簧、模糊、入场动画或手动浏览状态。实时阶段请读取 `LyricsFrame.timeline`（`phase`、`playing`、`highlighted`、`focus`、`interlude`）和 `LyricsOutroState`，或由宿主按当前媒体时间实现与原生视图一致的实时状态机。经过异常提前量或重叠修正的输入，后一组显示起点可能早于前一组，因此不要假设 `groups` 起点递增，也不要只靠对起点二分或只检查间奏标记判断当前播放行。
+
+### 自定义渲染示例
+
+下面用一个最小的 SwiftUI 列表展示按显示时间高亮的自定义渲染器，点击时使用 `seekTime(forGroup:)` 跳转。`time` 由宿主传入，示例本身不创建时钟。
+
+```swift
+import MelismaKit
+import SwiftUI
+
+struct CueSheetLyricsPanel: View {
+    let sheet: LyricsCueSheet
+    let time: Double
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(sheet.groups.indices, id: \.self) { index in
+                    let group = sheet.groups[index]
+                    let isActive = group.main.range.contains(time)
+                    Button {
+                        if let target = sheet.seekTime(forGroup: index) {
+                            onSeek(target)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(group.main.text)
+                                .foregroundStyle(isActive ? Color.primary : Color.secondary)
+                            if let background = group.background, !background.text.isEmpty {
+                                Text(background.text)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
+        }
+    }
+}
+```
+
+`Examples/ConsumerSmoke` 中的 `CueSheetCustomRenderer.swift` 使用同样的结构，并在独立 Swift 6 包中编译检查和运行调用。
+
+### 边界
+
+- 时间表在 `MelismaKit` 产物中。它不创建或启动任何渲染资源，但导入该产物仍会链接 `MelismaKit` 的渲染模块；1.1.0 不新增独立的纯时序产物，避免拆分 1.x 已有模块与配置类型。
+- `sourceGroups` 可能包含异常时间，不能假设它闭合或有限。需要绘制用的可靠区间时使用 `groups`。
+- 媒体时长未知时，开放末句按原生预处理相同的 5 秒回退；拿到有效宿主时长或文档时长后重建时间表。
+- `LyricsCueSheet` 不提供布局、动画或当前焦点；这些仍由 `LyricsView` 的帧回调和宿主实时状态决定。
+
 ## 声明式 SwiftUI 接入
 
 当父视图本身已经持有当前播放时间且不需要倍速外推或显式跳转动效时，直接使用 `LyricsPlayer(document:time:isPlaying:mediaDuration:configuration:)`。

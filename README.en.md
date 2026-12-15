@@ -101,7 +101,7 @@ Installation, product selection, and complete minimal integration are documented
 |---|---|
 | [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Requirements, SPM / Xcode installation, module selection, and minimal examples |
 | [Documentation Index (ZH)](Documentation/README.md) | Full catalog of public guides and references |
-| [LYRICS.md](Documentation/LYRICS.md) | Lyrics views, interaction events, context menus, and outro state |
+| [LYRICS.md](Documentation/LYRICS.md) | Lyric views, interaction, outro state, and view-independent cue sheets |
 | [CONFIGURATION.md](Documentation/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
 | [BACKGROUND.md](Documentation/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
 | [CONTROLS.md](Documentation/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
