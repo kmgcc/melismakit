@@ -16,7 +16,7 @@ Third-party notices
 AMLL (Apple Music-like Lyrics)
 --------------------------------------------------------------------------------
 
-MelismaKit is based on AMLL (Apple Music-like Lyrics).
+MelismaKit references AMLL (Apple Music-like Lyrics).
 
     Project:  Apple Music-like Lyrics
     URL:      https://github.com/amll-dev/applemusic-like-lyrics
@@ -64,6 +64,4 @@ Fixtures and demo assets
 --------------------------------------------------------------------------------
 
 The TTML files under Fixtures/, Sources/MelismaKitDemo/Resources/, and
-Tests/MelismaKitTests/Fixtures/ are synthetic placeholder lyrics created for
-this project's tests, benchmarks, and showcase previews. Any third-party
-assets added in the future must record their source and license in this file.
+Tests/MelismaKitTests/Fixtures/ are synthetic placeholder lyrics or Copyright-licensed lyrics. © Aurora Aksnes. Any third-party assets added in the future must record their source and license in this file.
