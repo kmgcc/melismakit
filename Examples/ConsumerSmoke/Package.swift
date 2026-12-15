@@ -20,6 +20,11 @@ let package = Package(
             .product(name: "MelismaControls", package: "MelismaKit"),
             .product(name: "MelismaStage", package: "MelismaKit"),
             .product(name: "MelismaBackground", package: "MelismaKit")
+        ]),
+        .testTarget(name: "ConsumerSmokeTests", dependencies: [
+            "KitOnly",
+            .product(name: "MelismaKit", package: "MelismaKit"),
+            .product(name: "MelismaModel", package: "MelismaKit")
         ])
     ]
 )

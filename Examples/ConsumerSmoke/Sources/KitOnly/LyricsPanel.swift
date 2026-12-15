@@ -33,3 +33,17 @@ func checkCueSheet(_ document: LyricsDocument, config: LyricsConfiguration, dura
     return (sheet, sheet.groups, sheet.sourceGroups, sheet.interludes, sheet.mediaDuration,
             sheet.outroRange, sheet.seekTime(forGroup: 0))
 }
+
+func prepareCueSheetInBackground(
+    document: LyricsDocument,
+    configuration: LyricsConfiguration,
+    mediaDuration: Double?
+) async -> LyricsCueSheet {
+    await Task.detached(priority: .userInitiated) {
+        LyricsCueSheet(
+            document: document,
+            configuration: configuration,
+            mediaDuration: mediaDuration
+        )
+    }.value
+}
