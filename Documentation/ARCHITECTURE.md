@@ -69,6 +69,8 @@ TTML Data
 
 `LyricsTimeline` 基于预处理结果输出 `playing`、`highlighted`、`focus`、`interlude` 与 `phase`。`LyricsClock` 在两次宿主采样间按单调 `hostTime` 插值预测，确保播放进度连续推进，同时在暂停与 Seek 时保持精确。
 
+`LyricsCueSheet` 直接复用 `TimingPolicy`、`LyricsTimeline` 与 `OutroController` 的同一套判定，提供不创建视图、时钟或渲染资源的只读时间快照；播放焦点、间奏动画与退场仍只由 `LyricsView` 维护。
+
 ### Core Text 排版
 
 `TextLayoutEngine` 负责跨平台文本测量与换行：

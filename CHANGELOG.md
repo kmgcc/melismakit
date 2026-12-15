@@ -4,8 +4,17 @@
 
 ## [Unreleased]
 
-- 新增 `LyricsCueSheet`：自定义界面可在后台读取与原生歌词视图一致的显示时段、对应原文、间奏、尾奏和跳转目标。
-- 源主行起点为 NaN 或无穷大时，`LyricsView.seekTime(forGroup:)` 不再返回错误的跳转目标，改为返回 `nil`。
+## [1.1.0] - 2026-12-15
+
+### 新增
+
+- 新增公共类型 `LyricsCueSheet`（`MelismaKit`）：可在任意线程同步构造的不可变、`Sendable`、`Equatable`、`Hashable` 歌词时间表。它复用原生渲染器的时间预处理、间奏标记和尾奏资格，提供显示组 `groups`、同索引原文 `sourceGroups`、间奏 `interludes`、有效媒体时长 `mediaDuration`、尾奏资格区间 `outroRange`，以及忽略视觉提前量的跳转时间 `seekTime(forGroup:)`。不创建视图、播放时钟或渲染资源。
+- 时间表与 `LyricsView` 使用同一个 `LyricsConfiguration` 的时间与尾奏配置，不新增重复配置体系；`Documentation/LYRICS.md` 补充构造、显示时间与原始时间、跳转时间、间奏与尾奏、静态时间表与实时状态边界以及自定义渲染示例。
+- 独立消费者工程新增 `LyricsCueSheet` 的 Swift 6 编译检查、后台构造测试和实际调用测试；`script/verify.sh` 在 macOS 与 iOS 模式运行消费者测试。
+
+### 修复
+
+- 源主行起点为 NaN 或无穷大时，`LyricsView.seekTime(forGroup:)` 不再返回错误的跳转目标，改为返回 `nil`；对应的点击、长按和菜单事件不再生成。
 
 ## [1.0.0] - 2026-12-14
 
@@ -197,7 +206,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/kmgcc/melismakit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/kmgcc/melismakit/compare/v0.5.2...v1.0.0
 [0.5.2]: https://github.com/kmgcc/melismakit/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/kmgcc/melismakit/compare/v0.5.0...v0.5.1

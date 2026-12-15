@@ -101,7 +101,7 @@ dependencies: [
 |---|---|
 | [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 系统要求、SPM / Xcode 安装、按场景选模块与最小接入示例 |
 | [文档总览](Documentation/README.md) | 全部公开模块与专题指南索引 |
-| [歌词渲染指南](Documentation/LYRICS.md) | 歌词视图与交互、尾奏状态、自定义界面的时间表（未发布） |
+| [歌词渲染指南](Documentation/LYRICS.md) | 歌词视图与交互、尾奏状态、非视图歌词时间表与跳转时间 |
 | [歌词配置参考](Documentation/CONFIGURATION.md) | 排版、色彩、动效、效果与双端默认配置说明 |
 | [流动背景指南](Documentation/BACKGROUND.md) | 封面背景视图、调色分级与音频能量驱动 |
 | [播放控件指南](Documentation/CONTROLS.md) | 播控按钮、尺寸规范、混合模式与动效定制 |

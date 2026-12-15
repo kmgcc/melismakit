@@ -13,7 +13,7 @@
 
 | 模块 | 文档 | 内容 |
 |---|---|---|
-| `MelismaKit` | [歌词渲染指南](LYRICS.md) | `LyricsPlayer`、`LyricsView`、`LyricsController`、交互回调、上下文菜单与尾奏可见性 |
+| `MelismaKit` | [歌词渲染指南](LYRICS.md) | `LyricsPlayer`、`LyricsView`、`LyricsController`、交互回调、上下文菜单、尾奏可见性与 `LyricsCueSheet` 时间表 |
 | `MelismaKit` | [歌词配置参考](CONFIGURATION.md) | `LyricsConfiguration` 全量参数、macOS 与 iOS 默认值差异及常用配置组合 |
 | `MelismaBackground` | [流动背景指南](BACKGROUND.md) | `MelismaBackdropView`、`FluidBackdropView`、调色参数、交叉淡入淡出与音频能量驱动 |
 | `MelismaControls` | [播放控件指南](CONTROLS.md) | `TransportControls`、`PlayPauseButton`、`SkipButton`、尺寸规范、混合模式与触觉反馈 |
@@ -27,7 +27,7 @@
 |---|---|
 | [播放器时钟与交互集成](PLAYBACK_INTEGRATION.md) | 时钟外推与校准、倍速播放、Seek 级联动画、多视图控制器管理与音频分析桥接 |
 | [MelismaPlayground 示例应用](../Examples/MelismaPlayground/README.md) | macOS / iOS / iPadOS 五页交互调参、Now Playing 演示与性能 HUD |
-| [ConsumerSmoke 契约工程](../Examples/ConsumerSmoke) | 独立包名的外部依赖示例，验证 6 个公开产物在 Swift 6 下的公开符号可用性 |
+| [ConsumerSmoke 契约工程](../Examples/ConsumerSmoke) | 独立包名的外部依赖示例，验证 6 个公开产物在 Swift 6 下的公开符号可用性与 `LyricsCueSheet` 调用 |
 
 ## 架构、性能与测试
 
