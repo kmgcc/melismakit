@@ -97,7 +97,7 @@ swift run --quiet MelismaKitBench --verify-fixtures
 
 ## 6. 性能门禁脚本
 
-仓库提供 `script/bench_gate.py` 作为本地回归护栏（不放在云端 CI 中以减少虚拟化环境波动），接收 `MelismaKitBench --scale 120 --json` 的输出并校验以下阈值：
+仓库提供 `script/bench_gate.py` 作为回归护栏，接收 `MelismaKitBench --scale 120 --json` 的输出并校验以下阈值。常规 PR 不默认运行该脚本，避免共享 Runner 的虚拟化波动造成误报；`bash script/verify.sh release` 与 `Release candidate` 工作流在确认 Metal 可用后，于候选版本上运行同一宽松阈值检查。它只拦截数量级回退，不替代真机 `--gpu` / `--present` 测量：
 
 | 指标 | 门禁上限 |
 |---|---:|

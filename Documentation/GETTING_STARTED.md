@@ -29,6 +29,7 @@ dependencies: [
     name: "YourApp",
     dependencies: [
         .product(name: "MelismaKit", package: "melismakit"),
+        .product(name: "MelismaModel", package: "melismakit"),
         .product(name: "MelismaFormats", package: "melismakit"),
         .product(name: "MelismaBackground", package: "melismakit"),
         .product(name: "MelismaControls", package: "melismakit"),
@@ -245,8 +246,9 @@ struct MinimalNowPlayingStage: View {
 
 ## 5. 下一步
 
-- 运行内置交互示例：打开 `Examples/MelismaPlayground/MelismaPlayground.xcodeproj`，在 macOS 或 iOS / iPadOS 18+ 模拟器上体验全部 5 个模块并导出参数差异代码。
+- 运行内置交互示例：打开 `Examples/MelismaPlayground/MelismaPlayground.xcodeproj`，在 macOS 或 iOS / iPadOS 18+ 模拟器上预览各公开模块并导出参数差异代码。
 - 查看公开 API 编译契约：参考 [Examples/ConsumerSmoke](../Examples/ConsumerSmoke)。
+- 查看公开 API 兼容边界、版本规则与发布流程：[API 稳定性与发布规范](API_STABILITY.md)。
 - 深入各模块文档：
   - [歌词渲染指南](LYRICS.md) 与 [歌词配置参考](CONFIGURATION.md)
   - [流动背景指南](BACKGROUND.md)

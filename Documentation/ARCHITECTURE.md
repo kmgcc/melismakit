@@ -1,6 +1,6 @@
 # 架构
 
-MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件，把 TTML 歌词折叠成每帧一份不可变的绘制快照，交给一条共享的 Metal 管线绘制，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、渲染管线及关键状态契约。
+MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生音乐界面工具包。核心歌词引擎把 TTML 歌词折叠成每帧一份不可变的绘制快照，交给一条共享的 Metal 管线绘制，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、渲染管线及关键状态契约。
 
 ## 1. 模块与产物
 
@@ -24,9 +24,7 @@ MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生 Swift 歌词渲染组件�
 
 ### 1.x 兼容边界
 
-- **面向应用的入口**：六个公开库中显式声明的 public API。常规接入使用文档值类型、解码与格式管线、`LyricsConfiguration`、`LyricsPlayer` / `LyricsController`、`LyricsView`、背景、Stage 与播控视图。兼容性以 Swift 源码接入为目标，不承诺二进制 ABI、像素逐帧不变、默认值永不调整或跨主版本的缓存格式。
-- **进阶与诊断**：`render(at:)`、`onFrame`、`LyricsFrame`、`snapshotImage(scale:)`、`BackdropRenderPass` 等公开接口也要做源码兼容审查。精确帧耗时、图集页数、绘制次数、GPU 完成时刻不是业务契约。避免用诊断字段驱动播放；不要依赖内部呈现顺序或 Metal 资源布局。
-- **不属于公开 API**：`package` / `internal` 符号、内部合成挂接点、`MelismaTTML` 目标名、Bench / Probe / Parity、Playground、测试夹具与 `specs/` 中尚未落地的草案。试验性接口不得因跨目标调用而直接提升为 public。修改前先在独立客户端检验；破坏公开源码兼容性需主版本升级及迁移说明。
+公开产物仅限 `Package.swift` 中六个 `.library` 产品；`MelismaTTML`、Demo、Probe、Bench、Parity、Playground、测试、Fixtures 和 `specs/` 不属于第三方接入契约。1.x 以公开声明的 Swift 源码兼容为目标，不承诺二进制 ABI、逐帧像素或诊断指标稳定。完整范围、废弃流程、版本规则和发布步骤见 [API 稳定性与发布规范](API_STABILITY.md)。
 
 ## 2. 源码组织与数据流
 

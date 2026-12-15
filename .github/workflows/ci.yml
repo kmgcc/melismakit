@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "候选版本号（已写入 CHANGELOG，例如 1.1.0 或 1.1.0-rc.1；仅校验，不创建或移动标签）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run macOS verification
+        env:
+          API_BASELINE_REF: ${{ vars.API_BASELINE_REF }}
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERIFY_LOG_DIR: ${{ runner.temp }}/verify
+        run: bash script/verify.sh macos
+      - name: Preserve macOS verification diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-verify-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/verify
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run iOS verification
+        env:
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERIFY_LOG_DIR: ${{ runner.temp }}/verify
+        run: bash script/verify.sh ios
+      - name: Preserve iOS verification diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-verify-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/verify
+
+  release-candidate:
+    name: Release candidate
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [macos, ios]
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source with tags
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and changelog
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            python3 script/check_release.py --version "$RELEASE_VERSION"
+          else
+            python3 script/check_release.py --tag "${GITHUB_REF_NAME}" --require-main
+          fi
+      - name: Run release verification
+        env:
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERIFY_LOG_DIR: ${{ runner.temp }}/verify
+        run: bash script/verify.sh release
+      - name: Upload release verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-evidence
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/verify
