@@ -66,7 +66,7 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - `MelismaTTML` 是内部目标。Demo、Probe、Bench、Parity、Playground、测试、Fixtures 和 `specs/` 是开发与验证材料，不属于第三方接入契约。
 - 源码目录：`Sources/`；测试：`Tests/`；公开文档：`Documentation/`；示例与独立消费者：`Examples/`；合成语料：`Fixtures/`；维护脚本：`script/`。
 - 公共 API 与发布规则：`Documentation/API_STABILITY.md`；测试方法：`Documentation/TESTING.md`；性能口径：`Documentation/PERFORMANCE.md`；CI 配置：`.github/workflows/ci.yml`。
-- 仓库只有单一 CI 工作流。`macOS`、`iOS` 与 `Release candidate` 是可选的远程验证路径，分支保护不强制状态检查；所需验证可由本地、远程或组合完成并留证据。API 兼容性检测在 `macOS` job 内运行；`Release candidate` 只在标签或手工 dispatch 时运行，手工 dispatch 只校验候选版本与 CHANGELOG，不创建或移动标签。
+- 仓库只有单一 CI 工作流。`macOS`、`iOS` 与 `Release candidate` 是可选的远程验证路径，分支保护不强制状态检查；所需验证可由本地、远程或组合完成并留证据。API 兼容性检测在 `macOS` job 内运行；`Release candidate` 只在标签或手工 dispatch 时运行，手工 dispatch 会校验候选版本与 CHANGELOG、运行 Release 验证（并触发 macOS/iOS job），不创建或移动标签。
 
 ## 常用验证命令
 
@@ -92,4 +92,4 @@ iOS 模拟器测试、Probe、Bench、像素一致性检查与真机验收见 [�
 
 ## 交付报告
 
-报告开发分支、PR 和最终 Commit SHA、本地实际执行的验证（含 Commit SHA、环境、命令、测试数量/失败/跳过）、远程 CI 运行链接与结论（区分 `CI PASSED` 与基础设施阻塞）、未验证内容、新发现的债务或风险，以及最终交付状态。只写实际完成和实际验证过的内容。
+报告开发分支、PR 和最终 Commit SHA、本地实际执行的验证（含 Commit SHA、环境、命令、测试数量/失败/跳过）、远程 CI 运行链接与结论（若已触发；区分 `CI PASSED` 与基础设施阻塞，未触发时说明等价本地验证范围与未覆盖边界）、未验证内容、新发现的债务或风险，以及最终交付状态。只写实际完成和实际验证过的内容。

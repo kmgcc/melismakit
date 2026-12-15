@@ -34,7 +34,7 @@
 
 - [ ] 本地验证（`script/verify.sh <mode>`；填写下方 Commit SHA、环境、命令、测试数量/失败/跳过）
 - [ ] GitHub Actions CI（附运行链接与结论；真实失败已修复，或明确标为基础设施阻塞）
-- [ ] 未使用远程 CI（说明原因与等价本地验证范围）
+- [ ] 未触发远程 CI（记录本地等价验证范围与未覆盖边界）
 
 <!-- 记录实际验证的 Commit SHA、macOS/Xcode/Swift 与目标平台、命令、测试数量、失败项、跳过项和未覆盖范围。请区分 LOCAL VERIFIED 与 CI PASSED；因 Runner 容量等基础设施取消的检查不能写成通过。不要填写未运行的检查。 -->
 

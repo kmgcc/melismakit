@@ -39,7 +39,7 @@ swift build --configuration debug -Xswiftc -warnings-as-errors
 swift build --configuration release -Xswiftc -warnings-as-errors
 
 # 从独立的 Swift 6 包验证公开库，不使用 @testable import
-swift build --package-path Examples/ConsumerSmoke --configuration release
+swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 
 # 运行 macOS 单元测试
 swift test --configuration debug
@@ -65,7 +65,7 @@ swift run --quiet MelismaKitBench --verify-fixtures
 ```sh
 # 构建六个公开产物，不需要签名
 for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
-  xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet || exit 1
+  xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet SWIFT_TREAT_WARNINGS_AS_ERRORS=YES || exit 1
 done
 (cd Examples/ConsumerSmoke && xcodebuild build -scheme ConsumerSmoke -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet)
 
@@ -131,7 +131,7 @@ CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能�
 
 - **`macOS`**（`script/verify.sh macos`）：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查、API 兼容性比较（拉取完整标签历史，对照最新 stable 标签）和独立 Swift 6 客户端 Release 构建。
 - **`iOS`**（`script/verify.sh ios`）：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试和独立 Swift 6 客户端 Release 构建。客户端由其 SwiftPM 包直接构建；全局 warnings-as-errors 只用于公开产物构建，避免 Xcode 给包依赖附加的 `-suppress-warnings` 造成选项冲突。
-- **`Release candidate`**（`script/verify.sh release`）：仅在 `v*` 标签或手工 dispatch 时运行；先校验版本与 CHANGELOG，再确认 Metal 可用并执行 Release 严格构建、性能阈值门禁和确定性渲染探针，上传 JSON 与渲染证据。手工 dispatch（填写已写入 CHANGELOG 的候选版本号）只做候选验证，**不会创建或移动任何标签**；正式版本仍由维护者按发布流程创建 annotated tag。
+- **`Release candidate`**（`script/verify.sh release`）：仅在 `v*` 标签或手工 dispatch 时运行；先校验版本与 CHANGELOG，再确认 Metal 可用并执行 Release 严格构建、性能阈值门禁和确定性渲染探针，上传 JSON 与渲染证据。手工 dispatch（填写已写入 CHANGELOG 的候选版本号）会运行 macOS/iOS job 以及 Release 构建、性能门禁与渲染探针，**不会创建或移动任何标签**；正式版本仍由维护者按发布流程创建 annotated tag。
 
 如果主动触发或推送触发了远程 CI，需要确认工作流对应最新提交并跟踪到终态；真实编译/测试失败必须修复，Runner 容量、网络等基础设施问题可有限重试后切换到等价本地验证，并明确标注基础设施阻塞。`Release candidate` 中的性能门禁只拦截数量级回退，不能替代真机 `--gpu` / `--present` 测量；常规 PR 的性能改动仍需在本地附上同环境前后数据。模拟器、离屏渲染与 CI 均不能替代 [正式版硬件验收](#hardware)。
 

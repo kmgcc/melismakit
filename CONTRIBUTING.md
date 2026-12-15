@@ -83,7 +83,7 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 
 日常开发可以按任务内容选择本地、远程或组合验证；正式发布、重大架构重构及公共 API 变更优先考虑双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付，无法覆盖的验证范围必须如实写明。
 
-触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附前后对比与 `script/bench_gate.py` 结果；视觉改动附同输入的截图或录屏，并说明是否完成真机验收。不能验证的真机、120 Hz、特定 GPU 或字体路径要明确写出，不能把编译通过或模拟器结果写成真机验收。
+触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附同环境前后基准数据与复现命令（`script/bench_gate.py` 由 `verify.sh release` 与 Release candidate 运行）；视觉改动附同输入的截图或录屏，并说明是否完成真机验收。不能验证的真机、120 Hz、特定 GPU 或字体路径要明确写出，不能把编译通过或模拟器结果写成真机验收。
 
 不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触发远程 CI 后遇到真实失败要修复；基础设施故障先保存日志与分析，再做有限次重试，必要时以等价本地验证完成并记录阻塞。
 

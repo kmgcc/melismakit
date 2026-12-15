@@ -34,6 +34,7 @@ jobs:
       - name: Run macOS verification
         env:
           API_BASELINE_REF: ${{ vars.API_BASELINE_REF }}
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           VERIFY_LOG_DIR: ${{ runner.temp }}/verify
         run: bash script/verify.sh macos
       - name: Preserve macOS verification diagnostics on failure
@@ -56,6 +57,7 @@ jobs:
           persist-credentials: false
       - name: Run iOS verification
         env:
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           VERIFY_LOG_DIR: ${{ runner.temp }}/verify
         run: bash script/verify.sh ios
       - name: Preserve iOS verification diagnostics on failure
@@ -91,6 +93,7 @@ jobs:
           fi
       - name: Run release verification
         env:
+          VERIFY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           VERIFY_LOG_DIR: ${{ runner.temp }}/verify
         run: bash script/verify.sh release
       - name: Upload release verification evidence

@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  cat >&2 <<'EOF'
+  cat <<'EOF'
 用法: script/verify.sh <macos|ios|release|all> [--report PATH]
 
   macos    Debug 严格构建与测试、语料、架构、文档链接、公共 API 兼容性和 macOS 独立消费者
@@ -21,7 +21,7 @@ EOF
 }
 
 if (($# == 0)); then
-  usage
+  usage >&2
   exit 2
 fi
 case "$1" in
@@ -38,7 +38,7 @@ while (($# > 0)); do
   case "$1" in
     --report)
       if (($# < 2)); then
-        usage
+        usage >&2
         exit 2
       fi
       report="$2"
@@ -50,7 +50,7 @@ while (($# > 0)); do
       ;;
     *)
       echo "未知参数: $1" >&2
-      usage
+      usage >&2
       exit 2
       ;;
   esac
@@ -60,7 +60,7 @@ case "$mode" in
   macos | ios | release | all) ;;
   *)
     echo "未知模式: $mode" >&2
-    usage
+    usage >&2
     exit 2
     ;;
 esac
@@ -69,13 +69,7 @@ log_root="${VERIFY_LOG_DIR:-.local/verify}"
 commit="$(git rev-parse HEAD)"
 short_sha="$(git rev-parse --short=12 "$commit")"
 stamp="$(date '+%Y%m%d-%H%M%S')"
-run_dir="$log_root/${mode}-${short_sha}-${stamp}"
-mkdir -p "$run_dir"
-report="${report:-$run_dir/report.md}"
-mkdir -p "$(dirname "$report")"
-
-steps_md="$run_dir/steps.md"
-: >"$steps_md"
+event_head="${VERIFY_HEAD_SHA:-$commit}"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [[ -n "${GITHUB_REF:-}" ]]; then
@@ -93,6 +87,13 @@ swift_info="$(swift --version 2>&1 | paste -sd ' ' -)"
 arch="$(uname -m)"
 started="$(date '+%Y-%m-%d %H:%M:%S %Z')"
 targets=()
+
+run_dir="$log_root/${mode}-${short_sha}-${stamp}"
+mkdir -p "$run_dir"
+report="${report:-$run_dir/report.md}"
+mkdir -p "$(dirname "$report")"
+steps_md="$run_dir/steps.md"
+: >"$steps_md"
 
 run_step() {
   local name="$1"
@@ -207,18 +208,24 @@ finish_report() {
       uncovered="macOS 构建、测试、架构、文档链接与公共 API 兼容性检查（使用 macos 模式）；真机、物理 120 Hz 与人工视觉/交互验收。"
       ;;
     release)
-      uncovered="真机、物理 120 Hz 与人工视觉/交互验收；iOS 构建与模拟器测试（使用 ios 模式）；架构、文档链接与公共 API 兼容性检查（使用 macos 模式）；CHANGELOG/标签元数据检查（单独运行 script/check_release.py）。"
+      uncovered="真机、物理 120 Hz 与人工视觉/交互验收；iOS 构建与模拟器测试（使用 ios 模式）；架构、文档链接与公共 API 兼容性检查（使用 macos 模式）；CHANGELOG/标签元数据检查（由 Release candidate 工作流在调用本模式前运行 script/check_release.py，本地需单独运行）。"
       ;;
     all)
-      uncovered="真机、物理 120 Hz 与人工视觉/交互验收；GitHub Actions 远程运行结果（如另行触发）；CHANGELOG/标签元数据检查（单独运行 script/check_release.py）。"
+      uncovered="真机、物理 120 Hz 与人工视觉/交互验收；GitHub Actions 远程运行结果（如另行触发）；CHANGELOG/标签元数据检查（由 Release candidate 工作流或单独运行 script/check_release.py 完成）。"
       ;;
   esac
+  if [[ -f "$run_dir/macos-api.log" ]] && grep -q 'skipping public API comparison' "$run_dir/macos-api.log"; then
+    uncovered="$uncovered 公共 API 兼容性比较因缺少可用的 stable v* 基线标签而跳过。"
+  fi
 
   {
     printf '# MelismaKit 验证报告\n\n'
     printf -- '- 结果: %s\n' "$result_line"
     printf -- '- 模式: `%s`\n' "$mode"
-    printf -- '- Commit: `%s`\n' "$commit"
+    printf -- '- Commit（检出 HEAD）: `%s`\n' "$commit"
+    if [[ "$event_head" != "$commit" ]]; then
+      printf -- '- PR/触发事件 Head Commit: `%s`\n' "$event_head"
+    fi
     printf -- '- 分支: `%s`\n' "$branch"
     printf -- '- 工作树: %s\n' "$tree_state"
     if [[ "$tree_state" == "dirty" ]]; then
@@ -290,9 +297,22 @@ for log in logs:
         print("- 跳过项：")
         for name in sorted(set(skipped_cases)):
             print(f"  - `{name}`")
+    st_total = st_failed_runs = 0
+    st_lines = []
     for line in lines:
         if "Test run with" in line and "0 tests in 0 suites" not in line:
-            print(f"- Swift Testing：{line.strip()}")
+            st_lines.append(line.strip())
+            match = re.search(r"Test run with (\d+) tests? in (\d+) suites? (passed|failed)", line)
+            if match:
+                st_total += int(match.group(1))
+                if match.group(3) == "failed":
+                    st_failed_runs += 1
+    if st_lines:
+        if st_total:
+            print(f"- Swift Testing：执行 {st_total} 项，失败运行 {st_failed_runs} 次")
+        else:
+            for line in st_lines:
+                print(f"- Swift Testing：{line}")
     print()
 PY
     printf '## 未覆盖范围\n\n%s\n' "$uncovered"
