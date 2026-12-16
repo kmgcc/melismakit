@@ -273,13 +273,15 @@ final class LayoutTests: XCTestCase {
     }
 
     func testMixedScriptRunsShareOneBaseline() throws {
-        guard fontFamilyAvailable("SF Pro"),
-              fontFamilyAvailable("PingFang SC") else {
-            throw XCTSkip("Requires SF Pro and PingFang SC")
+        let latinFamily = ["Helvetica Neue", "Arial"].first(where: fontFamilyAvailable)
+        let cjkFamily = ["PingFang SC", "Hiragino Sans GB"].first(where: fontFamilyAvailable)
+        guard let latinFamily, let cjkFamily else {
+            XCTFail("Requires installed Latin and CJK test fonts")
+            return
         }
         var config = LyricsConfiguration()
-        config.typography.fontFamily = "SF Pro"
-        config.typography.cjkFontFamily = "PingFang SC"
+        config.typography.fontFamily = latinFamily
+        config.typography.cjkFontFamily = cjkFamily
         config.typography.fontWeight = .semibold
         config.typography.fontSize = 41
         config.typography.secondaryFontFamily = nil
@@ -308,9 +310,13 @@ final class LayoutTests: XCTestCase {
 
         let mixed = layout("只剩33秒")
         let main = mixed.words.flatMap(\.pieces)
-        let mainNames = main.map { String(CTFontCopyPostScriptName($0.font)) }
-        XCTAssertTrue(mainNames.contains { $0.localizedCaseInsensitiveContains("SFPro") })
-        XCTAssertTrue(mainNames.contains { $0.localizedCaseInsensitiveContains("PingFang") })
+        let mainFaces = Set(main.map { String(CTFontCopyPostScriptName($0.font)) })
+        XCTAssertEqual(mainFaces.count, 2, "Expected distinct Latin and CJK faces")
+        XCTAssertTrue(mainFaces.contains { $0.localizedCaseInsensitiveContains("PingFang") || $0.localizedCaseInsensitiveContains("Hiragino") })
+        let mainAscents = main.map { Double(CTFontGetAscent($0.font)) }
+        let maxAscent = try XCTUnwrap(mainAscents.max())
+        let minAscent = try XCTUnwrap(mainAscents.min())
+        XCTAssertGreaterThan(maxAscent - minAscent, 0.5, "The test must cover faces with different ascents")
         try assertSharedBaseline(main, "main line")
         let emphasized = layout("只剩33秒", dynamic: true).words.flatMap(\.pieces)
         XCTAssertTrue(emphasized.contains { $0.characterIndex != nil })
@@ -324,9 +330,9 @@ final class LayoutTests: XCTestCase {
 
         let translated = layout("只剩", translation: "还剩 33 秒")
         let sublines = translated.sublines
-        let subNames = sublines.map { String(CTFontCopyPostScriptName($0.font)) }
-        XCTAssertTrue(subNames.contains { $0.localizedCaseInsensitiveContains("SFPro") })
-        XCTAssertTrue(subNames.contains { $0.localizedCaseInsensitiveContains("PingFang") })
+        let subFaces = Set(sublines.map { String(CTFontCopyPostScriptName($0.font)) })
+        XCTAssertEqual(subFaces.count, 2, "Expected distinct Latin and CJK faces on the translation")
+        XCTAssertTrue(subFaces.contains { $0.localizedCaseInsensitiveContains("PingFang") || $0.localizedCaseInsensitiveContains("Hiragino") })
         try assertSharedBaseline(sublines, "translation")
     }
 
