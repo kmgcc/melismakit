@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-16
+
 ### 修复
 
 - 同行混排拉丁与 CJK 字体时，各字体 run 共享同一条基线，数字与汉字不再上下错位；主行、翻译、音译、Ruby 注音与逐字强调同步修正。
@@ -210,7 +212,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/kmgcc/melismakit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/kmgcc/melismakit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/kmgcc/melismakit/compare/v0.5.2...v1.0.0
 [0.5.2]: https://github.com/kmgcc/melismakit/compare/v0.5.1...v0.5.2
