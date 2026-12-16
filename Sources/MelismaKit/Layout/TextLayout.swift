@@ -110,6 +110,21 @@ final class TextLayoutEngine {
         return trimmed
     }
 
+    /// The tallest ascent among the configured Latin and CJK faces. Every run
+    /// in a row shares this baseline; top-aligning each run's mask box would
+    /// instead offset the baseline by the difference between the faces.
+    private func lineBaselineAscent(_ config: LyricsConfiguration, size: Double) -> Double {
+        let latin = font(config, size: size, text: "A")
+        let cjk = font(config, size: size, text: "中")
+        return max(Double(CTFontGetAscent(latin)), Double(CTFontGetAscent(cjk)))
+    }
+
+    /// Convert a row's shared baseline into the top-origin used by glyph masks
+    /// for one font run.
+    private func glyphOriginY(top: Double, baselineAscent: Double, font: CTFont) -> Double {
+        top + baselineAscent - Double(CTFontGetAscent(font))
+    }
+
     private func measureKey(_ text: String, _ config: LyricsConfiguration, _ size: Double) -> MeasureKey {
         MeasureKey(
             text: text,
@@ -468,7 +483,9 @@ final class TextLayoutEngine {
         let hasRuby = atoms.contains { !$0.word.ruby.isEmpty }
         let romanSize = max(10, fontSize * 0.5)
         let romanGap = romanSize * 0.3
+        let mainBaseline = lineBaselineAscent(config, size: fontSize)
         let hasRoman = romanUnderWords && line.words.contains { !$0.romanization.isEmpty }
+        let romanBaseline = hasRuby || hasRoman ? lineBaselineAscent(config, size: romanSize) : 0
         // Split only an atom that cannot fit on an empty row. Keep ordinary
         // runs intact for shaping, and retain the original clock for motion.
         func baseWidth(of atom: TextAtom) -> Double {
@@ -639,7 +656,13 @@ final class TextLayoutEngine {
                         for ch in run.text {
                             let value = String(ch)
                             let cw = Self.width(value, font: run.font)
-                            pieces.append(.init(text:value,origin:CGPoint(x:cx,y:mainY),width:cw,font:run.font,characterIndex:atom.characterOffset+charIndex)); cx += cw
+                            pieces.append(.init(
+                                text: value,
+                                origin: CGPoint(x: cx, y: glyphOriginY(top: mainY, baselineAscent: mainBaseline, font: run.font)),
+                                width: cw,
+                                font: run.font,
+                                characterIndex: atom.characterOffset + charIndex
+                            )); cx += cw
                             charIndex += 1
                         }
                     }
@@ -647,19 +670,29 @@ final class TextLayoutEngine {
                     var cx = baseX
                     for run in baseRuns {
                         let runWidth = Self.width(run.text, font: run.font)
-                        pieces.append(.init(text:run.text,origin:CGPoint(x:cx,y:mainY),width:runWidth,font:run.font))
+                        pieces.append(.init(
+                            text: run.text,
+                            origin: CGPoint(x: cx, y: glyphOriginY(top: mainY, baselineAscent: mainBaseline, font: run.font)),
+                            width: runWidth,
+                            font: run.font
+                        ))
                         cx += runWidth
                     }
                 }
                 if hasRuby {
                     let text = atom.word.ruby.map(\.text).joined()
-                    let rubyRuns = fontRuns(text, config: config, size: max(10, fontSize*0.5))
-                    let rw = measuredWidth(text, config: config, size: max(10, fontSize*0.5))
+                    let rubyRuns = fontRuns(text, config: config, size: romanSize)
+                    let rw = measuredWidth(text, config: config, size: romanSize)
                     if !text.isEmpty {
                         var rx = (w-rw)/2
                         for run in rubyRuns {
                             let runWidth = Self.width(run.text, font: run.font)
-                            pieces.append(.init(text:run.text,origin:CGPoint(x:rx,y:0),width:runWidth,font:run.font))
+                            pieces.append(.init(
+                                text: run.text,
+                                origin: CGPoint(x: rx, y: glyphOriginY(top: 0, baselineAscent: romanBaseline, font: run.font)),
+                                width: runWidth,
+                                font: run.font
+                            ))
                             rx += runWidth
                         }
                     }
@@ -670,7 +703,15 @@ final class TextLayoutEngine {
                     var rx = baseX
                     for piece in fontRuns(run.text, config: config, size: romanSize) {
                         let runWidth = Self.width(piece.text, font: piece.font)
-                        pieces.append(.init(text:piece.text,origin:CGPoint(x:rx,y:mainY+fontSize*1.2),width:runWidth,font:piece.font))
+                        pieces.append(.init(
+                            text: piece.text,
+                            origin: CGPoint(
+                                x: rx,
+                                y: glyphOriginY(top: mainY + fontSize * 1.2, baselineAscent: romanBaseline, font: piece.font)
+                            ),
+                            width: runWidth,
+                            font: piece.font
+                        ))
                         rx += runWidth
                     }
                 }
@@ -687,6 +728,7 @@ final class TextLayoutEngine {
         var sublineRowCount = 0
         func append(_ text: String) {
             guard !text.isEmpty else { return }
+            let subBaseline = lineBaselineAscent(subConfig, size: subSize)
             let string = NSMutableAttributedString()
             for run in fontRuns(text, config: subConfig, size: subSize) {
                 string.append(NSAttributedString(string: run.text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): run.font]))
@@ -711,7 +753,12 @@ final class TextLayoutEngine {
                 var x = line.isDuet ? max(0,width-lineWidth) : 0
                 for run in runs {
                     let runWidth = Self.width(run.text, font: run.font)
-                    sublines.append(.init(text:run.text,origin:CGPoint(x:x,y:y),width:runWidth,font:run.font))
+                    sublines.append(.init(
+                        text: run.text,
+                        origin: CGPoint(x: x, y: glyphOriginY(top: y, baselineAscent: subBaseline, font: run.font)),
+                        width: runWidth,
+                        font: run.font
+                    ))
                     x += runWidth
                 }
                 offset += count; y += subSize * 1.42; sublineRowCount += 1
