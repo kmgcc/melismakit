@@ -272,6 +272,64 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(thinNames.contains { $0.localizedCaseInsensitiveContains("Thin") || $0.localizedCaseInsensitiveContains("ExtraLight") })
     }
 
+    func testMixedScriptRunsShareOneBaseline() throws {
+        guard fontFamilyAvailable("SF Pro"),
+              fontFamilyAvailable("PingFang SC") else {
+            throw XCTSkip("Requires SF Pro and PingFang SC")
+        }
+        var config = LyricsConfiguration()
+        config.typography.fontFamily = "SF Pro"
+        config.typography.cjkFontFamily = "PingFang SC"
+        config.typography.fontWeight = .semibold
+        config.typography.fontSize = 41
+        config.typography.secondaryFontFamily = nil
+        config.typography.secondaryFontWeight = .medium
+        config.typography.secondaryFontSize = 21
+        func layout(_ text: String, translation: String? = nil, dynamic: Bool = false) -> LineTextLayout {
+            let word = LyricWord(sourceID: "word", text: text, range: .init(0, 6))
+            var line = LyricLine(sourceID: "line", range: .init(0, 6), words: [word])
+            if let translation {
+                line.translations = [LyricTextLayer(language: "zh-Hans", text: translation)]
+            }
+            return TextLayoutEngine().group(
+                PreparedGroup(source: .init(main: line), main: line, background: nil),
+                width: 760, config: config, dynamic: dynamic, hasDuet: false
+            ).main
+        }
+        func baseline(_ piece: GlyphPlacement) -> Double {
+            Double(piece.origin.y) + Double(CTFontGetAscent(piece.font))
+        }
+        func assertSharedBaseline(_ pieces: [GlyphPlacement], _ message: String) throws {
+            let expected = baseline(try XCTUnwrap(pieces.first))
+            for piece in pieces {
+                XCTAssertEqual(baseline(piece), expected, accuracy: 0.001, "\(message): \(piece.text)")
+            }
+        }
+
+        let mixed = layout("只剩33秒")
+        let main = mixed.words.flatMap(\.pieces)
+        let mainNames = main.map { String(CTFontCopyPostScriptName($0.font)) }
+        XCTAssertTrue(mainNames.contains { $0.localizedCaseInsensitiveContains("SFPro") })
+        XCTAssertTrue(mainNames.contains { $0.localizedCaseInsensitiveContains("PingFang") })
+        try assertSharedBaseline(main, "main line")
+        let emphasized = layout("只剩33秒", dynamic: true).words.flatMap(\.pieces)
+        XCTAssertTrue(emphasized.contains { $0.characterIndex != nil })
+        try assertSharedBaseline(emphasized, "emphasized main line")
+
+        let commonBaseline = baseline(try XCTUnwrap(main.first))
+        let latin = try XCTUnwrap(layout("33").words.first?.pieces.first)
+        let cjk = try XCTUnwrap(layout("只剩").words.first?.pieces.first)
+        XCTAssertEqual(baseline(latin), commonBaseline, accuracy: 0.001)
+        XCTAssertEqual(baseline(cjk), commonBaseline, accuracy: 0.001)
+
+        let translated = layout("只剩", translation: "还剩 33 秒")
+        let sublines = translated.sublines
+        let subNames = sublines.map { String(CTFontCopyPostScriptName($0.font)) }
+        XCTAssertTrue(subNames.contains { $0.localizedCaseInsensitiveContains("SFPro") })
+        XCTAssertTrue(subNames.contains { $0.localizedCaseInsensitiveContains("PingFang") })
+        try assertSharedBaseline(sublines, "translation")
+    }
+
     func testMaskDwellsBetweenWordsAndReachesEnd() {
         let a = LyricWord(sourceID:"a",text:"Alpha",range:.init(1,2)), b = LyricWord(sourceID:"b",text:"Beta",range:.init(4,5))
         let placements = [a,b].map { WordPlacement(atom:TextAtom(word:$0),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48) }
