@@ -56,12 +56,65 @@ public final class PlayPauseButtonView: ControlPlatformView {
             applyRestPose(isPlaying: targetIsPlaying)
             updateAccessibility()
         case let .transitionAnimated(fromIsPlaying, toIsPlaying, generation):
+            if configuration.style.showsExternalPressHighlight {
+                support.pulseHighlight(
+                    pressSpring: configuration.motion.press,
+                    releaseSpring: configuration.motion.symbolEnter,
+                    reduced: isReduceMotionActive
+                )
+            }
             runSymbolTransition(
                 fromIsPlaying: fromIsPlaying,
                 toIsPlaying: toIsPlaying,
                 generation: generation
             )
             updateAccessibility()
+        }
+    }
+
+    /// Plays a one-shot press/rebound feedback animation without invoking `onToggle` or changing `isPlaying`.
+    ///
+    /// Intended for user-initiated external commands (keyboard media keys, Control Center, remotes).
+    /// When `includesHighlight` is `nil`, follows `configuration.style.showsExternalPressHighlight` (default `false`).
+    public func triggerPressFeedback(includesHighlight: Bool? = nil) {
+        guard isEnabled, !syncState.isPressing else { return }
+        let reduced = isReduceMotionActive
+        let shouldHighlight = includesHighlight ?? configuration.style.showsExternalPressHighlight
+        if shouldHighlight {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            support.ensureHighlightLayer(behind: stageLayer, configuration: configuration, color: resolvedFillColor)
+            CATransaction.commit()
+            support.pulseHighlight(
+                pressSpring: configuration.motion.press,
+                releaseSpring: configuration.motion.symbolEnter,
+                reduced: reduced
+            )
+        }
+
+        // If a symbol handoff transition is already running (e.g. triggered by a simultaneous
+        // `setPlaying(_:animated: true)`), avoid stomping on the active morph animation.
+        guard !syncState.isLocallyAnimating else { return }
+        let active = activeLayer(for: syncState.displayedIsPlaying)
+        if reduced {
+            ControlButtonSupport.pulseOpacity(
+                on: active,
+                key: Self.opacityAnimationKey,
+                targetOpacity: Float(Self.reducedPressOpacity),
+                duration: Self.reducedCrossfadeDuration
+            )
+        } else {
+            let fromScale = ControlButtonSupport.presentedScale(of: active)
+            let spring = ControlSpring(parameters: configuration.motion.symbolEnter)
+            let rebound = spring.skipRebound(
+                from: Double(fromScale),
+                pressedScale: Double(configuration.motion.playPausePressScale)
+            )
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            active.transform = CATransform3DIdentity
+            active.add(rebound, forKey: Self.scaleAnimationKey)
+            CATransaction.commit()
         }
     }
 
@@ -268,7 +321,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
         isEnabled: Bool,
         configuration: ControlConfiguration,
         reduceMotion: Bool,
-        colorAnimated: Bool
+        colorAnimated: Bool,
+        animateStateChange: Bool = false
     ) {
         let hadNativeFilter = support.appliesNativeCompositingFilter
         support.appliesNativeCompositingFilter = false
@@ -288,7 +342,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
         }
 
         if isPlaying != self.isPlaying {
-            setPlaying(isPlaying, animated: false)
+            setPlaying(isPlaying, animated: animateStateChange)
         }
     }
 
@@ -466,6 +520,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
         }
 
         if configuration.style.showsPressHighlight != oldConfiguration.style.showsPressHighlight ||
+           configuration.style.showsExternalPressHighlight != oldConfiguration.style.showsExternalPressHighlight ||
            configuration.style.tintColor != oldConfiguration.style.tintColor ||
            configuration.style.disabledColor != oldConfiguration.style.disabledColor ||
            configuration.style.disabledOpacity != oldConfiguration.style.disabledOpacity {
@@ -544,7 +599,9 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handlePressBegin() {
-        support.setHighlighted(true, spring: configuration.motion.press, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(true, spring: configuration.motion.press, reduced: isReduceMotionActive)
+        }
         cancelSettleTimer()
         let (_, interruptedLocalAnimation) = syncState.beginPress()
 
@@ -606,7 +663,9 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handlePressCancel() {
-        support.setHighlighted(false, spring: configuration.motion.cancel, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(false, spring: configuration.motion.cancel, reduced: isReduceMotionActive)
+        }
         cancelSettleTimer()
         let (targetIsPlaying, syncedToExternal) = syncState.cancelPress()
 
@@ -654,7 +713,9 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     private func handleCommitRelease() {
-        support.setHighlighted(false, spring: configuration.motion.symbolEnter, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(false, spring: configuration.motion.symbolEnter, reduced: isReduceMotionActive)
+        }
         let (generation, fromIsPlaying, toIsPlaying) = syncState.commitLocalToggle()
 
         runSymbolTransition(

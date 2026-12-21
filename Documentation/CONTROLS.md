@@ -205,9 +205,10 @@ final class PlayerControlsViewController: UIViewController {
         ])
     }
 
-    /// 外部键盘快捷键触发切歌时，可单独播放一次三箭头接力动画而不触发 `onTrigger`。
-    func playNextRelayFeedback() {
-        nextButton.triggerRelayAnimation()
+    /// 外部键盘快捷键触发切歌时，可播放一次按键回弹与三箭头接力反馈（不触发 `onTrigger`）。
+    /// 自动播完切歌时不要调用，以保持无切歌动画。
+    func playNextFeedback() {
+        nextButton.triggerPressFeedback()
     }
 
     func updateFromPlayer(isPlaying: Bool, animated: Bool) {
@@ -333,9 +334,41 @@ let overlayConfig = ControlConfiguration(
 2. 原生 macOS AppKit 视图：除 `.normal` 和 `.plusDarker` 外的 16 种模式，会映射为对应的公开 `CIFilter` 并写入内部舞台图层的 `compositingFilter`（例如 `.plusLighter` 对应 `"CIAdditionCompositing"`，`.overlay` 对应 `"CIOverlayBlendMode"`）。`.plusDarker` 没有公开 `CIFilter` 对等项，在原生 AppKit 视图上回退为 `.normal`。
 3. 原生 iOS / iPadOS UIKit 视图：从不触碰 `CALayer.compositingFilter`。如需在动态背景上获得混合透光效果，请将原生控件放入 `UIVisualEffectView`（搭配 `UIVibrancyEffect`）的 `contentView`，或改用 SwiftUI 包装视图。
 
-### 按压高亮与触觉反馈
+### 按压高亮、外部操作反馈与触觉反馈
 
-`ControlStyle.showsPressHighlight` 默认为 `false`。设为 `true` 后，按钮会在符号舞台后方插入一个同级圆形 `CALayer`（直径等于 `metrics.hitSize`，填充色为当前解析填充色的 `10%` 透明度），不随符号缩放或箭头接力而变形。按下时以按压弹簧渐显，抬起或取消时以 `duration * 1.65`、无回弹（`bounce = 0`）的临界阻尼弹簧淡出，避免回弹闪屏。
+`ControlStyle.showsPressHighlight`（默认 `false`）控制鼠标/触控按压时的圆形底纹高亮；`ControlStyle.showsExternalPressHighlight`（默认 `false`）控制外部操作反馈（键盘媒体键、控制中心、耳机线控或主动调用 `triggerPressFeedback` / `.controlFeedback(_:)`）是否同时脉冲该圆形高亮。两个开关相互独立，均默认为 `false`：开启任意一个时，按钮会在符号舞台后方插入同级圆形 `CALayer`（直径等于 `metrics.hitSize`，填充色为当前解析填充色的 `10%` 透明度），不随符号缩放或箭头接力而变形。按下时以按压弹簧渐显，抬起或取消时以 `duration * 1.65`、无回弹（`bounce = 0`）的临界阻尼弹簧淡出，避免回弹闪屏；外部触发的脉冲使用单段 `CAKeyframeAnimation` 完成渐显与临界阻尼淡出。
+
+对于键盘媒体键、控制中心等非点击按钮的用户操作：
+
+- **播放/暂停状态变化**：`ControlMotionConfiguration.animatesExternalStateChanges` 默认为 `true`。SwiftUI `PlayPauseButton` 与 `TransportControls` 在外部修改 `isPlaying` 时默认执行播放/暂停交接动画（除非事务设置 `disablesAnimations = true`）；将其设为 `false` 可恢复立即无动画切换。原生 `PlayPauseButtonView` 仍通过 `setPlaying(_:animated:)` 显式控制动画。
+- **用户主动切歌与手动反馈**：使用 `ControlFeedbackEvent` 与 SwiftUI `.controlFeedback(_:)` 修饰符，或在原生视图上调用 `PlayPauseButtonView.triggerPressFeedback(includesHighlight:)`、`SkipButtonView.triggerPressFeedback(includesHighlight:)`、`TransportControlsView.triggerFeedback(_:includesHighlight:)`。切歌按钮会播放容器按压回弹脉冲与三箭头接力动画，但不触发 `onTrigger` / `onPrevious` / `onNext`。曲目自然播完自动切歌时不要发送反馈事件，即可避免播放多余的切歌流动画。
+
+```swift
+struct RemoteAwareTransport: View {
+    @State private var isPlaying = false
+    @State private var feedback: ControlFeedbackEvent?
+
+    var body: some View {
+        TransportControls(
+            isPlaying: isPlaying,
+            onPrevious: { /* 上一曲 */ },
+            onPlayPause: { isPlaying.toggle() },
+            onNext: { /* 下一曲 */ }
+        )
+        .controlFeedback(feedback)
+    }
+
+    /// 键盘媒体键或系统控制中心触发“下一曲”
+    func handleRemoteNext() {
+        feedback = .next()
+    }
+
+    /// 曲目自然结束自动切歌：不要更新 `feedback`
+    func handleAutoAdvance() {
+        // 仅更新曲目数据与歌词
+    }
+}
+```
 
 `ControlStyle.hapticFeedback` 默认为 `.automatic`（iOS 解析为 `.light`，macOS 解析为 `.none`）。按下瞬间在 iOS 上会调用生成器 `prepare()` 预热，松手提交动作时触发对应反馈：
 
@@ -415,9 +448,10 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 | `PlayPauseButton` | SwiftUI | `init(isPlaying: Bool, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, action: @escaping () -> Void)` |
 | `SkipButton` | SwiftUI | `init(direction: SkipDirection, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, action: @escaping () -> Void)` |
 | `TransportControls` | SwiftUI | `init(isPlaying: Bool, isEnabled: Bool = true, canSkipPrevious: Bool = true, canSkipNext: Bool = true, configuration: ControlConfiguration = .standard, onPrevious: @escaping () -> Void, onPlayPause: @escaping () -> Void, onNext: @escaping () -> Void)` |
-| `PlayPauseButtonView` | AppKit / UIKit | `init(isPlaying: Bool = false, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, onToggle: (() -> Void)? = nil)`；属性 `isPlaying`、`isEnabled`、`configuration`、`onToggle`；方法 `setPlaying(_:animated:)` |
-| `SkipButtonView` | AppKit / UIKit | `init(direction: SkipDirection, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, onTrigger: (() -> Void)? = nil)`；属性 `direction`、`isEnabled`、`configuration`、`onTrigger`；方法 `triggerRelayAnimation()` |
-| `TransportControlsView` | AppKit / UIKit | `init(isPlaying: Bool = false, isEnabled: Bool = true, canSkipPrevious: Bool = true, canSkipNext: Bool = true, configuration: ControlConfiguration = .standard, onPrevious: (() -> Void)? = nil, onPlayPause: (() -> Void)? = nil, onNext: (() -> Void)? = nil)`；属性 `isPlaying`、`isEnabled`、`canSkipPrevious`、`canSkipNext`、`configuration`、`onPrevious`、`onPlayPause`、`onNext`；方法 `setPlaying(_:animated:)` |
+| `PlayPauseButtonView` | AppKit / UIKit | `init(isPlaying: Bool = false, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, onToggle: (() -> Void)? = nil)`；属性 `isPlaying`、`isEnabled`、`configuration`、`onToggle`；方法 `setPlaying(_:animated:)`、`triggerPressFeedback(includesHighlight:)` |
+| `SkipButtonView` | AppKit / UIKit | `init(direction: SkipDirection, isEnabled: Bool = true, configuration: ControlConfiguration = .standard, onTrigger: (() -> Void)? = nil)`；属性 `direction`、`isEnabled`、`configuration`、`onTrigger`；方法 `triggerRelayAnimation()`、`triggerPressFeedback(includesHighlight:)` |
+| `TransportControlsView` | AppKit / UIKit | `init(isPlaying: Bool = false, isEnabled: Bool = true, canSkipPrevious: Bool = true, canSkipNext: Bool = true, configuration: ControlConfiguration = .standard, onPrevious: (() -> Void)? = nil, onPlayPause: (() -> Void)? = nil, onNext: (() -> Void)? = nil)`；属性 `isPlaying`、`isEnabled`、`canSkipPrevious`、`canSkipNext`、`configuration`、`onPrevious`、`onPlayPause`、`onNext`；方法 `setPlaying(_:animated:)`、`triggerFeedback(_:includesHighlight:)` |
+| `ControlFeedbackEvent` / `.controlFeedback(_:)` | SwiftUI / 通用 | `ControlFeedbackEvent(_ action: Action, id: UUID = UUID())` 及 `.previous(id:)`、`.playPause(id:)`、`.next(id:)`；SwiftUI 修饰符 `View.controlFeedback(_ event: ControlFeedbackEvent?)` |
 
 ### ControlConfiguration 与 ControlAccessibilityLabels
 
@@ -466,7 +500,8 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 | `colorTransitionDuration` | `TimeInterval` | `0.35` | `>= 0`（非有限值回退 `0.35`） | SwiftUI 动画事务下的颜色过渡时长（秒） |
 | `blendMode` | `ControlBlendMode` | `.normal` | — | 启用态混合模式（禁用态强制 `.normal`） |
 | `hapticFeedback` | `ControlHapticFeedback` | `.automatic` | — | 动作提交时的触觉反馈策略 |
-| `showsPressHighlight` | `Bool` | `false` | — | 是否在按下时显示 `10%` 透明度的圆形底纹 |
+| `showsPressHighlight` | `Bool` | `false` | — | 是否在鼠标/触控按下时显示 `10%` 透明度的圆形底纹 |
+| `showsExternalPressHighlight` | `Bool` | `false`（非 `init` 参数，可读写） | — | 是否在外部操作反馈（媒体键、控制中心、`triggerPressFeedback` 等）时脉冲圆形底纹 |
 
 `ControlColor` 公开构造与静态成员：
 
@@ -512,6 +547,7 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 | `symbolHandoffDelay` | `TimeInterval` | `0.04` | `[0, 0.15]` | 播放/暂停退场与入场之间的错峰延迟（秒） |
 | `actionCommitDelay` | `TimeInterval` | `0.016` | `[0, 0.05]` | 动画提交后延迟执行业务回调的时长（秒）；设为 `0` 则在当前 RunLoop 同步执行 |
 | `reduceMotionBehavior` | `ControlReduceMotionBehavior` | `.system` | `.system` / `.forceReduced` / `.ignore` | 减弱动态效果策略 |
+| `animatesExternalStateChanges` | `Bool` | `true`（非 `init` 参数，可读写） | — | SwiftUI `PlayPauseButton` 在外部变更 `isPlaying` 时是否默认播放形变交接动画 |
 | `tuned(playPause:skipRelease:skipRelay:)` | 静态方法 | 各取 `.standard` 对应默认值 | 按比例缩放并受上表钳制 | 生成比例协调的弹簧组合，必要时自动填充 `skipPress` / `skipCancel` |
 
 ## 生命周期与性能机制
@@ -590,10 +626,8 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 
 **处理**：在 SwiftUI 中将驱动 `tintColor` 的状态变更包裹在 `withAnimation { ... }` 中，并确认 `colorTransitionDuration > 0`。
 
-### SwiftUI 中外部变更 `isPlaying` 未播放形变动画
+### SwiftUI 中外部变更 `isPlaying` 是否播放形变动画
 
-**现象**：用户直接点击 `PlayPauseButton` 有完整的弹簧交接动画，但通过键盘空格键或曲目结束从外部修改 `@State var isPlaying` 时，图标直接切换。
+**行为**：`ControlMotionConfiguration.animatesExternalStateChanges` 默认为 `true`。当键盘空格、媒体键或系统控制中心等外部事件修改 `@State var isPlaying` 时，`PlayPauseButton` 与 `TransportControls` 会默认播放形变交接动画；本地鼠标/触控点击后的状态写回会被保护窗口吸收，不会重复动画。
 
-**原因**：SwiftUI 桥接层在同步外部 `isPlaying` 变化时调用 `setPlaying(isPlaying, animated: false)`，避免初次渲染或列表复用时产生多余动画。
-
-**处理**：这是 SwiftUI 包装层的预期行为。若需要在外部指令触发时同样展示形变动画，请在 AppKit / UIKit 侧直接持有 `PlayPauseButtonView` 或 `TransportControlsView`，并调用 `setPlaying(_:animated: true)`。
+**关闭方式**：若希望外部变更立即无动画切换，将 `configuration.motion.animatesExternalStateChanges` 设为 `false`，或在单次更新时通过 SwiftUI `Transaction` 设置 `disablesAnimations = true`。若需要在外部切歌时播放回弹与三箭头接力动画，请配合 `.controlFeedback(.previous())` / `.controlFeedback(.next())` 使用；曲目自然播完自动切歌时不更新该事件即可。

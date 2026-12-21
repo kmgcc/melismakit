@@ -163,6 +163,46 @@ public final class SkipButtonView: ControlPlatformView {
         CATransaction.commit()
     }
 
+    /// Plays a one-shot press/rebound and three-arrow relay feedback animation without invoking `onTrigger`.
+    ///
+    /// Intended for user-initiated external commands (keyboard media keys, Control Center, remotes).
+    /// Do not call this for automatic track changes (such as advancing when a track finishes naturally).
+    /// When `includesHighlight` is `nil`, follows `configuration.style.showsExternalPressHighlight` (default `false`).
+    public func triggerPressFeedback(includesHighlight: Bool? = nil) {
+        guard isEnabled, !pressStateMachine.isPressing else { return }
+        let reduced = isReduceMotionActive
+        let shouldHighlight = includesHighlight ?? configuration.style.showsExternalPressHighlight
+        if shouldHighlight {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            support.ensureHighlightLayer(behind: containerLayer, configuration: configuration, color: resolvedFillColor)
+            CATransaction.commit()
+            let pressSpring = configuration.motion.skipPress ?? configuration.motion.press
+            support.pulseHighlight(
+                pressSpring: pressSpring,
+                releaseSpring: configuration.motion.skipRelease,
+                reduced: reduced
+            )
+        }
+
+        if reduced {
+            ControlButtonSupport.pulseOpacity(
+                on: containerLayer,
+                key: Self.pressOpacityKey,
+                targetOpacity: Float(Self.reducedPressOpacity),
+                duration: configuration.motion.skipRelease.reducedMotionParameters().duration
+            )
+        } else {
+            settleContainer(
+                scale: 1,
+                opacity: 1,
+                springParameters: configuration.motion.skipRelease,
+                reboundFrom: configuration.motion.skipPressScale
+            )
+            triggerRelayAnimation()
+        }
+    }
+
     // MARK: - Platform Lifecycle & Events
 
     #if os(macOS)
@@ -520,6 +560,7 @@ public final class SkipButtonView: ControlPlatformView {
         }
 
         if configuration.style.showsPressHighlight != oldConfiguration.style.showsPressHighlight ||
+           configuration.style.showsExternalPressHighlight != oldConfiguration.style.showsExternalPressHighlight ||
            configuration.style.tintColor != oldConfiguration.style.tintColor ||
            configuration.style.disabledColor != oldConfiguration.style.disabledColor ||
            configuration.style.disabledOpacity != oldConfiguration.style.disabledOpacity {
@@ -609,7 +650,9 @@ public final class SkipButtonView: ControlPlatformView {
 
     private func handlePressBegin() {
         let spring = configuration.motion.skipPress ?? configuration.motion.press
-        support.setHighlighted(true, spring: spring, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(true, spring: spring, reduced: isReduceMotionActive)
+        }
         let reduced = isReduceMotionActive
         let targetScale = reduced ? Self.reducedPressScale : configuration.motion.skipPressScale
         let targetOpacity = reduced ? Self.reducedPressOpacity : configuration.motion.pressOpacity
@@ -621,7 +664,9 @@ public final class SkipButtonView: ControlPlatformView {
 
     private func handlePressCancel() {
         let spring = configuration.motion.skipCancel ?? configuration.motion.cancel
-        support.setHighlighted(false, spring: spring, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(false, spring: spring, reduced: isReduceMotionActive)
+        }
         let reduced = isReduceMotionActive
         let params = reduced
             ? spring.reducedMotionParameters()
@@ -630,7 +675,9 @@ public final class SkipButtonView: ControlPlatformView {
     }
 
     private func handleCommitRelease() {
-        support.setHighlighted(false, spring: configuration.motion.skipRelease, reduced: isReduceMotionActive)
+        if configuration.style.showsPressHighlight {
+            support.setHighlighted(false, spring: configuration.motion.skipRelease, reduced: isReduceMotionActive)
+        }
         let reduced = isReduceMotionActive
         let params = reduced
             ? configuration.motion.skipRelease.reducedMotionParameters()

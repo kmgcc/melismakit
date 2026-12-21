@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 新增
+
+- `MelismaControls` 支持键盘媒体键、控制中心、耳机线控等外部用户操作的按键反馈动画：
+  - 新增 `ControlMotionConfiguration.animatesExternalStateChanges`（默认 `true`），SwiftUI `PlayPauseButton` / `TransportControls` 在外部变更 `isPlaying` 时默认播放形变交接动画，设为 `false` 可关闭。
+  - 新增 `ControlStyle.showsExternalPressHighlight`（默认 `false`），与鼠标/触控按压高亮 `showsPressHighlight`（默认 `false`）解耦；外部反馈默认只播放按键本体动画，不闪烁圆形高亮层。
+  - 新增 `ControlFeedbackEvent` 与 SwiftUI `.controlFeedback(_:)` 修饰符，以及原生 `PlayPauseButtonView.triggerPressFeedback(includesHighlight:)`、`SkipButtonView.triggerPressFeedback(includesHighlight:)` 与 `TransportControlsView.triggerFeedback(_:includesHighlight:)`；曲目自然播完自动切歌时不发送事件即可保持无切歌动画。
+
 ## [1.1.1] - 2026-12-16
 
 ### 修复

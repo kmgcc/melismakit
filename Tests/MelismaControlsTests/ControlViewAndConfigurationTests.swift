@@ -525,6 +525,131 @@ final class ControlViewAndConfigurationTests: XCTestCase {
         XCTAssertTrue(controls.isPlaying)
     }
 
+    func testExternalFeedbackDefaultsAndLayerSeparation() throws {
+        let defaults = ControlConfiguration.standard
+        XCTAssertTrue(defaults.motion.animatesExternalStateChanges)
+        XCTAssertFalse(defaults.style.showsPressHighlight)
+        XCTAssertFalse(defaults.style.showsExternalPressHighlight)
+
+        // Default external feedback animates button body only (no highlight layer created, no callbacks fired).
+        var events: [String] = []
+        var config = ControlConfiguration.standard
+        config.motion.actionCommitDelay = 0
+        config.motion.reduceMotionBehavior = .ignore
+
+        let controls = TransportControlsView(
+            isPlaying: false,
+            configuration: config,
+            onPrevious: { events.append("prev") },
+            onPlayPause: { events.append("playPause") },
+            onNext: { events.append("next") }
+        )
+
+        controls.triggerFeedback(.next)
+        XCTAssertNil(controls.nextButton.support.highlightLayer)
+        XCTAssertNotNil(controls.nextButton.containerLayer.animation(forKey: "press.scale") as? CAKeyframeAnimation)
+        for arrow in controls.nextButton.arrowLayers {
+            XCTAssertNotNil(arrow.animation(forKey: "relay.path") as? CAKeyframeAnimation)
+        }
+        XCTAssertTrue(events.isEmpty)
+
+        controls.triggerFeedback(.playPause)
+        XCTAssertNil(controls.playPauseButton.support.highlightLayer)
+        XCTAssertNotNil(controls.playPauseButton.playLayer.animation(forKey: "symbol.scale") as? CAKeyframeAnimation)
+        XCTAssertTrue(events.isEmpty)
+
+        // Enabling only showsPressHighlight must not flash highlight on external triggers.
+        config.style.showsPressHighlight = true
+        config.style.showsExternalPressHighlight = false
+        controls.configuration = config
+        let prevHighlight = try XCTUnwrap(controls.previousButton.support.highlightLayer)
+        controls.triggerFeedback(.previous)
+        XCTAssertNil(prevHighlight.animation(forKey: "press.opacity"))
+        XCTAssertNotNil(controls.previousButton.containerLayer.animation(forKey: "press.scale"))
+
+        // Enabling only showsExternalPressHighlight flashes highlight on external triggers but not pointer presses.
+        config.style.showsPressHighlight = false
+        config.style.showsExternalPressHighlight = true
+        controls.configuration = config
+        let nextHighlight = try XCTUnwrap(controls.nextButton.support.highlightLayer)
+        let center = CGPoint(x: config.metrics.hitSize / 2, y: config.metrics.hitSize / 2)
+        controls.nextButton.simulatePointerDown(at: center)
+        XCTAssertNil(nextHighlight.animation(forKey: "press.opacity"))
+        controls.nextButton.simulatePointerCancel()
+
+        controls.triggerFeedback(.next)
+        let pulse = try XCTUnwrap(nextHighlight.animation(forKey: "press.opacity") as? CAKeyframeAnimation)
+        XCTAssertEqual(nextHighlight.opacity, 0)
+        XCTAssertEqual(pulse.values?.count, 3)
+
+        // External animated setPlaying pulses highlight only when showsExternalPressHighlight is enabled.
+        let playHighlight = try XCTUnwrap(controls.playPauseButton.support.highlightLayer)
+        controls.setPlaying(true, animated: true)
+        XCTAssertNotNil(playHighlight.animation(forKey: "press.opacity") as? CAKeyframeAnimation)
+        XCTAssertTrue(events.isEmpty)
+
+        // Explicit includesHighlight: true works even when both style flags are false.
+        config.style.showsPressHighlight = false
+        config.style.showsExternalPressHighlight = false
+        controls.configuration = config
+        XCTAssertNil(controls.nextButton.support.highlightLayer)
+        controls.nextButton.triggerPressFeedback(includesHighlight: true)
+        let explicitHighlight = try XCTUnwrap(controls.nextButton.support.highlightLayer)
+        XCTAssertNotNil(explicitHighlight.animation(forKey: "press.opacity") as? CAKeyframeAnimation)
+
+        // Disabled button ignores external press feedback.
+        controls.canSkipPrevious = false
+        controls.previousButton.containerLayer.removeAllAnimations()
+        controls.triggerFeedback(.previous)
+        XCTAssertNil(controls.previousButton.containerLayer.animation(forKey: "press.scale"))
+    }
+
+    func testExternalFeedbackReduceMotionAndSwiftUIConfig() {
+        var config = ControlConfiguration.standard
+        config.motion.reduceMotionBehavior = .forceReduced
+
+        let skip = SkipButtonView(direction: .next, configuration: config)
+        skip.triggerPressFeedback()
+        XCTAssertNil(skip.containerLayer.animation(forKey: "press.scale"))
+        XCTAssertNotNil(skip.containerLayer.animation(forKey: "press.opacity") as? CAKeyframeAnimation)
+        for arrow in skip.arrowLayers {
+            XCTAssertNil(arrow.animation(forKey: "relay.path"))
+        }
+
+        let play = PlayPauseButtonView(isPlaying: false, configuration: config)
+        play.triggerPressFeedback()
+        XCTAssertNil(play.playLayer.animation(forKey: "symbol.scale"))
+        XCTAssertNotNil(play.playLayer.animation(forKey: "symbol.opacity") as? CAKeyframeAnimation)
+
+        // ControlFeedbackEvent equality distinguishes consecutive identical actions.
+        let first = ControlFeedbackEvent.next()
+        let second = ControlFeedbackEvent.next()
+        XCTAssertEqual(first.action, .next)
+        XCTAssertNotEqual(first, second)
+
+        // SwiftUI coordinator respects animatesExternalStateChanges opt-out and initial mount.
+        let swiftUIView = PlayPauseButtonView(isPlaying: false, configuration: config)
+        swiftUIView.updateFromSwiftUI(
+            isPlaying: true,
+            isEnabled: true,
+            configuration: config,
+            reduceMotion: true,
+            colorAnimated: false,
+            animateStateChange: false
+        )
+        XCTAssertNil(swiftUIView.pauseLayer.animation(forKey: "symbol.opacity"))
+
+        swiftUIView.updateFromSwiftUI(
+            isPlaying: false,
+            isEnabled: true,
+            configuration: config,
+            reduceMotion: true,
+            colorAnimated: false,
+            animateStateChange: true
+        )
+        XCTAssertNotNil(swiftUIView.playLayer.animation(forKey: "symbol.opacity"))
+    }
+
     // MARK: - Memory Safety & SwiftUI Bridge
 
     func testNativeViewsDeallocateWithoutRetainCycles() {

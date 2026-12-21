@@ -28,6 +28,21 @@ public final class TransportControlsView: ControlPlatformView {
         playPauseButton.setPlaying(isPlaying, animated: animated)
     }
 
+    /// Plays one-shot press/relay feedback on the specified button without invoking its action closure.
+    ///
+    /// Intended for user-initiated external commands (keyboard media keys, Control Center, remotes).
+    /// When `includesHighlight` is `nil`, follows `configuration.style.showsExternalPressHighlight` (default `false`).
+    public func triggerFeedback(_ action: ControlFeedbackEvent.Action, includesHighlight: Bool? = nil) {
+        switch action {
+        case .previous:
+            previousButton.triggerPressFeedback(includesHighlight: includesHighlight)
+        case .playPause:
+            playPauseButton.triggerPressFeedback(includesHighlight: includesHighlight)
+        case .next:
+            nextButton.triggerPressFeedback(includesHighlight: includesHighlight)
+        }
+    }
+
     /// Master enable switch affecting all three buttons.
     public var isEnabled: Bool {
         didSet {
