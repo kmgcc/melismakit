@@ -130,7 +130,7 @@ public struct BackdropConfiguration: Equatable, Sendable {
     /// When `true`, smoothly relaxes toward an open wide wash and pauses the display loop once `isPlaying` is `false`
     /// and transitions/audio energy have settled.
     public var pauseWhenIdle: Bool
-    /// Triangular-PDF dither strength (`1.0` applies `±0.5/255` at full output resolution).
+    /// Isotropic blue-noise dither strength for integer pixel formats (`1.0` applies `±0.5 LSB`; floating-point targets bypass dithering).
     public var ditherStrength: Float
 
     /// Balanced standard configuration designed to look airy, velvety, and lyric-friendly across all covers.

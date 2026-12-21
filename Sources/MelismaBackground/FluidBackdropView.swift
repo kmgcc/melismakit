@@ -258,18 +258,23 @@ private extension FluidBackdropView {
         }
 
         let metalView = MTKView(frame: bounds, device: device)
-        metalView.colorPixelFormat = .bgra8Unorm
+        // Render directly into FP16 extended-sRGB (identical [0, 1] transfer curve to sRGB)
+        // so smooth dark gradients never suffer 8-bit/10-bit quantization banding or dither grain.
+        metalView.colorPixelFormat = .rgba16Float
         metalView.framebufferOnly = true
         metalView.clearColor = MTLClearColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1.0)
         metalView.preferredFramesPerSecond = configuration.preferredFramesPerSecond
         metalView.enableSetNeedsDisplay = false
         metalView.isPaused = true
 
+        let extendedSRGB = CGColorSpace(name: CGColorSpace.extendedSRGB)
         #if os(macOS)
+        metalView.colorspace = extendedSRGB
         metalView.wantsLayer = true
         metalView.layer?.isOpaque = true
         metalView.autoresizingMask = [.width, .height]
         #elseif os(iOS)
+        (metalView.layer as? CAMetalLayer)?.colorspace = extendedSRGB
         metalView.isOpaque = true
         metalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         #endif

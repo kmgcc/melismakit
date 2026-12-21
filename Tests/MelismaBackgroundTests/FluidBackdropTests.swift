@@ -928,6 +928,161 @@ final class FluidBackdropTests: XCTestCase {
         XCTAssertEqual(snapshot.height, 96)
     }
 
+    func testDitherQuantizationStepMatchesTargetFormat() {
+        XCTAssertEqual(FluidBackdropBlueNoise.bytes.count, FluidBackdropBlueNoise.dimension * FluidBackdropBlueNoise.dimension)
+        var histogram = [Int](repeating: 0, count: 256)
+        for b in FluidBackdropBlueNoise.bytes { histogram[Int(b)] += 1 }
+        XCTAssertEqual(histogram.min(), 16, "Blue-noise LUT must have a strictly uniform 8-bit histogram")
+        XCTAssertEqual(histogram.max(), 16, "Blue-noise LUT must have a strictly uniform 8-bit histogram")
+
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .bgra8Unorm), 1.0 / 255.0, accuracy: 1e-7)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .rgba8Unorm), 1.0 / 255.0, accuracy: 1e-7)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .rgb10a2Unorm), 1.0 / 1023.0, accuracy: 1e-7)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .bgr10a2Unorm), 1.0 / 1023.0, accuracy: 1e-7)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .rgba16Unorm), 1.0 / 65535.0, accuracy: 1e-8)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .rgba16Float), 0.0, accuracy: 1e-8)
+        XCTAssertEqual(FluidBackdropRenderer.ditherQuantizationStep(for: .rgba32Float), 0.0, accuracy: 1e-8)
+    }
+
+    func testDarkLowContrastCoverAvoidsBandingInStageAnd8BitPaths() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("Metal device unavailable on this host")
+        }
+
+        let cover = try XCTUnwrap(makeDarkMonochromeCover(size: 256))
+        let width = 640
+        let height = 360
+        let size = CGSize(width: width, height: height)
+
+        // 1. BackdropRenderPass -> rgba16Float (MelismaStage path) must preserve 10-bit tonal continuity
+        let pass = try BackdropRenderPass(device: device)
+        pass.frameStride = 1
+        pass.artwork = cover
+        let stageDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        stageDesc.usage = [.renderTarget, .shaderRead]
+        stageDesc.storageMode = .shared
+        let stageTarget = try XCTUnwrap(device.makeTexture(descriptor: stageDesc))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let cb = try XCTUnwrap(queue.makeCommandBuffer())
+        XCTAssertTrue(pass.encode(into: stageTarget, commandBuffer: cb, hostTime: 1.0))
+        cb.commit()
+        cb.waitUntilCompleted()
+        XCTAssertEqual(cb.status, .completed)
+
+        var fp16Pixels = [UInt16](repeating: 0, count: width * height * 4)
+        stageTarget.getBytes(&fp16Pixels, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+
+        var uniqueFP16 = Set<UInt16>()
+        var stageLuma = [Float](repeating: 0, count: width * height)
+        for i in 0..<(width * height) {
+            let bits = fp16Pixels[i * 4]
+            uniqueFP16.insert(bits)
+            let lr = max(0, Float(Float16(bitPattern: bits)))
+            stageLuma[i] = lr <= 0.0031308 ? lr * 12.92 : 1.055 * pow(lr, 1.0 / 2.4) - 0.055
+        }
+        var lapSqSum = 0.0
+        var lapCount = 0
+        for y in 1..<(height - 1) {
+            for x in 1..<(width - 1) {
+                let c = Double(stageLuma[y * width + x])
+                let lap = 4.0 * c
+                    - Double(stageLuma[y * width + x - 1])
+                    - Double(stageLuma[y * width + x + 1])
+                    - Double(stageLuma[(y - 1) * width + x])
+                    - Double(stageLuma[(y + 1) * width + x])
+                lapSqSum += lap * lap
+                lapCount += 1
+            }
+        }
+        let stageLapRMS = sqrt(lapSqSum / Double(lapCount))
+        XCTAssertGreaterThan(uniqueFP16.count, 200, "FP16 stage cache should preserve continuous floating-point tones (levels=\(uniqueFP16.count))")
+        XCTAssertLessThan(stageLapRMS, 0.001, "FP16 stage cache must be smooth with zero dither noise (lapRMS=\(stageLapRMS))")
+
+        // 2. FluidBackdropRenderer -> rgba8Unorm (8-bit path) must break flat bands without biasing local luminance
+        let renderer = try FluidBackdropRenderer(device: device)
+        renderer.updateArtwork(cover, animated: false)
+        let out8 = try XCTUnwrap(renderer.renderOffscreen(size: size, time: 2.0, configuration: .standard, pixelFormat: .rgba8Unorm))
+        let out32 = try XCTUnwrap(renderer.renderOffscreen(size: size, time: 2.0, configuration: .standard, pixelFormat: .rgba32Float))
+
+        let bytes8 = readRGBA8(from: out8)
+        let floats32 = readRGBA32Float(from: out32)
+
+        var flat8Pixels = 0
+        for y in 0..<height {
+            var runLen = 1
+            var prev = -1
+            for x in 0..<width {
+                let val = Int(bytes8[(y * width + x) * 4])
+                if val == prev {
+                    runLen += 1
+                } else {
+                    if runLen >= 16 { flat8Pixels += runLen }
+                    runLen = 1
+                    prev = val
+                }
+            }
+            if runLen >= 16 { flat8Pixels += runLen }
+        }
+        let flat8Ratio = Double(flat8Pixels) / Double(width * height)
+        var errSq = 0.0
+        for i in 0..<(width * height) {
+            let d = Double(bytes8[i * 4]) / 255.0 - Double(floats32[i * 4])
+            errSq += d * d
+        }
+        let rmse8 = sqrt(errSq / Double(width * height))
+        XCTAssertLessThan(flat8Ratio, 0.15, "±0.5 LSB blue-noise dithering must strongly suppress 8-bit contour bands (ratio=\(flat8Ratio))")
+        XCTAssertLessThan(rmse8, 0.002, "±0.5 LSB blue-noise dithering must avoid coarse grain (rmse=\(rmse8))")
+
+        var maxBlockErr: Double = 0
+        for by in stride(from: 0, to: height, by: 8) {
+            for bx in stride(from: 0, to: width, by: 8) {
+                var sum8 = 0.0
+                var sum32 = 0.0
+                for dy in 0..<8 {
+                    for dx in 0..<8 {
+                        let idx = ((by + dy) * width + (bx + dx)) * 4
+                        sum8 += Double(bytes8[idx]) / 255.0
+                        sum32 += Double(floats32[idx])
+                    }
+                }
+                maxBlockErr = max(maxBlockErr, abs(sum8 - sum32) / 64.0)
+            }
+        }
+        XCTAssertLessThan(maxBlockErr, 0.001, "TPDF dithering must remain zero-mean against float32 reference (maxBlockErr=\(maxBlockErr))")
+
+        // 3. 10-bit presentation path renders cleanly
+        let out10 = try XCTUnwrap(renderer.renderOffscreen(size: size, time: 2.0, configuration: .standard, pixelFormat: .bgr10a2Unorm))
+        XCTAssertEqual(out10.pixelFormat, .bgr10a2Unorm)
+    }
+
+    private func makeDarkMonochromeCover(size: Int) -> CGImage? {
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        for y in 0..<size {
+            let fy = Float(y) / Float(size - 1)
+            for x in 0..<size {
+                let fx = Float(x) / Float(size - 1)
+                let d1 = hypot(fx - 0.35, fy - 0.42)
+                let d2 = hypot(fx - 0.72, fy - 0.65)
+                let glow1 = exp(-(d1 * d1) / 0.12)
+                let glow2 = exp(-(d2 * d2) / 0.18)
+                let r = min(max(0.03 + 0.24 * glow1 + 0.10 * glow2, 0), 1)
+                let g = min(max(0.03 + 0.22 * glow1 + 0.095 * glow2, 0), 1)
+                let b = min(max(0.035 + 0.21 * glow1 + 0.09 * glow2, 0), 1)
+                let offset = (y * size + x) * 4
+                pixels[offset + 0] = UInt8((r * 255).rounded())
+                pixels[offset + 1] = UInt8((g * 255).rounded())
+                pixels[offset + 2] = UInt8((b * 255).rounded())
+                pixels[offset + 3] = 255
+            }
+        }
+        return makeCGImage(from: pixels, width: size, height: size)
+    }
+
     // MARK: - Test Image & Readback Helpers
 
     private func makeSolidImage(r: UInt8, g: UInt8, b: UInt8, size: Int) -> CGImage? {

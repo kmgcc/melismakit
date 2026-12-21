@@ -20,7 +20,7 @@ struct OrbitPassUniforms {
 
 struct SilkMeshUniforms {
     float4 params;      // x = morphProgress [0..1], y = foldIntensity [0..1], z = mistLift, w = ditherStrength
-    float4 tone;        // x = brightness [0.1..2.0], y = pauseRelax [0..1], zw = unused
+    float4 tone;        // x = brightness [0.1..2.0], y = pauseRelax [0..1], z = ditherQuantStep (1 LSB), w = unused
 };
 
 constant float3 kRec709Luma = float3(0.2126, 0.7152, 0.0722);
@@ -229,14 +229,10 @@ static inline float3 tameHyperSaturatedGamut(float3 c) {
     return max(c, float3(0.0));
 }
 
-static inline float interleavedGradientNoise(float2 pixelCoord) {
-    float3 magic = float3(0.06711056, 0.00583715, 52.9829189);
-    return fract(magic.z * fract(dot(pixelCoord, magic.xy)));
-}
-
 fragment float4 silk_mesh_fragment(
     SilkMeshOut in [[stage_in]],
     texture2d<float> blurredTex [[texture(0)]],
+    texture2d<float> blueNoiseTex [[texture(1)]],
     sampler linearSampler [[sampler(0)]],
     constant SilkMeshUniforms& u [[buffer(0)]]
 ) {
@@ -256,14 +252,18 @@ fragment float4 silk_mesh_fragment(
     float brightness = clamp(u.tone.x, 0.1, 2.0);
     rgb *= brightness;
 
-    // 4. Full-resolution triangular-PDF dithering (±0.5/255 * ditherStrength)
+    // 4. Full-resolution isotropic blue-noise dithering (±0.5 LSB * ditherStrength) for integer targets.
+    //    Void-and-Cluster blue noise breaks 1-LSB quantization contours with half the amplitude and
+    //    one-quarter the variance of ±1.0 LSB TPDF, avoiding visible grain while staying band-free.
     float ditherStrength = clamp(u.params.w, 0.0, 2.0);
-    float2 px = in.position.xy;
-    float r1 = interleavedGradientNoise(px);
-    float r2 = interleavedGradientNoise(px + float2(47.0, 17.0));
-    float tpdf = (r1 + r2 - 1.0) * (0.5 / 255.0) * ditherStrength;
+    float quantStep = max(u.tone.z, 0.0);
+    if (ditherStrength > 0.0 && quantStep > 0.0) {
+        uint2 noiseCoord = uint2(in.position.xy) & 63u;
+        float bn = blueNoiseTex.read(noiseCoord).r - 0.5;
+        rgb += float3(bn * quantStep * ditherStrength);
+    }
 
-    rgb = clamp(rgb + float3(tpdf), float3(0.0), float3(1.0));
+    rgb = clamp(rgb, float3(0.0), float3(1.0));
     return float4(rgb, 1.0);
 }
 
