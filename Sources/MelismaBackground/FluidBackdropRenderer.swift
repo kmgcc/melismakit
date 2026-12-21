@@ -46,6 +46,7 @@ internal final class FluidBackdropRenderer {
     private let meshVertexBuffers: [MTLBuffer]
     private let meshIndexBuffer: MTLBuffer
     private let meshIndexCount: Int
+    private let blueNoiseTexture: MTLTexture
 
     // Pass 0 artwork & crossfade blend textures
     private var fallbackTexture: MTLTexture?
@@ -137,10 +138,13 @@ internal final class FluidBackdropRenderer {
         self.meshVertexBuffers = vertexBuffers
         self.meshIndexBuffer = ib
         self.meshIndexCount = sharedIndices.count
+        self.blueNoiseTexture = try Self.makeBlueNoiseTexture(device: device)
 
-        // Warm up common presentation formats
+        // Warm up common presentation and cache formats
         _ = try silkPipeline(for: .bgra8Unorm)
         _ = try silkPipeline(for: .rgba8Unorm)
+        _ = try silkPipeline(for: .bgr10a2Unorm)
+        _ = try silkPipeline(for: .rgba16Float)
 
         let fallback = try makeFallbackTexture()
         self.fallbackTexture = fallback
@@ -450,10 +454,11 @@ internal final class FluidBackdropRenderer {
             let shadowLift = configuration.shadowLift.isFinite ? min(max(configuration.shadowLift, 0), 0.5) : 0.08
             let ditherStrength = configuration.ditherStrength.isFinite ? min(max(configuration.ditherStrength, 0), 2.0) : 1.0
             let brightness = configuration.brightness.isFinite ? min(max(configuration.brightness, 0.1), 2.0) : 1.0
+            let ditherQuantStep = Self.ditherQuantizationStep(for: targetTexture.pixelFormat)
 
             var silkUniforms = SilkMeshUniforms(
                 params: SIMD4<Float>(clampedMorph, foldIntensity, shadowLift, ditherStrength),
-                tone: SIMD4<Float>(brightness, resolvedPauseRelax, 0, 0)
+                tone: SIMD4<Float>(brightness, resolvedPauseRelax, ditherQuantStep, 0)
             )
 
             let count = SilkFoldMeshGenerator.variantCount
@@ -461,6 +466,7 @@ internal final class FluidBackdropRenderer {
             encoder.setVertexBuffer(meshVertexBuffers[safeVariant], offset: 0, index: 0)
             encoder.setVertexBytes(&silkUniforms, length: MemoryLayout<SilkMeshUniforms>.stride, index: 1)
             encoder.setFragmentTexture(blurredTex, index: 0)
+            encoder.setFragmentTexture(blueNoiseTexture, index: 1)
             encoder.setFragmentSamplerState(linearSampler, index: 0)
             encoder.setFragmentBytes(&silkUniforms, length: MemoryLayout<SilkMeshUniforms>.stride, index: 0)
             encoder.drawIndexedPrimitives(
@@ -477,6 +483,19 @@ internal final class FluidBackdropRenderer {
     }
 
     // MARK: - Pipeline & Texture Management
+
+    internal static func ditherQuantizationStep(for pixelFormat: MTLPixelFormat) -> Float {
+        switch pixelFormat {
+        case .rgb10a2Unorm, .bgr10a2Unorm, .bgr10_xr, .bgr10_xr_srgb, .bgra10_xr, .bgra10_xr_srgb:
+            return 1.0 / 1023.0
+        case .rgba16Unorm:
+            return 1.0 / 65535.0
+        case .rgba16Float, .rgba32Float, .rg11b10Float:
+            return 0.0
+        default:
+            return 1.0 / 255.0
+        }
+    }
 
     private func silkPipeline(for pixelFormat: MTLPixelFormat) throws -> MTLRenderPipelineState {
         if let cached = silkPipelines[pixelFormat] {
@@ -636,6 +655,32 @@ internal final class FluidBackdropRenderer {
             throw RendererError.resourceAllocationFailed("Fallback texture")
         }
         return tex
+    }
+
+    private static func makeBlueNoiseTexture(device: MTLDevice) throws -> MTLTexture {
+        let dim = FluidBackdropBlueNoise.dimension
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm,
+            width: dim,
+            height: dim,
+            mipmapped: false
+        )
+        desc.usage = [.shaderRead]
+        desc.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: desc) else {
+            throw RendererError.resourceAllocationFailed("BlueNoiseTexture")
+        }
+        texture.label = "MelismaBackground.BlueNoise64"
+        FluidBackdropBlueNoise.bytes.withUnsafeBytes { rawBuffer in
+            guard let baseAddress = rawBuffer.baseAddress else { return }
+            texture.replace(
+                region: MTLRegionMake2D(0, 0, dim, dim),
+                mipmapLevel: 0,
+                withBytes: baseAddress,
+                bytesPerRow: dim
+            )
+        }
+        return texture
     }
 
     private func uploadRGBA8Texture(pixels: [UInt8], width: Int, height: Int, label: String) -> MTLTexture? {

@@ -210,8 +210,10 @@ public final class BackdropRenderPass: @unchecked Sendable {
 
     private func ensureCache(size: CGSize, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
         if let cacheTexture, cacheSize == size { return cacheTexture }
+        // Match the FP16 precision of the shared MelismaStage surface so the cached backdrop
+        // preserves full floating-point gradients with zero quantization banding and zero dither noise.
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm,
+            pixelFormat: .rgba16Float,
             width: Int(size.width),
             height: Int(size.height),
             mipmapped: false

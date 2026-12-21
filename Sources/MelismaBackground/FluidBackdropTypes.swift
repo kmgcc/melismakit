@@ -20,7 +20,7 @@ internal struct OrbitPassUniforms {
 
 internal struct SilkMeshUniforms {
     var params: SIMD4<Float>      // x = morphProgress [0..1], y = foldIntensity [0..1], z = mistLift, w = ditherStrength
-    var tone: SIMD4<Float>        // x = brightness [0.1..2.0], y = pauseRelax [0..1], zw = unused
+    var tone: SIMD4<Float>        // x = brightness [0.1..2.0], y = pauseRelax [0..1], z = ditherQuantStep (1 LSB), w = unused
 }
 
 // MARK: - Clean-Room Direct 64x64 C∞ Full-Canvas Calligraphic Silk-Wave Generator (6 Variants)
