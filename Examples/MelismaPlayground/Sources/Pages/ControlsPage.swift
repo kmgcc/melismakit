@@ -41,6 +41,9 @@ struct ControlsPreviewOptions: Equatable {
     var skipRelease = ControlMotionConfiguration.standard.skipRelease
     var skipRelay = ControlMotionConfiguration.standard.skipRelay
     var showsPressHighlight = false
+    var showsExternalPressHighlight = false
+    var animatesExternalStateChanges = true
+    var externalFeedback: ControlFeedbackEvent?
     var isPlaying = false
     var isEnabled = true
     var canSkipPrevious = true
@@ -67,6 +70,8 @@ struct ControlsPreviewOptions: Equatable {
             ),
             motion: .tuned(playPause: playPause, skipRelease: skipRelease, skipRelay: skipRelay)
         )
+        config.style.showsExternalPressHighlight = showsExternalPressHighlight
+        config.motion.animatesExternalStateChanges = animatesExternalStateChanges
         config.motion.reduceMotionBehavior = reduceMotion
         return config
     }
@@ -76,6 +81,9 @@ struct ControlsPreviewOptions: Equatable {
         skipRelease = ControlMotionConfiguration.standard.skipRelease
         skipRelay = ControlMotionConfiguration.standard.skipRelay
         showsPressHighlight = false
+        showsExternalPressHighlight = false
+        animatesExternalStateChanges = true
+        externalFeedback = nil
         isEnabled = true
         canSkipPrevious = true
         canSkipNext = true
@@ -142,6 +150,7 @@ struct ControlsPage: View {
                         },
                         onNext: { options.log("下一曲 触发") }
                     )
+                    .controlFeedback(options.externalFeedback)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 18)
                     .background(.ultraThinMaterial, in: Capsule())
@@ -160,6 +169,7 @@ struct ControlsPage: View {
                             options.isPlaying.toggle()
                             options.log("播放/暂停 -> \(options.isPlaying ? "播放" : "暂停")")
                         }
+                        .controlFeedback(options.externalFeedback)
                     }
 
                     VStack(spacing: 8) {
@@ -173,6 +183,7 @@ struct ControlsPage: View {
                         ) {
                             options.log("切歌按钮 触发")
                         }
+                        .controlFeedback(options.externalFeedback)
                     }
                 }
             }
@@ -243,9 +254,38 @@ struct ControlsInspectorView: View {
                 Divider()
 
                 controlSwitchRow("按压圆形高亮", isOn: $options.showsPressHighlight)
+                controlSwitchRow("外部操作动画", isOn: $options.animatesExternalStateChanges)
+                controlSwitchRow("外部操作高亮", isOn: $options.showsExternalPressHighlight)
                 controlSwitchRow("启用控件", isOn: $options.isEnabled)
                 controlSwitchRow("启用上一曲", isOn: $options.canSkipPrevious)
                 controlSwitchRow("启用下一曲", isOn: $options.canSkipNext)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("外部触发模拟")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Button("上一曲") {
+                            options.externalFeedback = .previous()
+                            options.log("外部按键: 上一曲")
+                        }
+                        Button("播放/暂停") {
+                            options.isPlaying.toggle()
+                            options.log("外部按键: 切换至\(options.isPlaying ? "播放" : "暂停")")
+                        }
+                        Button("下一曲") {
+                            options.externalFeedback = .next()
+                            options.log("外部按键: 下一曲")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    Button("模拟自动播完下一曲（无动画）") {
+                        options.log("自动播完 -> 下一曲（不触发切歌动画）")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
 
                 Divider()
 

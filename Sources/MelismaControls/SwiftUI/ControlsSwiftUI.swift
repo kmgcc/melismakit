@@ -7,6 +7,29 @@ import AppKit
 import UIKit
 #endif
 
+private struct ControlFeedbackEventKey: EnvironmentKey {
+    static let defaultValue: ControlFeedbackEvent? = nil
+}
+
+extension EnvironmentValues {
+    var controlFeedbackEvent: ControlFeedbackEvent? {
+        get { self[ControlFeedbackEventKey.self] }
+        set { self[ControlFeedbackEventKey.self] = newValue }
+    }
+}
+
+public extension View {
+    /// Triggers one-shot press/relay feedback on nested `MelismaControls` views whenever `event` changes.
+    ///
+    /// Pass a new `ControlFeedbackEvent` (for example `.next()`, `.previous()`, or `.playPause()`)
+    /// only for user-initiated external actions such as keyboard media keys, Control Center, or
+    /// headphone remotes. Leave `event` unchanged for automatic transitions such as advancing
+    /// when a track ends naturally.
+    func controlFeedback(_ event: ControlFeedbackEvent?) -> some View {
+        environment(\.controlFeedbackEvent, event)
+    }
+}
+
 /// Declarative SwiftUI Play/Pause morphing button backed directly by `PlayPauseButtonView`.
 ///
 /// Holds zero `@State` animation drivers; all springs, 40 ms handoff choreography, and
@@ -20,6 +43,7 @@ public struct PlayPauseButton: View {
 
     @Environment(\.isEnabled) private var environmentIsEnabled
     @Environment(\.accessibilityReduceMotion) private var environmentReduceMotion
+    @Environment(\.controlFeedbackEvent) private var feedbackEvent
 
     public init(
         isPlaying: Bool,
@@ -42,6 +66,7 @@ public struct PlayPauseButton: View {
             isEnabled: effectiveEnabled,
             configuration: configuration,
             reduceMotion: environmentReduceMotion,
+            feedbackEvent: feedbackEvent,
             action: action
         )
         .frame(width: side, height: side)
@@ -62,6 +87,7 @@ public struct SkipButton: View {
 
     @Environment(\.isEnabled) private var environmentIsEnabled
     @Environment(\.accessibilityReduceMotion) private var environmentReduceMotion
+    @Environment(\.controlFeedbackEvent) private var feedbackEvent
 
     public init(
         direction: SkipDirection,
@@ -84,6 +110,7 @@ public struct SkipButton: View {
             isEnabled: effectiveEnabled,
             configuration: configuration,
             reduceMotion: environmentReduceMotion,
+            feedbackEvent: feedbackEvent,
             action: action
         )
         .frame(width: side, height: side)
@@ -165,6 +192,8 @@ private final class PlayPauseButtonCoordinator {
     var lastIsEnabled: Bool?
     var lastConfiguration: ControlConfiguration?
     var lastReduceMotion: Bool?
+    var lastFeedbackEvent: ControlFeedbackEvent?
+    private var hasInitializedFeedback = false
 
     init(action: @escaping () -> Void) {
         self.action = action
@@ -176,27 +205,38 @@ private final class PlayPauseButtonCoordinator {
         isEnabled: Bool,
         configuration: ControlConfiguration,
         reduceMotion: Bool,
-        colorAnimated: Bool
+        colorAnimated: Bool,
+        animateStateChange: Bool,
+        feedbackEvent: ControlFeedbackEvent?
     ) {
+        let feedbackChanged = hasInitializedFeedback && lastFeedbackEvent != feedbackEvent
         let needsUpdate = lastIsPlaying != isPlaying ||
             lastIsEnabled != isEnabled ||
             lastConfiguration != configuration ||
             lastReduceMotion != reduceMotion
 
-        guard needsUpdate else { return }
+        lastFeedbackEvent = feedbackEvent
+        hasInitializedFeedback = true
 
-        lastIsPlaying = isPlaying
-        lastIsEnabled = isEnabled
-        lastConfiguration = configuration
-        lastReduceMotion = reduceMotion
+        if needsUpdate {
+            lastIsPlaying = isPlaying
+            lastIsEnabled = isEnabled
+            lastConfiguration = configuration
+            lastReduceMotion = reduceMotion
 
-        view.updateFromSwiftUI(
-            isPlaying: isPlaying,
-            isEnabled: isEnabled,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
-        )
+            view.updateFromSwiftUI(
+                isPlaying: isPlaying,
+                isEnabled: isEnabled,
+                configuration: configuration,
+                reduceMotion: reduceMotion,
+                colorAnimated: colorAnimated,
+                animateStateChange: animateStateChange
+            )
+        }
+
+        if feedbackChanged, let feedbackEvent, feedbackEvent.action == .playPause {
+            view.triggerPressFeedback()
+        }
     }
 }
 
@@ -207,6 +247,8 @@ private final class SkipButtonCoordinator {
     var lastIsEnabled: Bool?
     var lastConfiguration: ControlConfiguration?
     var lastReduceMotion: Bool?
+    var lastFeedbackEvent: ControlFeedbackEvent?
+    private var hasInitializedFeedback = false
 
     init(action: @escaping () -> Void) {
         self.action = action
@@ -218,27 +260,37 @@ private final class SkipButtonCoordinator {
         isEnabled: Bool,
         configuration: ControlConfiguration,
         reduceMotion: Bool,
-        colorAnimated: Bool
+        colorAnimated: Bool,
+        feedbackEvent: ControlFeedbackEvent?
     ) {
+        let feedbackChanged = hasInitializedFeedback && lastFeedbackEvent != feedbackEvent
         let needsUpdate = lastDirection != direction ||
             lastIsEnabled != isEnabled ||
             lastConfiguration != configuration ||
             lastReduceMotion != reduceMotion
 
-        guard needsUpdate else { return }
+        lastFeedbackEvent = feedbackEvent
+        hasInitializedFeedback = true
 
-        lastDirection = direction
-        lastIsEnabled = isEnabled
-        lastConfiguration = configuration
-        lastReduceMotion = reduceMotion
+        if needsUpdate {
+            lastDirection = direction
+            lastIsEnabled = isEnabled
+            lastConfiguration = configuration
+            lastReduceMotion = reduceMotion
 
-        view.updateFromSwiftUI(
-            direction: direction,
-            isEnabled: isEnabled,
-            configuration: configuration,
-            reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
-        )
+            view.updateFromSwiftUI(
+                direction: direction,
+                isEnabled: isEnabled,
+                configuration: configuration,
+                reduceMotion: reduceMotion,
+                colorAnimated: colorAnimated
+            )
+        }
+
+        let targetAction: ControlFeedbackEvent.Action = direction == .previous ? .previous : .next
+        if feedbackChanged, let feedbackEvent, feedbackEvent.action == targetAction {
+            view.triggerPressFeedback()
+        }
     }
 }
 
@@ -248,6 +300,7 @@ private struct PlayPauseButtonRepresentable: NSViewRepresentable {
     let isEnabled: Bool
     let configuration: ControlConfiguration
     let reduceMotion: Bool
+    let feedbackEvent: ControlFeedbackEvent?
     let action: () -> Void
 
     func makeCoordinator() -> PlayPauseButtonCoordinator {
@@ -270,7 +323,9 @@ private struct PlayPauseButtonRepresentable: NSViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: false
+            colorAnimated: false,
+            animateStateChange: false,
+            feedbackEvent: feedbackEvent
         )
         return view
     }
@@ -279,13 +334,16 @@ private struct PlayPauseButtonRepresentable: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.action = action
         let colorAnimated = context.transaction.animation != nil && !context.transaction.disablesAnimations
+        let animateStateChange = configuration.motion.animatesExternalStateChanges && !context.transaction.disablesAnimations
         coordinator.update(
             view: view,
             isPlaying: isPlaying,
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
+            colorAnimated: colorAnimated,
+            animateStateChange: animateStateChange,
+            feedbackEvent: feedbackEvent
         )
     }
 
@@ -299,6 +357,7 @@ private struct SkipButtonRepresentable: NSViewRepresentable {
     let isEnabled: Bool
     let configuration: ControlConfiguration
     let reduceMotion: Bool
+    let feedbackEvent: ControlFeedbackEvent?
     let action: () -> Void
 
     func makeCoordinator() -> SkipButtonCoordinator {
@@ -321,7 +380,8 @@ private struct SkipButtonRepresentable: NSViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: false
+            colorAnimated: false,
+            feedbackEvent: feedbackEvent
         )
         return view
     }
@@ -336,7 +396,8 @@ private struct SkipButtonRepresentable: NSViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
+            colorAnimated: colorAnimated,
+            feedbackEvent: feedbackEvent
         )
     }
 
@@ -350,6 +411,7 @@ private struct PlayPauseButtonRepresentable: UIViewRepresentable {
     let isEnabled: Bool
     let configuration: ControlConfiguration
     let reduceMotion: Bool
+    let feedbackEvent: ControlFeedbackEvent?
     let action: () -> Void
 
     func makeCoordinator() -> PlayPauseButtonCoordinator {
@@ -372,7 +434,9 @@ private struct PlayPauseButtonRepresentable: UIViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: false
+            colorAnimated: false,
+            animateStateChange: false,
+            feedbackEvent: feedbackEvent
         )
         return view
     }
@@ -381,13 +445,16 @@ private struct PlayPauseButtonRepresentable: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.action = action
         let colorAnimated = context.transaction.animation != nil && !context.transaction.disablesAnimations
+        let animateStateChange = configuration.motion.animatesExternalStateChanges && !context.transaction.disablesAnimations
         coordinator.update(
             view: view,
             isPlaying: isPlaying,
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
+            colorAnimated: colorAnimated,
+            animateStateChange: animateStateChange,
+            feedbackEvent: feedbackEvent
         )
     }
 
@@ -401,6 +468,7 @@ private struct SkipButtonRepresentable: UIViewRepresentable {
     let isEnabled: Bool
     let configuration: ControlConfiguration
     let reduceMotion: Bool
+    let feedbackEvent: ControlFeedbackEvent?
     let action: () -> Void
 
     func makeCoordinator() -> SkipButtonCoordinator {
@@ -423,7 +491,8 @@ private struct SkipButtonRepresentable: UIViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: false
+            colorAnimated: false,
+            feedbackEvent: feedbackEvent
         )
         return view
     }
@@ -438,7 +507,8 @@ private struct SkipButtonRepresentable: UIViewRepresentable {
             isEnabled: isEnabled,
             configuration: configuration,
             reduceMotion: reduceMotion,
-            colorAnimated: colorAnimated
+            colorAnimated: colorAnimated,
+            feedbackEvent: feedbackEvent
         )
     }
 

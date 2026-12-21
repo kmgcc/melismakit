@@ -122,6 +122,11 @@ public struct ControlMotionConfiguration: Equatable, Hashable, Sendable {
     /// Reduce Motion resolution policy. Defaults to `.system`.
     public var reduceMotionBehavior: ControlReduceMotionBehavior
 
+    /// Whether SwiftUI `PlayPauseButton` animates external `isPlaying` changes automatically
+    /// (for example, keyboard media keys, Control Center, or remote commands).
+    /// Defaults to `true`. Set to `false` for instant, non-animated external state changes.
+    public var animatesExternalStateChanges: Bool = true
+
     public init(
         press: ControlSpringParameters = ControlSpringParameters(duration: 0.19, bounce: 0.12),
         cancel: ControlSpringParameters = ControlSpringParameters(duration: 0.40, bounce: 0.24),

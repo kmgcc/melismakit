@@ -249,11 +249,15 @@ internal final class ControlButtonSupport {
     private(set) var highlightLayer: CALayer?
 
     func layoutHighlight(behind symbol: CALayer, configuration: ControlConfiguration, color: CGColor) {
-        guard configuration.style.showsPressHighlight else {
+        guard configuration.style.createsPressHighlightLayer else {
             highlightLayer?.removeFromSuperlayer()
             highlightLayer = nil
             return
         }
+        ensureHighlightLayer(behind: symbol, configuration: configuration, color: color)
+    }
+
+    func ensureHighlightLayer(behind symbol: CALayer, configuration: ControlConfiguration, color: CGColor) {
         let circle = highlightLayer ?? CALayer()
         if highlightLayer == nil {
             circle.opacity = 0
@@ -266,6 +270,67 @@ internal final class ControlButtonSupport {
         circle.position = symbol.position
         circle.cornerRadius = diameter / 2
         circle.backgroundColor = color.copy(alpha: color.alpha * 0.10)
+    }
+
+    func pulseHighlight(
+        pressSpring: ControlSpringParameters,
+        releaseSpring: ControlSpringParameters,
+        reduced: Bool
+    ) {
+        guard let circle = highlightLayer else { return }
+        let current = circle.presentation()?.opacity ?? circle.opacity
+        let attackParams = reduced
+            ? pressSpring.reducedMotionParameters()
+            : pressSpring
+        let decayParams = reduced
+            ? releaseSpring.reducedMotionParameters()
+            : ControlSpringParameters(duration: releaseSpring.duration * 1.65, bounce: 0)
+
+        let attackDuration = min(max(attackParams.duration * 0.55, 0.05), 0.16)
+        let decayDuration = ControlSpring(parameters: decayParams).coreAnimationSettlingDuration()
+        let totalDuration = attackDuration + decayDuration
+        let peakTime = attackDuration / totalDuration
+
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = [current, Float(1.0), Float(0.0)]
+        animation.keyTimes = [0, NSNumber(value: peakTime), 1]
+        animation.timingFunctions = [
+            CAMediaTimingFunction(name: .easeOut),
+            CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
+        ]
+        animation.duration = totalDuration
+        animation.isRemovedOnCompletion = true
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        circle.opacity = 0
+        circle.add(animation, forKey: "press.opacity")
+        CATransaction.commit()
+    }
+
+    static func pulseOpacity(
+        on layer: CALayer,
+        key: String,
+        targetOpacity: Float,
+        duration: TimeInterval
+    ) {
+        let safeDuration = max(0.08, duration)
+        let current = presentedOpacity(of: layer)
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = [current, min(1, max(0, targetOpacity)), Float(1.0)]
+        animation.keyTimes = [0, 0.3, 1]
+        animation.timingFunctions = [
+            CAMediaTimingFunction(name: .easeOut),
+            CAMediaTimingFunction(name: .easeInEaseOut)
+        ]
+        animation.duration = safeDuration
+        animation.isRemovedOnCompletion = true
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = 1
+        layer.add(animation, forKey: key)
+        CATransaction.commit()
     }
 
     func setHighlighted(_ highlighted: Bool, spring: ControlSpringParameters, reduced: Bool) {

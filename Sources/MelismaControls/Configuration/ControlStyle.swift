@@ -149,6 +149,15 @@ public struct ControlStyle: Equatable, Hashable, Sendable {
     /// Show a translucent, tint-colored circle behind a pressed transport symbol.
     public var showsPressHighlight: Bool
 
+    /// Show the translucent press highlight circle on external/programmatic feedback triggers
+    /// (such as keyboard media keys, Control Center, or `triggerPressFeedback`).
+    /// Defaults to `false` so external feedback animates only the button body unless opted in.
+    public var showsExternalPressHighlight: Bool = false
+
+    internal var createsPressHighlightLayer: Bool {
+        showsPressHighlight || showsExternalPressHighlight
+    }
+
     /// Haptic feedback policy. Defaults to `.automatic`.
     public var hapticFeedback: ControlHapticFeedback
 
