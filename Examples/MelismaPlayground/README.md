@@ -10,6 +10,16 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 4. **Background** — Live `MelismaBackdropView` parameter grading, 4 curated contrast/readability cover presets (including pure white), local cover import, and 4-band `BackdropAudioEnergy` testing. Live band energy reaches the backdrop through `audioEnergyProvider`, which the view samples on every rendered frame.
 5. **Now Playing** — Full integrated player combining `MelismaStage` single-canvas backdrop + lyrics (or standalone `LyricsPlayer(controller:)`), `TransportControls`, live lyrics inspector, long-press lyric preview, and `onOutroStateChange` outro presentation.
 
+## Interlude layout
+
+In the Lyrics inspector, open **动效与弹簧 → 间奏布局** and select a segment in the capsule. To compare the three layouts, replay a long instrumental break after a wrapped line with a translation.
+
+- **下推后句** keeps the previous lyric in place and pushes the following lyrics down.
+- **上移前句** (default) moves the previous lyric up and keeps the following lyrics still.
+- **紧凑跟随** reserves at most one plain lyric row for the dots. The following lyrics move up to close excess space.
+
+The capsule updates both motion flags together. See the [configuration table](../../Documentation/CONFIGURATION.md#间奏布局) for the Swift and JSON settings.
+
 ## Performance HUD
 
 The **Performance HUD** toggle in the left sidebar (below the page list) shows a glass panel in the bottom-right corner of the Lyrics stage. It reads the public `LyricsFrame` stream of the live lyrics surface: frame rate, frame cost (last / mean / P95 / max), glyph cache size and misses, layout count, visible and active rows, timeline phase, follow state, and content opacity. Rows that only make sense for an enabled parameter appear while that parameter is on (blur, settled-blur baking, emphasis glow, focus scaling, compositing, render scale, frame-rate cap, overscan, outro auto-hide).

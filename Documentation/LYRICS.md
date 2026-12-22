@@ -404,6 +404,20 @@ config.appearance.compositing.isOpaqueSurface = true
 config.appearance.compositing.surfaceBlendMode = .normal
 ```
 
+### 减少长句后的间奏留白
+
+默认的「上移前句」会保留上一组歌词的高度，让后续歌词停在原位。如果上一句换了好几行，或还带有译文和伴唱，可启用「紧凑跟随」，把三点的占位限制在一行主歌词以内。
+
+```swift
+import MelismaKit
+
+var config = LyricsConfiguration()
+config.motion.focusesInterludeSlot = true
+config.motion.compactsInterludeSlot = true
+```
+
+需要让上一句停在原位时，将 `focusesInterludeSlot` 设为 `false`，三点会从下方出现并推开后续歌词。三种布局只改变显示位置，不改变间奏时间或下一句的开始时间。完整的组合与锚点规则见[间奏布局](./CONFIGURATION.md#间奏布局)。
+
 ### 上下边缘非对称透明度羽化
 
 默认配置在歌词视口顶边与底边施加非对称透明度羽化：顶部从视口高度的 `8%`（`topEdgeFadeFraction = 0.08`）处渐变至完全透明，底部从 `14%`（`bottomEdgeFadeFraction = 0.14`）处渐变至完全透明。两个参数各自钳位在 `0...0.5`，相对歌词视口固定生效，不随滚动或尾奏位移移动。
