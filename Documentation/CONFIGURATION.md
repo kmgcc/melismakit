@@ -115,6 +115,14 @@ config.performance.fpsCap = 60
 | `catchUpMinimum` | `Double` | `0.12` | 行退场时未扫完字词的最小补齐时长，钳位至 `0.01...2.0` 秒 |
 | `catchUpMaximum` | `Double` | `0.28` | 行退场补齐的最大时长，钳位至 `catchUpMinimum...2.0` 秒 |
 
+Playground 的「动效与弹簧 → 间奏布局」滑块从左到右有三档，可拖动或点按档名。两项配置会一起更新。
+
+| 档位 | `focusesInterludeSlot` | `compactsInterludeSlot` | 效果 |
+|---|---|---|---|
+| 下推后句 | `false` | 忽略 | 前句留在原位，三点下推后续歌词 |
+| 上移前句（默认） | `true` | `false` | 前句上移，后续歌词不动 |
+| 紧凑跟随 | `true` | `true` | 前句上移，后续歌词跟随上移填补多余留白 |
+
 紧凑间奏沿用 `layout.focusAnchor`，把三点当作一行没有翻译、注音或伴唱的主歌词。居中对齐时，三点中心落在焦点轴上。顶部或底部对齐时，占位的对应边缘对齐焦点轴。过渡期间三点始终在上下两组歌词的布局边界之间居中。前奏和尾奏不受影响。
 
 macOS、iOS 和 iPadOS 均支持此开关。可在任意线程准备配置，在主执行器上更新视图。旧预设缺少此字段时按 `false` 读取。
