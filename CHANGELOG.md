@@ -6,6 +6,7 @@
 
 ### 新增
 
+- `MelismaKit` 新增 `LyricsConfiguration.Motion.compactsInterludeSlot`（默认关闭）。开启「间奏移入焦点」和「紧凑间奏」后，句间三点最多占一行主歌词的高度，后续歌词同步上移填补多余留白。
 - `MelismaControls` 支持键盘媒体键、控制中心、耳机线控等外部用户操作的按键反馈动画：
   - 新增 `ControlMotionConfiguration.animatesExternalStateChanges`（默认 `true`），SwiftUI `PlayPauseButton` / `TransportControls` 在外部变更 `isPlaying` 时默认播放形变交接动画，设为 `false` 可关闭。
   - 新增 `ControlStyle.showsExternalPressHighlight`（默认 `false`），与鼠标/触控按压高亮 `showsPressHighlight`（默认 `false`）解耦；外部反馈默认只播放按键本体动画，不闪烁圆形高亮层。

@@ -451,6 +451,12 @@ struct LyricsInspectorView: View {
                 isOn: configBinding.motion.focusesInterludeSlot,
                 info: "句间长间奏时将上一句向上移出，让间奏三点停在焦点位置。"
             )
+            switchRow(
+                "紧凑间奏",
+                isOn: configBinding.motion.compactsInterludeSlot,
+                info: "开启间奏移入焦点后，三点最多占一行主歌词的高度。上一句较高时，下方歌词同步上移，三点保持上下居中。"
+            )
+            .disabled(!state.lyricsConfiguration.motion.focusesInterludeSlot)
             SnapSliderRow(
                 title: "跳转波浪间隔",
                 value: configBinding.motion.clickStagger,

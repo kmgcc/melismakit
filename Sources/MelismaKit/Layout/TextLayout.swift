@@ -56,6 +56,13 @@ struct GroupTextLayout {
     var padding: Double
     var gap: Double
     var width: Double
+    /// One main row without wrapping, annotations, translations or backing vocals.
+    var singleRowHeight: Double {
+        main.fontSize * Self.lineHeightFactor + main.fontSize * Self.mainBottomInsetFactor + padding * 2
+    }
+    fileprivate static let lineHeightFactor = 1.42
+    fileprivate static let mainBottomInsetFactor = 0.05
+
     var collapsedHeight: Double { main.height + padding*2 }
     var expandedHeight: Double { collapsedHeight + (background.map { $0.height+gap } ?? 0) }
     var visualLineWeight: Double {
@@ -536,7 +543,7 @@ final class TextLayoutEngine {
         var firstAtomOfSource: [Int: Int] = [:]
         for i in atoms.indices where firstAtomOfSource[atoms[i].source] == nil { firstAtomOfSource[atoms[i].source] = i }
         var words: [WordPlacement] = []
-        let rowHeight = fontSize * 1.42 + (hasRuby ? fontSize * 0.5 : 0) + (hasRoman ? fontSize * 0.5 : 0)
+        let rowHeight = fontSize * GroupTextLayout.lineHeightFactor + (hasRuby ? fontSize * 0.5 : 0) + (hasRoman ? fontSize * 0.5 : 0)
         struct RomanRun { var first: Int; var last: Int; var text: String; var extra: Double }
         /// A syllable paired with its character sits under that character.
         /// Other romanization runs once per authored word within a row and
@@ -723,7 +730,7 @@ final class TextLayoutEngine {
             y += rowHeight
         }
         // The core's -1em margin cancels most of the product's 1.05em bottom padding.
-        y += original.isBackground ? fontSize * 0.4 : fontSize * 0.05
+        y += original.isBackground ? fontSize * 0.4 : fontSize * GroupTextLayout.mainBottomInsetFactor
         var sublines: [GlyphPlacement] = []
         var sublineRowCount = 0
         func append(_ text: String) {

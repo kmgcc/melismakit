@@ -19,6 +19,7 @@ func mount(_ data: Data, controller: LyricsController) async throws -> LyricsVie
     let document = try await TTMLDecoder().decodeAsync(data)
     try Task.checkCancellation()
     let view = LyricsView(frame: .zero)
+    view.configuration.motion.compactsInterludeSlot = true
     view.attach(controller: controller)
     controller.install(document: document, mediaDuration: 180)
     controller.synchronize(time: 12, playing: true, rate: 1.25)

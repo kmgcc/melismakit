@@ -24,6 +24,7 @@ final class Phase2CoreAPITests: XCTestCase {
         let encoded = try JSONEncoder().encode(original)
         var preset = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         var motion = try XCTUnwrap(preset["motion"] as? [String: Any])
+        motion.removeValue(forKey: "compactsInterludeSlot")
         motion.removeValue(forKey: "exitFadeDelay")
         motion.removeValue(forKey: "exitBlurDelay")
         motion["exitFadeLead"] = 0.32
@@ -132,6 +133,7 @@ final class Phase2CoreAPITests: XCTestCase {
         config.motion.clickStagger = 0.04
         config.motion.backgroundTransition = 0.4
         config.motion.focusesInterludeSlot = false
+        config.motion.compactsInterludeSlot = true
         config.motion.exitFade = 0.32
         config.motion.catchUpMinimum = 0.14
         config.motion.catchUpMaximum = 0.35
