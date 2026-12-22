@@ -446,7 +446,12 @@ struct LyricsInspectorView: View {
                 isOn: configBinding.motion.dynamicSpringDuration,
                 info: "根据句间停顿和前后切行间隔调节时长与阻尼。连续短句会加快，逐字上浮、强调辉光和回落也会跟随节奏。"
             )
-            InterludeLayoutSlider(motion: configBinding.motion)
+            CapsulePickerRow(
+                title: "间奏布局",
+                options: InterludeLayout.allCases,
+                selection: configBinding.motion.interludeLayout,
+                info: "下推后句：前句不动，三点从下方出现。上移前句：后句不动，三点占据前句的位置。紧凑跟随：三点最多占一行，后句跟着上移填补多余留白。"
+            ) { $0.rawValue }
             SnapSliderRow(
                 title: "跳转波浪间隔",
                 value: configBinding.motion.clickStagger,
@@ -1600,69 +1605,21 @@ private struct GlowCurvePreview: View, Equatable {
     }
 }
 
-/// Keep the slider in sync with preset imports and section resets without separate UI state.
-private struct InterludeLayoutSlider: View {
-    @Binding var motion: LyricsConfiguration.Motion
+private enum InterludeLayout: String, CaseIterable {
+    case pushDown = "下推后句"
+    case moveUp = "上移前句"
+    case compact = "紧凑跟随"
+}
 
-    private enum Mode: Int, CaseIterable {
-        case pushDown, moveUp, compact
-
-        var title: String {
-            switch self {
-            case .pushDown: "下推后句"
-            case .moveUp: "上移前句"
-            case .compact: "紧凑跟随"
-            }
+private extension LyricsConfiguration.Motion {
+    var interludeLayout: InterludeLayout {
+        get {
+            guard focusesInterludeSlot else { return .pushDown }
+            return compactsInterludeSlot ? .compact : .moveUp
         }
-    }
-
-    private var selection: Mode {
-        guard motion.focusesInterludeSlot else { return .pushDown }
-        return motion.compactsInterludeSlot ? .compact : .moveUp
-    }
-
-    private func select(_ mode: Mode) {
-        guard mode != selection else { return }
-        var next = motion
-        next.focusesInterludeSlot = mode != .pushDown
-        next.compactsInterludeSlot = mode == .compact
-        motion = next
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                Text("间奏布局")
-                    .font(.caption)
-                ParameterInfoBadge(text: "下推后句：前句不动，三点从下方出现。上移前句：后句不动，三点占据前句的位置。紧凑跟随：三点最多占一行，后句跟着上移填补多余留白。")
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            VStack(spacing: 2) {
-                Slider(value: Binding(
-                    get: { Double(selection.rawValue) },
-                    set: { value in
-                        if let mode = Mode(rawValue: Int(value.rounded())) { select(mode) }
-                    }
-                ), in: 0...2, step: 1)
-                .controlSize(.small)
-                .accessibilityLabel("间奏布局")
-                .accessibilityValue(selection.title)
-
-                HStack(spacing: 0) {
-                    ForEach(Mode.allCases, id: \.self) { mode in
-                        if mode != .pushDown { Spacer(minLength: 8) }
-                        Button(mode.title) { select(mode) }
-                            .buttonStyle(.plain)
-                            .font(.caption)
-                            .foregroundStyle(mode == selection ? Color.accentColor : .secondary)
-                            .fontWeight(mode == selection ? .semibold : .regular)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
+        set {
+            focusesInterludeSlot = newValue != .pushDown
+            compactsInterludeSlot = newValue == .compact
         }
     }
 }

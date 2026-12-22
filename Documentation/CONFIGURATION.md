@@ -115,7 +115,7 @@ config.performance.fpsCap = 60
 | `catchUpMinimum` | `Double` | `0.12` | 行退场时未扫完字词的最小补齐时长，钳位至 `0.01...2.0` 秒 |
 | `catchUpMaximum` | `Double` | `0.28` | 行退场补齐的最大时长，钳位至 `catchUpMinimum...2.0` 秒 |
 
-Playground 的「动效与弹簧 → 间奏布局」滑块从左到右有三档，可拖动或点按档名。两项配置会一起更新。
+Playground 的「动效与弹簧 → 间奏布局」使用三段式胶囊选择器。点按选项即可同时更新两项配置。
 
 | 档位 | `focusesInterludeSlot` | `compactsInterludeSlot` | 效果 |
 |---|---|---|---|
