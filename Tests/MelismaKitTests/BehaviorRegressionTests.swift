@@ -1704,6 +1704,101 @@ final class BehaviorRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testCompactInterludeAlignsLikeOneRowThroughFadeAndSeek() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+        <p begin='0s' end='3s'>A long lyric that wraps over several rows before the break</p>
+        <p begin='10s' end='13s'>Next</p><p begin='13s' end='16s'>Last</p>
+        </div></body></tt>
+        """.utf8)
+        for anchor in [LyricsFocusAnchor.top, .center, .bottom] {
+            let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 350, height: 720))
+            view.configuration.behavior.timing.isLeadInEnabled = false
+            view.configuration.layout.focusAnchor = anchor
+            view.configuration.layout.focusOffset = 17
+            view.configuration.motion.isSpringEnabled = false
+            view.configuration.motion.compactsInterludeSlot = true
+            try view.load(ttml: data, playing: true, hostTime: 0)
+
+            let playing = view.render(at: 2.99)
+            XCTAssertNil(playing.interlude)
+            let gap = view.render(at: 5)
+            let dots = try XCTUnwrap(gap.interlude)
+            let rowHeight = playing.groups[1].height
+            XCTAssertGreaterThan(playing.groups[0].height, rowHeight)
+            XCTAssertLessThan(gap.groups[0].y, playing.groups[0].y)
+            let shift = playing.groups[1].y - gap.groups[1].y
+            // A bottom-aligned row already ends at the focus axis.
+            if anchor == .bottom { XCTAssertEqual(shift, 0, accuracy: 0.001) }
+            else { XCTAssertGreaterThan(shift, 0) }
+            XCTAssertEqual(playing.groups[2].y - gap.groups[2].y, shift, accuracy: 0.001)
+            XCTAssertEqual(dots.y - (gap.groups[0].y + gap.groups[0].height), rowHeight / 2, accuracy: 0.001)
+            XCTAssertEqual(gap.groups[1].y - dots.y, rowHeight / 2, accuracy: 0.001)
+
+            let fade = view.render(at: 9.9)
+            XCTAssertNil(fade.interlude)
+            XCTAssertEqual(fade.groups[1].y, gap.groups[1].y, accuracy: 0.001)
+            let next = view.render(at: 10)
+            XCTAssertEqual(dots.y, next.groups[1].y + rowHeight / 2, accuracy: 0.001)
+            view.synchronize(time: 5, playing: true, seek: true, hostTime: 11)
+            let replay = view.render(at: 11)
+            XCTAssertEqual(try XCTUnwrap(replay.interlude).y, dots.y, accuracy: 0.001)
+            XCTAssertEqual(replay.groups[1].y, gap.groups[1].y, accuracy: 0.001)
+        }
+    }
+
+    @MainActor
+    func testCompactInterludeDoesNotMoveShortRowsOrOverrideInlineMode() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml'><body><div>
+        <p begin='0s' end='3s'>Short</p><p begin='10s' end='13s'>Next</p>
+        </div></body></tt>
+        """.utf8)
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 390, height: 720))
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.motion.isSpringEnabled = false
+        view.configuration.motion.compactsInterludeSlot = true
+        try view.load(ttml: data, playing: true, hostTime: 0)
+        let playing = view.render(at: 2)
+        let compact = view.render(at: 5)
+        XCTAssertEqual(compact.groups[1].y, playing.groups[1].y, accuracy: 0.001)
+        view.configuration.motion.focusesInterludeSlot = false
+        let inline = view.render(at: 5.1)
+        XCTAssertNotNil(inline.interlude)
+        XCTAssertEqual(inline.groups[0].y, playing.groups[0].y, accuracy: 0.001)
+        XCTAssertGreaterThan(inline.groups[1].y, playing.groups[1].y)
+    }
+
+    @MainActor
+    func testCompactInterludeMovesBothEdgesTogetherAndCentersDotsDuringSpring() throws {
+        let data = Data("""
+        <tt xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><body><div>
+        <p begin='0s' end='3s'><span begin='0s' end='3s'>A long lyric that wraps over several rows</span><span ttm:role='x-bg' begin='1s' end='3s'>Echo</span></p>
+        <p begin='10s' end='13s'>Next</p>
+        </div></body></tt>
+        """.utf8)
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 350, height: 720))
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.layout.focusAnchor = .center
+        view.configuration.motion.compactsInterludeSlot = true
+        try view.load(ttml: data, playing: true, hostTime: 0)
+        let before = view.render(at: 2.9)
+        _ = view.render(at: 3)
+        for time in [3.02, 3.08, 3.2, 3.4, 5] {
+            let frame = view.render(at: time)
+            let dots = try XCTUnwrap(frame.interlude)
+            let upper = frame.groups[0]
+            let lower = frame.groups[1]
+            XCTAssertLessThan(upper.y, before.groups[0].y)
+            XCTAssertLessThan(lower.y, before.groups[1].y)
+            XCTAssertEqual(dots.y - (upper.y + upper.height), lower.y - dots.y, accuracy: 0.001)
+            if time == 5 {
+                XCTAssertEqual(lower.y - dots.y, lower.height / 2, accuracy: 0.001)
+            }
+        }
+    }
+
+    @MainActor
     func testInterludeStaysCenteredBetweenRowsDuringTheFocusSpring() throws {
         let data = Data("""
         <tt xmlns='http://www.w3.org/ns/ttml'><body><div>

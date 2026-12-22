@@ -1072,6 +1072,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let introInterlude = gap?.anchor == -1
         let focusIndex = min(max(0, focus), groups.count)
         let focusInterludeSlot = configuration.motion.focusesInterludeSlot
+        let compactSlotEnd = configuration.motion.compactsInterludeSlot ? slotRows?.upperBound : nil
         let focusInterlude = slotRows != nil
         let showsMarker = gap != nil && (!focusInterludeSlot || introInterlude || focusInterlude)
         let gapHeight: Double = {
@@ -1102,14 +1103,22 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let anchorOffset: Double
         let anchorHeight: Double
         if let rows = slotRows {
-            // Replace the outgoing block with a slot of equal height. Use
-            // expanded geometry even while departing harmonies collapse.
             let next = rows.upperBound + 1
             anchorOffset = offsets[next]
-            anchorHeight = groups[rows.lowerBound].layout.expandedHeight
-            let height = rows.reduce(0.0) { sum, index in
-                let expanded = index == rows.lowerBound || timeline.preserveParallelHighlight
-                return sum + (expanded ? groups[index].layout.expandedHeight : layoutHeights[index])
+            let outgoing = groups[rows.lowerBound].layout
+            let height: Double
+            if compactSlotEnd != nil {
+                // Anchor the marker like a single lyric row. The entire following
+                // stack moves up by the excess, including during marker fade-out.
+                anchorHeight = min(outgoing.singleRowHeight, outgoing.expandedHeight)
+                height = anchorHeight
+            } else {
+                // Preserve the outgoing block even while harmonies collapse.
+                anchorHeight = outgoing.expandedHeight
+                height = rows.reduce(0.0) { sum, index in
+                    let expanded = index == rows.lowerBound || timeline.preserveParallelHighlight
+                    return sum + (expanded ? groups[index].layout.expandedHeight : layoutHeights[index])
+                }
             }
             for i in next..<offsets.count { offsets[i] += height }
         } else {
@@ -1474,7 +1483,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 }
             }
             frames.append(.init(index: i, y: y, height: heights[i], scale: ms, backgroundScale: backingScale, backgroundSlide: slide, opacity: groupOpacity, blur: blur, active: group.active, maskPosition: group.main.renderedCursor))
-            if target + layoutHeights[i] >= 0 && !animatedCascade {
+            // Start both edges of a compact gap on the same spring tick.
+            if target + layoutHeights[i] >= 0 && !animatedCascade && i != compactSlotEnd {
                 if i < focus - 1 {
                     stagger = min(stagger + rowInterval * 0.2, rowInterval * 0.4)
                 } else {

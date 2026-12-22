@@ -446,11 +446,12 @@ struct LyricsInspectorView: View {
                 isOn: configBinding.motion.dynamicSpringDuration,
                 info: "根据句间停顿和前后切行间隔调节时长与阻尼。连续短句会加快，逐字上浮、强调辉光和回落也会跟随节奏。"
             )
-            switchRow(
-                "间奏移入焦点",
-                isOn: configBinding.motion.focusesInterludeSlot,
-                info: "句间长间奏时将上一句向上移出，让间奏三点停在焦点位置。"
-            )
+            CapsulePickerRow(
+                title: "间奏布局",
+                options: InterludeLayout.allCases,
+                selection: configBinding.motion.interludeLayout,
+                info: "下推后句：前句不动，三点从下方出现。上移前句：后句不动，三点占据前句的位置。紧凑跟随：三点最多占一行，后句跟着上移填补多余留白。"
+            ) { $0.rawValue }
             SnapSliderRow(
                 title: "跳转波浪间隔",
                 value: configBinding.motion.clickStagger,
@@ -1601,5 +1602,24 @@ private struct GlowCurvePreview: View, Equatable {
         .padding(8)
         .background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
         .help("单个光源的目标曲线。实际亮度还会受到笔画形状、光量归一化和背景亮度的影响。")
+    }
+}
+
+private enum InterludeLayout: String, CaseIterable {
+    case pushDown = "下推后句"
+    case moveUp = "上移前句"
+    case compact = "紧凑跟随"
+}
+
+private extension LyricsConfiguration.Motion {
+    var interludeLayout: InterludeLayout {
+        get {
+            guard focusesInterludeSlot else { return .pushDown }
+            return compactsInterludeSlot ? .compact : .moveUp
+        }
+        set {
+            focusesInterludeSlot = newValue != .pushDown
+            compactsInterludeSlot = newValue == .compact
+        }
     }
 }

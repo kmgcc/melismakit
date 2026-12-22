@@ -139,6 +139,7 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || m.clickStagger != bm.clickStagger { lines.append("configuration.motion.clickStagger = \(fmtDouble(m.clickStagger))") }
         if includeDefaults || m.backgroundTransition != bm.backgroundTransition { lines.append("configuration.motion.backgroundTransition = \(fmtDouble(m.backgroundTransition))") }
         if includeDefaults || m.focusesInterludeSlot != bm.focusesInterludeSlot { lines.append("configuration.motion.focusesInterludeSlot = \(m.focusesInterludeSlot)") }
+        if includeDefaults || m.compactsInterludeSlot != bm.compactsInterludeSlot { lines.append("configuration.motion.compactsInterludeSlot = \(m.compactsInterludeSlot)") }
         if includeDefaults || m.exitFade != bm.exitFade { lines.append("configuration.motion.exitFade = \(fmtDouble(m.exitFade))") }
         if includeDefaults || m.exitFadeDelay != bm.exitFadeDelay { lines.append("configuration.motion.exitFadeDelay = \(fmtDouble(m.exitFadeDelay))") }
         if includeDefaults || m.exitBlurDelay != bm.exitBlurDelay { lines.append("configuration.motion.exitBlurDelay = \(fmtDouble(m.exitBlurDelay))") }

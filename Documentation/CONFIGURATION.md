@@ -105,13 +105,28 @@ config.performance.fpsCap = 60
 | `resizeSpring` | `SpringParameters` | `mass: 1, damping: 22, stiffness: 120, isSoft: true` | 窗口尺寸变化或切换副行时的重排弹簧 |
 | `clickStagger` | `Double` | `0.04` | `.cascade` 跳转时逐行级联间隔，钳位至 `0...0.25` 秒 |
 | `backgroundTransition` | `Double` | `0.35` | 伴唱展开与收起的基准时长，钳位至 `0.05...1.5` 秒 |
-| `focusesInterludeSlot` | `Bool` | `true` | 间奏期间将已唱完歌词上移至间奏点上方，并保留占位至下一句到来 |
+| `focusesInterludeSlot` | `Bool` | `true` | 句间间奏时将已唱完的歌词上移，三点占位保留到下一句开始。关闭时上一句留在原位，三点将后续歌词向下推 |
+| `compactsInterludeSlot` | `Bool` | `false` | 仅在 `focusesInterludeSlot` 开启时生效。默认保留上一组歌词的完整高度，开启后最多保留一行主歌词的高度，多余空间由下方歌词同步上移填补 |
 | `exitFade` | `Double` | `0.15` | 歌词行退场高亮淡出时长，钳位至 `0...1.5` 秒 |
 | `exitFadeDelay` | `Double` | `0.08` | 行退场开始到高亮开始淡出的延迟，钳位至 `0...2.0` 秒 |
 | `exitBlurDelay` | `Double` | `0.2` | 行退场开始到恢复景深模糊的延迟，钳位至 `0...2.0` 秒 |
 | `outroExitDuration` | `Double` | `1.2` | 长尾奏期间整段歌词上移退场的弹簧时长，钳位至 `0.2...1.5` 秒 |
 | `catchUpMinimum` | `Double` | `0.12` | 行退场时未扫完字词的最小补齐时长，钳位至 `0.01...2.0` 秒 |
 | `catchUpMaximum` | `Double` | `0.28` | 行退场补齐的最大时长，钳位至 `catchUpMinimum...2.0` 秒 |
+
+### 间奏布局
+
+Playground 的「动效与弹簧 → 间奏布局」使用三段式胶囊选择器。点按选项即可同时更新两项配置。
+
+| 档位 | `focusesInterludeSlot` | `compactsInterludeSlot` | 效果 |
+|---|---|---|---|
+| 下推后句 | `false` | 忽略 | 前句留在原位，三点下推后续歌词 |
+| 上移前句（默认） | `true` | `false` | 前句上移，后续歌词不动 |
+| 紧凑跟随 | `true` | `true` | 前句上移，后续歌词跟随上移填补多余留白 |
+
+「紧凑跟随」沿用 `layout.focusAnchor`，把三点当作一行没有翻译、注音或伴唱的主歌词。居中对齐时，三点中心落在焦点轴上。顶部或底部对齐时，占位的对应边缘对齐焦点轴。过渡期间三点始终在上下两组歌词的布局边界之间居中。前奏和尾奏不受影响。
+
+macOS、iOS 和 iPadOS 均支持此开关。可在任意线程准备配置，在主执行器上更新视图。旧预设缺少此字段时按 `false` 读取。
 
 ### `SpringParameters`
 
