@@ -68,22 +68,31 @@ final class MetalRenderQueue: @unchecked Sendable {
         lock.unlock()
         guard !pausedNow else { return false }
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let drawable = queue.sync {
-            let layer = presentationLayer
-            layer.presentsWithTransaction = true
-            layer.contentsScale = snapshot.drawableScale
-            layer.drawableSize = snapshot.drawableSize
-            return encode(snapshot, synchronizingPresentation: true)
+        // A drawable keeps its layer alive, so it must not wait for the pool of
+        // the caller: AppKit may not drain that one before the next event.
+        return autoreleasepool {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let drawable = queue.sync {
+                // The previous frame presents from a Metal callback thread. With
+                // `presentsWithTransaction` already set it would present into an
+                // implicit transaction there, which nothing commits and which
+                // retains the layer with its drawables until the thread exits.
+                waitForFrameInFlight()
+                let layer = presentationLayer
+                layer.presentsWithTransaction = true
+                layer.contentsScale = snapshot.drawableScale
+                layer.drawableSize = snapshot.drawableSize
+                return encode(snapshot, synchronizingPresentation: true)
+            }
+            if let drawable {
+                drawable.present()
+                alongside()
+            }
+            CATransaction.commit()
+            presentationLayer.presentsWithTransaction = false
+            return drawable != nil
         }
-        if let drawable {
-            drawable.present()
-            alongside()
-        }
-        CATransaction.commit()
-        presentationLayer.presentsWithTransaction = false
-        return drawable != nil
     }
 
     /// Frees the swapchain of `layer`, leaving one clear pixel on screen.
@@ -136,10 +145,13 @@ final class MetalRenderQueue: @unchecked Sendable {
     /// Blocks until every submitted frame has been consumed. Called when the
     /// surface is hidden or the app leaves the foreground.
     func waitUntilIdle() {
-        queue.sync {
-            inFlight.wait()
-            inFlight.signal()
-        }
+        queue.sync { waitForFrameInFlight() }
+    }
+
+    /// Render queue only. The frame has presented once its buffer completed.
+    private func waitForFrameInFlight() {
+        inFlight.wait()
+        inFlight.signal()
     }
 
     /// Runs `work` on the render queue. Used for offscreen snapshots so they
@@ -163,7 +175,7 @@ final class MetalRenderQueue: @unchecked Sendable {
             }
             lock.unlock()
             guard !pausedNow, let snapshot else { continue }
-            _ = encode(snapshot)
+            autoreleasepool { _ = encode(snapshot) }
         }
     }
 
