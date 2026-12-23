@@ -114,6 +114,7 @@ swift run --quiet MelismaKitBench --verify-fixtures
 
 - **大文档切歌**：使用 `TTMLDecoder().decodeAsync(_:)` 后台解码后再回到主线程 `install`。
 - **低功耗或全屏常驻**：结合 `performance.renderScale`（如 `0.75`）、`performance.fpsCap`（如 `60`）以及按需开关 `effects.isBlurEnabled` / `effects.isGlowEnabled` 控制 GPU 与能耗预算。
+- **视图大于可见区**：用 `LyricsView.visibleCanvasRect` 把 drawable 缩小到实际可见的矩形，参见[可见画布](LYRICS.md#visible-canvas)。
 - **后台与不可见状态**：页面不可见时关闭 `automaticDisplayUpdates`，进入后台或收到内存压力时调用 `pruneTransientCaches()`。
 - **宿主侧 Profiling**：仓库提供 `script/summarize_profile.py` 辅助汇总 Xcode Instruments 导出结果；涉及真实窗口合成、透明背景或移动端热节流时请直接在宿主应用中测量。
 

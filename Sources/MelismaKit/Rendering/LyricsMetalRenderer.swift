@@ -101,10 +101,37 @@ final class LyricsMetalRenderer {
         arena.reset()
         guard uploadAtlas(generation: snapshot.atlasGeneration, commandBuffer: commandBuffer) else { return false }
         defer { pages.removeAll() }
-        let rows = prepareRows(snapshot, target: target, commandBuffer: commandBuffer, arena: arena)
-        let glow = encodeGlow(snapshot, target: target, commandBuffer: commandBuffer, arena: arena)
-        return encodeCanvas(snapshot, target: target, rows: rows, glow: glow, commandBuffer: commandBuffer,
+        let grid = PixelGrid(snapshot: snapshot, target: target)
+        let rows = prepareRows(snapshot, grid: grid, commandBuffer: commandBuffer, arena: arena)
+        let glow = encodeGlow(snapshot, grid: grid, commandBuffer: commandBuffer, arena: arena)
+        return encodeCanvas(snapshot, target: target, grid: grid, rows: rows, glow: glow, commandBuffer: commandBuffer,
                             arena: arena, overBackdrop: loadExisting)
+    }
+
+    /// The full view's pixel grid and the part of it held by the target.
+    /// Every pass derives its sampling phase from the full grid, so a cropped
+    /// drawable contains exactly the pixels a full one would have there.
+    private struct PixelGrid {
+        let width: Int
+        let height: Int
+        let visible: PixelRect
+
+        init(snapshot: LyricsRenderSnapshot, target: MTLTexture) {
+            if let visible = snapshot.visiblePixels {
+                width = Int(snapshot.pixelSize.width)
+                height = Int(snapshot.pixelSize.height)
+                self.visible = visible
+            } else {
+                width = target.width
+                height = target.height
+                visible = PixelRect(minX: 0, minY: 0, maxX: target.width, maxY: target.height)
+            }
+        }
+
+        func shows(_ box: MTLScissorRect) -> Bool {
+            box.x < visible.maxX && box.x + box.width > visible.minX
+                && box.y < visible.maxY && box.y + box.height > visible.minY
+        }
     }
 
     // MARK: Atlas uploads
@@ -149,14 +176,14 @@ final class LyricsMetalRenderer {
 
     /// Align to the reduction grid so that subpixel motion keeps the same
     /// sampling phase as a full-canvas blur. Never share ink between rows.
-    private func prepareRows(_ snapshot: LyricsRenderSnapshot, target: MTLTexture,
+    private func prepareRows(_ snapshot: LyricsRenderSnapshot, grid: PixelGrid,
                              commandBuffer: MTLCommandBuffer, arena: FrameArena) -> [RowComposite] {
         rowPool.beginFrame(rowCount: snapshot.blurRows.count)
         defer { rowPool.endFrame() }
         guard !snapshot.blurRows.isEmpty else { return [] }
         let canvas = canvasUniforms(snapshot, applyEdgeFade: false)
-        let sx = Double(target.width) / snapshot.size.width
-        let sy = Double(target.height) / snapshot.size.height
+        let sx = Double(grid.width) / snapshot.size.width
+        let sy = Double(grid.height) / snapshot.size.height
         var rows: [RowComposite] = []
         rows.reserveCapacity(snapshot.blurRows.count)
         for (index, row) in snapshot.blurRows.enumerated() where !row.glyphRange.isEmpty {
@@ -172,8 +199,8 @@ final class LyricsMetalRenderer {
             let padding = max(6, row.blurRadius * 3 + 8)
             let rect = row.rect.intersection(ink.insetBy(dx: -padding, dy: -padding))
                 .offsetBy(dx: snapshot.contentOffset.x, dy: snapshot.contentOffset.y)
-            let box = Self.scissor(for: rect, canvas: canvas.canvas, texture: target)
-            guard box.width > 0, box.height > 0 else { continue }
+            let box = Self.scissor(for: rect, canvas: canvas.canvas, grid: grid)
+            guard box.width > 0, box.height > 0, grid.shows(box) else { continue }
             let sigma = Float(row.blurRadius * sx) * 0.8 / 1.4142135
             let divisor = Self.blurReduction(sigma: sigma)
             let x = box.x / divisor * divisor
@@ -333,15 +360,15 @@ final class LyricsMetalRenderer {
 
     /// Round the same normalized coverage that the shader uses in the
     /// destination grid. Reduced textures can round differently in each axis.
-    private static func scissor(for rect: CGRect, canvas: SIMD2<Float>, texture: MTLTexture) -> MTLScissorRect {
+    private static func scissor(for rect: CGRect, canvas: SIMD2<Float>, grid: PixelGrid) -> MTLScissorRect {
         guard rect.minX.isFinite, rect.minY.isFinite, rect.width.isFinite, rect.height.isFinite,
               canvas.x > 0, canvas.y > 0 else { return MTLScissorRect(x: 0, y: 0, width: 0, height: 0) }
-        let sx = Double(texture.width) / Double(canvas.x)
-        let sy = Double(texture.height) / Double(canvas.y)
-        let x = Int(min(Double(texture.width), (max(0, rect.minX) * sx).rounded(.down)))
-        let y = Int(min(Double(texture.height), (max(0, rect.minY) * sy).rounded(.down)))
-        let maxX = min(texture.width, Int((rect.maxX * sx).rounded(.up)))
-        let maxY = min(texture.height, Int((rect.maxY * sy).rounded(.up)))
+        let sx = Double(grid.width) / Double(canvas.x)
+        let sy = Double(grid.height) / Double(canvas.y)
+        let x = Int(min(Double(grid.width), (max(0, rect.minX) * sx).rounded(.down)))
+        let y = Int(min(Double(grid.height), (max(0, rect.minY) * sy).rounded(.down)))
+        let maxX = min(grid.width, Int((rect.maxX * sx).rounded(.up)))
+        let maxY = min(grid.height, Int((rect.maxY * sy).rounded(.up)))
         return MTLScissorRect(x: x, y: y, width: max(0, maxX - x), height: max(0, maxY - y))
     }
 
@@ -353,9 +380,9 @@ final class LyricsMetalRenderer {
         let exposure: Float
     }
 
-    private func encodeGlow(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, commandBuffer: MTLCommandBuffer, arena: FrameArena) -> GlowComposite? {
+    private func encodeGlow(_ snapshot: LyricsRenderSnapshot, grid: PixelGrid, commandBuffer: MTLCommandBuffer, arena: FrameArena) -> GlowComposite? {
         guard !snapshot.glowGlyphs.isEmpty, snapshot.glowReach > 0, snapshot.glowExposure > 0 else { return nil }
-        let density = min(1.25, max(0.75, Double(target.width) / snapshot.size.width * 0.5))
+        let density = min(1.25, max(0.75, Double(grid.width) / snapshot.size.width * 0.5))
         let profile = GlowProfile(sourceRadius: snapshot.glowSourceRadius, reach: snapshot.glowReach,
                                   pixelsPerPoint: density, transition: snapshot.glowTransition,
                                   falloff: snapshot.glowFalloff)
@@ -367,7 +394,7 @@ final class LyricsMetalRenderer {
         let top = max(2, last)
 
         let bounds = glowBounds(for: snapshot, density: density, top: top)
-        let viewport = CGRect(origin: .zero, size: snapshot.size)
+        let viewport = grid.visible.points(in: snapshot.size, pixels: CGSize(width: grid.width, height: grid.height))
         guard bounds.intersects(viewport),
               let levels = glowTextures(width: Int((bounds.width * density).rounded()),
                                         height: Int((bounds.height * density).rounded()), count: top + 1),
@@ -452,15 +479,21 @@ final class LyricsMetalRenderer {
         overBackdrop && supportsFramebufferFetch && snapshot.surfaceBlend != .normal
     }
 
-    private func encodeCanvas(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, rows: [RowComposite],
+    private func encodeCanvas(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, grid: PixelGrid, rows: [RowComposite],
                               glow: GlowComposite?, commandBuffer: MTLCommandBuffer,
                               arena: FrameArena, overBackdrop: Bool) -> Bool {
         guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target,
                                           clear: !overBackdrop, backdrop: snapshot.backdrop) else { return false }
         encoder.label = "Lyrics.Canvas"
         let uniforms = canvasUniforms(snapshot)
+        if snapshot.visiblePixels != nil {
+            // Shift the full-view viewport by whole pixels instead of moving
+            // the geometry, which would round differently.
+            encoder.setViewport(MTLViewport(originX: -Double(grid.visible.minX), originY: -Double(grid.visible.minY),
+                                            width: Double(grid.width), height: Double(grid.height), znear: 0, zfar: 1))
+        }
         if let clip = snapshot.lyricsClip {
-            let box = Self.scissor(for: clip, canvas: uniforms.canvas, texture: target)
+            let box = Self.scissor(for: clip, canvas: uniforms.canvas, grid: grid)
             guard box.width > 0, box.height > 0 else {
                 encoder.endEncoding()
                 return true
@@ -469,7 +502,7 @@ final class LyricsMetalRenderer {
         }
         let blendsSurface = usesBlendPass(snapshot, overBackdrop: overBackdrop)
         drawShapes(snapshot.pills, encoder: encoder, uniforms: uniforms, snapshot: snapshot,
-                   overBackdrop: overBackdrop, target: target)
+                   overBackdrop: overBackdrop, grid: grid)
         compositeRows(rows, snapshot: snapshot, blends: blendsSurface, encoder: encoder, arena: arena)
         let adaptsGlowToBackdrop = supportsFramebufferFetch && (overBackdrop || snapshot.backdrop?.w == 1)
         // Measure the backdrop before drawing sharp ink. Otherwise the
@@ -499,7 +532,7 @@ final class LyricsMetalRenderer {
 
         // 3. Overlay shapes (interlude dots) and the footer.
         drawShapes(snapshot.overlays, encoder: encoder, uniforms: uniforms, snapshot: snapshot,
-                   overBackdrop: overBackdrop, target: target)
+                   overBackdrop: overBackdrop, grid: grid)
         if !snapshot.footerGlyphs.isEmpty {
             let footerPipeline = blendsSurface ? pipelines.glyphBlend : pipelines.glyphStraight
             encoder.setRenderPipelineState(footerPipeline)
@@ -557,10 +590,10 @@ final class LyricsMetalRenderer {
     }
 
     private func drawShapes(_ shapes: [ShapeDraw], encoder: MTLRenderCommandEncoder, uniforms: CanvasUniforms,
-                            snapshot: LyricsRenderSnapshot, overBackdrop: Bool, target: MTLTexture) {
+                            snapshot: LyricsRenderSnapshot, overBackdrop: Bool, grid: PixelGrid) {
         var uniforms = uniforms
         guard !shapes.isEmpty else { return }
-        let pixel = max(snapshot.size.width / CGFloat(target.width), snapshot.size.height / CGFloat(target.height))
+        let pixel = max(snapshot.size.width / CGFloat(grid.width), snapshot.size.height / CGFloat(grid.height))
         let blends = usesBlendPass(snapshot, overBackdrop: overBackdrop)
         encoder.setRenderPipelineState(blends ? pipelines.shapeBlend : pipelines.shape)
         for shape in shapes {

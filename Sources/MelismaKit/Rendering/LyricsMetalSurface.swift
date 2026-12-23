@@ -11,25 +11,40 @@ final class LyricsMetalSurface {
     var device: MTLDevice { renderer.device }
     private let ownLayer: CAMetalLayer
     private var externalLayer: CAMetalLayer?
+    /// Hosts the drawables while `visibleRect` is set, above the view's own
+    /// layer. The view keeps its backing layer, bounds and hit testing.
+    private(set) var croppedLayer: CAMetalLayer?
+    private var visibleCanvas = VisibleCanvas()
+    /// The view's own layer may hold screen-sized drawables.
+    private var ownLayerHoldsDrawables = false
     private var presentedSize = CGSize.zero
+    private var presentedPixels: PixelRect?
     private var description: LyricsSceneDescription?
     private(set) var lastSnapshot: LyricsRenderSnapshot?
     var isExternal: Bool { externalLayer != nil }
+    /// In view points. Ignored while an external layer owns the drawable.
+    var visibleRect: CGRect?
+    /// An animated visible rect left spare canvas that a later frame trims.
+    var isCanvasSettling: Bool { !isExternal && visibleRect != nil && visibleCanvas.isSettling }
 
     init?(layer: CAMetalLayer, scale: Double, cache: GlyphCache) {
         guard let device = MTLCreateSystemDefaultDevice(),
               let atlas = GlyphAtlas(device: device, cache: cache),
               let renderer = try? LyricsMetalRenderer(device: device, atlas: atlas) else { return nil }
+        Self.configure(layer, device: device, scale: scale)
+        ownLayer = layer
+        self.atlas = atlas
+        self.renderer = renderer
+        queue = MetalRenderQueue(layer: layer, renderer: renderer)
+    }
+
+    private static func configure(_ layer: CAMetalLayer, device: MTLDevice, scale: Double) {
         layer.isOpaque = false
         layer.framebufferOnly = true
         layer.pixelFormat = LyricsMetalRenderer.colorPixelFormat
         layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
         layer.contentsScale = scale
         layer.device = device
-        ownLayer = layer
-        self.atlas = atlas
-        self.renderer = renderer
-        queue = MetalRenderQueue(layer: layer, renderer: renderer)
     }
 
     func remember(_ scene: LyricsSceneDescription, snapshot: LyricsRenderSnapshot) {
@@ -38,16 +53,96 @@ final class LyricsMetalSurface {
     }
 
     func submit(_ snapshot: LyricsRenderSnapshot) {
-        let layer = externalLayer ?? ownLayer
-        if presentedSize != snapshot.size || layer.drawableSize != snapshot.pixelSize ||
-            layer.contentsScale != snapshot.drawableScale {
-            if queue.submitResized(snapshot) { presentedSize = snapshot.size }
+        var frame = snapshot
+        if !isExternal, let visibleRect {
+            frame.visiblePixels = visibleCanvas.resolve(
+                rect: visibleRect, size: frame.size, pixels: frame.pixelSize,
+                scale: frame.drawableScale, now: frame.hostTime)
         } else {
-            queue.submit(snapshot)
+            visibleCanvas.reset()
+        }
+        let layer = externalLayer ?? destination(cropped: frame.visiblePixels != nil)
+        if presentedSize != frame.size || presentedPixels != frame.visiblePixels ||
+            layer.drawableSize != frame.drawableSize || layer.contentsScale != frame.drawableScale {
+            if queue.submitResized(frame, alongside: { [self] in settleLayers(for: frame) }) {
+                presentedSize = frame.size
+                presentedPixels = frame.visiblePixels
+            }
+        } else {
+            queue.submit(frame)
+        }
+    }
+
+    /// Points the queue at the layer this frame needs. The layer shown so far
+    /// keeps its contents until the replacement has a drawable to present.
+    private func destination(cropped: Bool) -> CAMetalLayer {
+        let layer: CAMetalLayer
+        if cropped {
+            if croppedLayer == nil {
+                let created = CAMetalLayer()
+                Self.configure(created, device: device, scale: ownLayer.contentsScale)
+                // Not a view's backing layer, so it would animate implicitly.
+                let still = NSNull()
+                created.actions = ["contents": still, "bounds": still, "position": still,
+                                   "contentsScale": still, "onOrderIn": still, "onOrderOut": still]
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                ownLayer.insertSublayer(created, at: 0)
+                CATransaction.commit()
+                croppedLayer = created
+            }
+            layer = croppedLayer!
+        } else {
+            ownLayerHoldsDrawables = true
+            layer = ownLayer
+        }
+        if queue.presentationLayer !== layer {
+            queue.sync { queue.presentationLayer = layer }
+            presentedSize = .zero
+        }
+        return layer
+    }
+
+    /// Runs in the transaction that presents `frame` after a geometry change.
+    private func settleLayers(for frame: LyricsRenderSnapshot) {
+        guard !isExternal else { return }
+        if let pixels = frame.visiblePixels {
+            croppedLayer?.frame = pixels.points(in: frame.size, pixels: frame.pixelSize)
+            releaseOwnDrawables()
+        } else {
+            removeCroppedLayer()
+        }
+    }
+
+    private func removeCroppedLayer() {
+        guard let layer = croppedLayer else { return }
+        croppedLayer = nil
+        if queue.presentationLayer === layer {
+            queue.sync { queue.presentationLayer = ownLayer }
+        }
+        // Its drawables go away with the layer.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeFromSuperlayer()
+        CATransaction.commit()
+    }
+
+    /// Replaces the contents of the view's own layer with one clear pixel.
+    /// Must not run while a frame for that layer is being encoded.
+    private func releaseOwnDrawables() {
+        guard ownLayerHoldsDrawables else { return }
+        ownLayerHoldsDrawables = false
+        queue.discardDrawables(of: ownLayer)
+        // Inside a transaction the host has open, Core Animation still holds
+        // the previous surface until that commits. Discard once more then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, !self.ownLayerHoldsDrawables else { return }
+            self.queue.discardDrawables(of: self.ownLayer)
         }
     }
 
     func attach(layer: CAMetalLayer, encode: @escaping (MTLCommandBuffer, MTLTexture, Double) -> Bool) {
+        removeCroppedLayer()
         externalLayer = layer
         presentedSize = .zero
         queue.sync {

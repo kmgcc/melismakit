@@ -71,6 +71,10 @@ struct LyricsRenderSnapshot {
             height: max(1, (size.height * drawableScale).rounded())
         )
     }
+    /// Region of the full pixel grid the drawable covers; `nil` covers it all.
+    /// Scene geometry stays in full-view points either way.
+    var visiblePixels: PixelRect?
+    var drawableSize: CGSize { visiblePixels?.size ?? pixelSize }
     /// Whole-scene offset in points (used by the outro exit travel).
     var contentOffset: CGPoint
     var contentOpacity: Float

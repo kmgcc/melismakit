@@ -374,6 +374,7 @@ final class IOSLyricsViewController: UIViewController {
 原生接入常用的额外属性与方法：
 
 - `defersSurfaceBlendToHost`：默认为 `false`，由 `LyricsView` 内部处理 `surfaceBlendMode`（SwiftUI `LyricsPlayer` 会自动将其设为 `true` 并改用外层 `.blendMode(...)`）。如果在 AppKit / UIKit 中由宿主图层自行施加混合模式，设为 `true` 以避免双重混合。
+- `visibleCanvasRect`：默认为 `nil`，按完整 `bounds` 分配画布；视图比可见区大时用它缩小 drawable，见[可见画布](#visible-canvas)。
 - `reduceMotionOverride`：默认为 `nil`，跟随系统「减少动态效果」设置；仅在宿主自行管理无障碍偏好时覆盖。
 - `groupIndex(at:)` 与 `seekTime(forGroup:)`：按视图坐标做行命中测试并换算对应源媒体时间。
 - `scroll(by:hostTime:)`：程序化触发浏览偏移，受当前歌词上下边界约束。
@@ -539,6 +540,37 @@ final class MultiSurfaceCoordinator {
 <key>CADisableMinimumFrameDurationOnPhone</key>
 <true/>
 ```
+
+<a id="visible-canvas"></a>
+### 可见画布
+
+宿主有时会把 `LyricsView` 做得比可见区更大再用遮罩裁掉，避免控制栏显示或隐藏时歌词重新排版。被裁掉的部分默认仍占用 drawable。设置 `visibleCanvasRect` 后，只有画布与 drawable 缩小到该矩形：
+
+```swift
+// lyricsView 比遮罩高 420 pt，顶边对齐。
+lyricsView.visibleCanvasRect = CGRect(x: 0, y: 0, width: lyricsView.bounds.width, height: visibleHeight)
+```
+
+- 类型为 `CGRect?`，单位是点，使用 `LyricsView` 自身坐标，两个平台都以左上角为原点。默认 `nil`，绘制完整 `bounds`。只能在主线程（`@MainActor`）读写，macOS 与 iOS / iPadOS 均可用。
+- 排版、滚动、行剔除、overscan、边缘羽化、进退场、命中测试和 `snapshotImage(scale:)` 始终使用完整 `bounds`。
+- 矩形会裁剪到 `bounds`，交集为空时只保留极小的画布。它不是遮罩：画布按像素取整、原点对齐 32 像素，矩形动画期间还会留有余量，因此矩形外可能仍有内容，遮罩需要由宿主保留。
+- 从视图左上角开始的矩形与未裁切时逐位一致。其他起点可能有极少数边缘像素因光栅化的亚像素取整产生小于 1/255 的差异。
+- 视图移动、缩放或矩形含义变化时由宿主更新。`MelismaStage` 接管画布期间该属性不生效。
+
+控制栏带动画时，只在动画两端各设置一次：
+
+```swift
+func setControlBar(hidden: Bool) {
+    if hidden { lyricsView.visibleCanvasRect = expandedRect }      // 先扩大，再露出新区域
+    NSAnimationContext.runAnimationGroup { _ in
+        animateMask(hidden: hidden)
+    } completionHandler: {
+        if !hidden { lyricsView.visibleCanvasRect = collapsedRect } // 完全遮住后再缩小
+    }
+}
+```
+
+如果只能逐帧更新，视图不会逐帧重新分配：扩大时每次多留 256 像素，缩小则推迟到矩形停止变化 0.5 秒后一次完成。每次重新分配都要同步呈现一帧，所以仍建议使用上面的两端设置。
 
 ### 内存与 GPU 资源回收
 

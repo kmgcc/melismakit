@@ -6,6 +6,7 @@
 
 ### 新增
 
+- `LyricsView` 新增 `visibleCanvasRect: CGRect?`（单位为点，视图坐标，默认 `nil`，行为不变）。视图大于宿主遮罩时，可只为可见矩形分配 `CAMetalLayer` drawable。排版、滚动、边缘羽化、进退场与命中测试仍按完整 `bounds` 计算；矩形逐帧变化时按步长扩大、静止后再收缩，不会逐帧重新分配。
 - `MelismaKit` 新增 `LyricsConfiguration.Motion.compactsInterludeSlot`（默认关闭）。Playground 将两项间奏设置合并为「间奏布局」三段式胶囊选择器，可选「下推后句」「上移前句」（默认）和「紧凑跟随」。紧凑模式下，句间三点最多占一行主歌词的高度，后续歌词同步上移填补多余留白。
 - `MelismaControls` 支持键盘媒体键、控制中心、耳机线控等外部用户操作的按键反馈动画：
   - 新增 `ControlMotionConfiguration.animatesExternalStateChanges`（默认 `true`），SwiftUI `PlayPauseButton` / `TransportControls` 在外部变更 `isPlaying` 时默认播放形变交接动画，设为 `false` 可关闭。

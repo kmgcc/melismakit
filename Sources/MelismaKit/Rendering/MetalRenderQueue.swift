@@ -58,9 +58,10 @@ final class MetalRenderQueue: @unchecked Sendable {
 
     /// Called from layout, while the new view bounds are in the active Core
     /// Animation transaction. The old drawable must not be stretched into
-    /// those bounds or presented after this frame.
+    /// those bounds or presented after this frame. `alongside` runs in the
+    /// same transaction once the new drawable exists.
     @MainActor
-    func submitResized(_ snapshot: LyricsRenderSnapshot) -> Bool {
+    func submitResized(_ snapshot: LyricsRenderSnapshot, alongside: () -> Void = {}) -> Bool {
         lock.lock()
         pendingSnapshot = nil
         let pausedNow = paused
@@ -73,13 +74,50 @@ final class MetalRenderQueue: @unchecked Sendable {
             let layer = presentationLayer
             layer.presentsWithTransaction = true
             layer.contentsScale = snapshot.drawableScale
-            layer.drawableSize = snapshot.pixelSize
+            layer.drawableSize = snapshot.drawableSize
             return encode(snapshot, synchronizingPresentation: true)
         }
-        drawable?.present()
+        if let drawable {
+            drawable.present()
+            alongside()
+        }
         CATransaction.commit()
         presentationLayer.presentsWithTransaction = false
         return drawable != nil
+    }
+
+    /// Frees the swapchain of `layer`, leaving one clear pixel on screen.
+    ///
+    /// Shrinking `drawableSize` alone keeps the surfaces that were already
+    /// presented, and clearing `contents` leaks them. Changing the pixel
+    /// format retires the whole swapchain, also for hidden or detached layers.
+    @MainActor
+    func discardDrawables(of layer: CAMetalLayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        queue.sync {
+            let format = layer.pixelFormat
+            layer.pixelFormat = format == .bgra8Unorm ? .rgba16Float : .bgra8Unorm
+            layer.drawableSize = CGSize(width: 1, height: 1)
+            layer.presentsWithTransaction = true
+            autoreleasepool {
+                let pass = MTLRenderPassDescriptor()
+                guard let drawable = layer.nextDrawable(),
+                      let buffer = renderer.commandQueueHandle.makeCommandBuffer() else { return }
+                pass.colorAttachments[0].texture = drawable.texture
+                pass.colorAttachments[0].loadAction = .clear
+                pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+                pass.colorAttachments[0].storeAction = .store
+                buffer.label = "MelismaKit.DiscardDrawables"
+                buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+                buffer.commit()
+                buffer.waitUntilScheduled()
+                drawable.present()
+            }
+            layer.presentsWithTransaction = false
+            layer.pixelFormat = format
+        }
+        CATransaction.commit()
     }
 
     func pause() {
@@ -131,7 +169,7 @@ final class MetalRenderQueue: @unchecked Sendable {
 
     private func encode(_ snapshot: LyricsRenderSnapshot, synchronizingPresentation: Bool = false) -> CAMetalDrawable? {
         let layer = presentationLayer
-        let pixelSize = snapshot.pixelSize
+        let pixelSize = snapshot.drawableSize
         guard layer.drawableSize == pixelSize else { return nil }
         inFlight.wait()
         guard let drawable = layer.nextDrawable(),

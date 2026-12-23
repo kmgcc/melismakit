@@ -219,6 +219,36 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     /// instead of compositing it natively.
     public var defersSurfaceBlendToHost = false
 
+    /// The part of this view that can currently be seen, in points of the
+    /// view's own coordinates (top-left origin on macOS and iOS). `nil`, the
+    /// default, draws the full `bounds`.
+    ///
+    /// Set it when the view extends past a host mask, so that the hidden part
+    /// takes no drawable memory. Layout, scrolling, row culling, overscan, edge
+    /// fades, entry and exit motion, hit testing and `snapshotImage(scale:)`
+    /// keep using the full `bounds`, and the pixels inside the rect do not
+    /// change. (Bit-identical for a rect that starts at the view's top left;
+    /// elsewhere sub-pixel rounding may move rare edge pixels by less than one
+    /// 8-bit step.) The rect is clipped to `bounds`. It is not a mask: the view
+    /// may draw some content outside it.
+    ///
+    /// Before an area is revealed with an animation, set the final, larger rect
+    /// once; after an area was covered, set the smaller one when the animation
+    /// ends. If the rect does change on every frame, the drawable grows in
+    /// steps and is trimmed 0.5 s after the last change.
+    ///
+    /// Main actor only. Has no effect while `MelismaStage` owns the drawable.
+    public var visibleCanvasRect: CGRect? {
+        didSet {
+            guard visibleCanvasRect != oldValue else { return }
+            // A null rect is a valid answer: nothing is visible.
+            let isNumber = visibleCanvasRect.map { ![$0.minX, $0.minY, $0.width, $0.height].contains(where: \.isNaN) }
+            surface?.visibleRect = isNumber == true ? visibleCanvasRect : nil
+            redrawBackdropWithoutDocument()
+            wake()
+        }
+    }
+
     // MARK: Private State
 
     weak var boundController: LyricsController?
@@ -298,7 +328,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var scrollBoundary = (min: 0.0, max: 0.0)
     private var currentExitOffset: Double = 0
 
-    private var surface: LyricsMetalSurface?
+    private(set) var surface: LyricsMetalSurface?
     private var glyphAtlas: GlyphAtlas? { surface?.atlas }
     private var renderQueue: MetalRenderQueue? { surface?.queue }
     private var footerPlacement: GlyphPlacement?
@@ -880,6 +910,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             && pressedIndex == nil && tapFlashIndex == nil
             && !waitingForVisibleGlyphs
             && !hasPendingGlyphRasterization
+            && surface?.isCanvasSettling != true
             && groups.allSatisfy({ $0.settled(now) })
         {
             stopDisplayLink()
@@ -1643,6 +1674,15 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
               !configuration.appearance.compositing.channelBlend.isExplicit
         else { return false }
         return configuration.appearance.compositing.surfaceBlendMode == .plusLighter
+    }
+
+    /// The display link does not run without a document, but a configured
+    /// backdrop color still has to follow surface changes.
+    private func redrawBackdropWithoutDocument() {
+        guard document == nil, configuration.appearance.backdropColor != nil, !isComposingIntoExternalSurface,
+              automaticDisplayUpdates, window != nil, !bounds.isEmpty, !isHiddenOrHasHiddenAncestor else { return }
+        renderQueue?.resume()
+        submitEmptySnapshot()
     }
 
     /// Clears the surface after `clear()` so stale pixels cannot linger.
