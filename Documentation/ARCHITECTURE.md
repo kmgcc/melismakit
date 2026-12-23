@@ -108,7 +108,7 @@ GroupNode
 
 - **滚动弹簧**：默认按 `springDuration`、`springBounce` 与相邻主句的停顿和切行间隔调节时长（`motion.dynamicSpringDuration`）。每行的缩放和焦点亮度跟随位移弹簧。可通过 `customPositionSpring` 接管物理参数。
 - **重音与辉光**：长音节按时间包络驱动上浮、缩放与辉光，退场时归零恢复恒等变换。
-- **间奏呼吸**：`LyricsTimeline.interludeLayoutRows` 记录句间占位所对应的行组，三点淡出后仍保留占位到下一句开始。`LyricsView` 在 `motion.focusesInterludeSlot` 开启时默认保留原行组高度。启用 `motion.compactsInterludeSlot` 后，占位最多为一行主歌词的高度，两侧相邻行的位移弹簧同步启动。每帧根据上组底边与下组顶边的中点定位三点。详见[间奏布局](./CONFIGURATION.md#间奏布局)。
+- **间奏呼吸**：`LyricsTimeline.interludeLayoutRows` 记录句间占位所对应的行组，三点淡出后仍保留占位到下一句开始。`LyricsView` 在 `motion.focusesInterludeSlot` 开启时默认启用 `motion.compactsInterludeSlot`，占位最多为一行主歌词的高度，两侧相邻行的位移弹簧同步启动。关闭 `compactsInterludeSlot` 则保留原行组高度。每帧根据上组底边与下组顶边的中点定位三点。详见[间奏布局](./CONFIGURATION.md#间奏布局)。
 - **双向点击级联**：点击任意歌词行触发 `.cascade` 时，从首个可见行起按 `motion.clickStagger` 逐行跟进，向上跳转与向下跳转均保持连贯。
 
 ## 5. 线程模型与状态所有权

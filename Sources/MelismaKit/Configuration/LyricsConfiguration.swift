@@ -312,10 +312,11 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Move the finished lyrics above the dots and retain their layout
         /// space until the next cue, even after the dots fade out.
         public var focusesInterludeSlot: Bool = true
-        /// Cap a focused mid-song interlude at one plain lyric row (default: false).
-        /// Ignored when `focusesInterludeSlot` is false. On macOS and iOS/iPadOS,
+        /// Cap a focused mid-song interlude at one plain lyric row (default: true).
+        /// Ignored when `focusesInterludeSlot` is false. Set to `false` to preserve
+        /// the previous lyric group's full height. On macOS and iOS/iPadOS,
         /// configure this value on any thread and apply it to the view on the main actor.
-        public var compactsInterludeSlot: Bool = false
+        public var compactsInterludeSlot: Bool = true
         /// Row exit fade duration (`0...1.5` s).
         public var exitFade: Double = 0.15
         /// Time from the start of row exit to the start of highlight fade.

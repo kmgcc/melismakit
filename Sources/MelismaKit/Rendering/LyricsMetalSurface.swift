@@ -30,14 +30,16 @@ final class LyricsMetalSurface {
     /// An animated visible rect left spare canvas that a later frame trims.
     var isCanvasSettling: Bool { !isExternal && visibleRect != nil && visibleCanvas.isSettling }
 
-    init?(layer: CAMetalLayer, scale: Double, cache: GlyphCache) {
+    init?(layer: CAMetalLayer, scale: Double, cache: GlyphCache, compact: Bool = true) {
         guard let device = MTLCreateSystemDefaultDevice(),
               let atlas = GlyphAtlas(device: device, cache: cache),
               let renderer = try? LyricsMetalRenderer(device: device, atlas: atlas) else { return nil }
-        Self.configure(layer, device: device, scale: scale, compact: false)
+        let usesCompact = compact && renderer.prepareCompactDrawables()
+        Self.configure(layer, device: device, scale: scale, compact: usesCompact)
         ownLayer = layer
         self.atlas = atlas
         self.renderer = renderer
+        usesCompactDrawables = usesCompact
         queue = MetalRenderQueue(layer: layer, renderer: renderer)
     }
 
