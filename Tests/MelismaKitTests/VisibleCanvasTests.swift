@@ -304,6 +304,7 @@ final class VisibleCanvasTests: XCTestCase {
         let scale = own.contentsScale
         XCTAssertNil(view.surface?.croppedLayer)
         XCTAssertEqual(own.drawableSize, CGSize(width: 420 * scale, height: 700 * scale))
+        view.finishLayout(at: 1.1)
         let before = view.render(at: 1.1)
 
         view.visibleCanvasRect = CGRect(x: 0, y: 40, width: 420, height: 450)

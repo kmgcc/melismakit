@@ -1329,6 +1329,7 @@ final class BehaviorRegressionTests: XCTestCase {
     @MainActor func testColorAndMotionChangesDoNotRebuildText() throws {
         let view = makeMotionTestView(frame:CGRect(x:0,y:0,width:760,height:720))
         try view.load(ttml:fixture,hostTime:0)
+        view.finishLayout(at:0)
         let layouts = view.render(at:0).layoutCount
         view.configuration.effects.glowRadiusScale = 2
         view.configuration.effects.isBlurEnabled = false
@@ -1681,6 +1682,8 @@ final class BehaviorRegressionTests: XCTestCase {
             view.configuration.layout.focusAnchor = anchor
             view.configuration.behavior.timing.isLeadInEnabled = false
             try view.load(ttml: data, playing: true, hostTime: 0)
+            // Early enough for the rows to come to rest before the comparison.
+            view.finishLayout(at: 0)
             let before = view.render(at: 4.9)
             for t in [4.99, 5, 5.03, 5.1, 5.2, 5.5, 7, 11.72, 11.8, 11.999] {
                 let frame = view.render(at: t)
