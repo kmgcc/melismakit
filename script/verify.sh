@@ -116,9 +116,9 @@ run_step() {
     echo "结果：通过（exit 0）" >>"$steps_md"
     echo >>"$steps_md"
   else
-    echo "结果：失败（exit $status）" >>"$steps_md"
+    echo "结果：失败（exit ${status}）" >>"$steps_md"
     echo >>"$steps_md"
-    echo "步骤 $name 失败（exit $status），日志：$log" >&2
+    echo "步骤 $name 失败（exit ${status}），日志：$log" >&2
     exit "$status"
   fi
 }
@@ -201,7 +201,7 @@ finish_report() {
   if ((rc == 0)); then
     result_line="通过"
   else
-    result_line="失败（exit $rc）"
+    result_line="失败（exit ${rc}）"
   fi
   case "$mode" in
     macos)
