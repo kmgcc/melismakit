@@ -553,6 +553,13 @@ final class VisibleCanvasTests: XCTestCase {
         func increment() { lock.lock(); stored += 1; lock.unlock() }
     }
 
+    /// Holds GPU work back. Older SDKs do not mark `MTLSharedEvent` as Sendable.
+    private final class Gate: @unchecked Sendable {
+        let event: MTLSharedEvent
+        init(_ event: MTLSharedEvent) { self.event = event }
+        func open() { event.signaledValue = 1 }
+    }
+
     func testAResizeWaitsForTheFrameInFlightBeforePresentingInATransaction() throws {
         let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
         view.render(at: 1)
@@ -570,17 +577,17 @@ final class VisibleCanvasTests: XCTestCase {
         XCTAssertEqual(completed.value, 1)
 
         // Hold the next frame on the GPU while the resize arrives.
-        let gate = try XCTUnwrap(surface.device.makeSharedEvent())
+        let gate = Gate(try XCTUnwrap(surface.device.makeSharedEvent()))
         let encoded = expectation(description: "frame encoded")
         queue.encodeBackdrop = { buffer, _, _ in
-            buffer.encodeWaitForEvent(gate, value: 1)
+            buffer.encodeWaitForEvent(gate.event, value: 1)
             encoded.fulfill()
             return false
         }
         queue.submit(snapshot)
         wait(for: [encoded], timeout: 5)
         queue.sync { queue.encodeBackdrop = nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { gate.signaledValue = 1 }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { gate.open() }
         var seen: [Int] = []
         layer.onTransactional = { seen.append(completed.value) }
         snapshot.visiblePixels = PixelRect(minX: 0, minY: 0, maxX: 320, maxY: 320)
