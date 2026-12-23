@@ -18,6 +18,10 @@ struct OrbitPassUniforms {
     float4 audioEnergy;     // x = bass, y = lowMid, z = midHigh, w = presence
 };
 
+struct GaussianBlurUniforms {
+    float4 params;      // xy = one texel along the blurred axis in uv, z = tap count, w = unused
+};
+
 struct SilkMeshUniforms {
     float4 params;      // x = morphProgress [0..1], y = foldIntensity [0..1], z = mistLift, w = ditherStrength
     float4 tone;        // x = brightness [0.1..2.0], y = pauseRelax [0..1], z = ditherQuantStep (1 LSB), w = unused
@@ -164,6 +168,26 @@ fragment float4 orbit_fragment(
     return float4(color, 1.0);
 }
 
+// MARK: - Pass 1b: Separable Gaussian, One Axis per Pass
+
+// `taps` holds (distance in texels, weight), the center first. Outside the
+// texture everything is transparent; the mesh pass divides by alpha.
+fragment float4 gaussian_blur_fragment(
+    FullscreenOut in [[stage_in]],
+    texture2d<half> source [[texture(0)]],
+    constant GaussianBlurUniforms& u [[buffer(0)]],
+    constant float2* taps [[buffer(1)]]
+) {
+    constexpr sampler zeroSampler(filter::linear, address::clamp_to_zero);
+    const uint tapCount = uint(u.params.z);
+    float4 sum = float4(source.sample(zeroSampler, in.uv)) * taps[0].y;
+    for (uint i = 1; i < tapCount; ++i) {
+        const float2 offset = u.params.xy * taps[i].x;
+        sum += float4(source.sample(zeroSampler, in.uv + offset) + source.sample(zeroSampler, in.uv - offset)) * taps[i].y;
+    }
+    return sum;
+}
+
 // MARK: - Pass 2: Full-Screen Monotonic Pinch-Wave Mesh
 
 struct SilkMeshOut {
@@ -236,7 +260,7 @@ fragment float4 silk_mesh_fragment(
     sampler linearSampler [[sampler(0)]],
     constant SilkMeshUniforms& u [[buffer(0)]]
 ) {
-    // Unpremultiply MPS .zero border Gaussian blur WITHOUT clamping signed extended-gamut values first
+    // Unpremultiply the transparent-border Gaussian blur WITHOUT clamping signed extended-gamut values first
     float4 sampled = blurredTex.sample(linearSampler, in.uv);
     float3 rgb = sampled.rgb / max(sampled.a, 1e-3);
 

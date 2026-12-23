@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Metal
-import MetalPerformanceShaders
 import simd
 
 /// Clean-room 3-pass Metal silk-fold fluid artwork backdrop renderer.
@@ -10,8 +9,9 @@ import simd
 /// - Pass 0: Downsample `CGImage?` into `256×256` sRGB `.rgba8Unorm` textures (or soft deep-slate fallback)
 ///           with optional `256×256` lightweight blend pass during active crossfades.
 /// - Pass 1: Quarter-resolution `.rgba16Float` multi-scale offset rotating composition (`orbit_vertex` +
-///           `orbit_fragment` with 3 instanced quads) followed by a cached wide `MPSImageGaussianBlur`
-///           (`sigma = clamp(max(quarterW, quarterH) * 0.145, 24, 88)` with `.zero` border normalization).
+///           `orbit_fragment` with 3 instanced quads) followed by a wide separable Gaussian drawn in two
+///           passes (`gaussian_blur_fragment`, `sigma = clamp(max(quarterW, quarterH) * 0.145, 24, 88)`
+///           with `.zero` border normalization).
 /// - Pass 2: Full-resolution `64×64` C∞ analytic monotonic pinch-wave mesh (`silk_mesh_vertex` +
 ///           `silk_mesh_fragment`) with `.zero` unpremultiplication, gentle atmospheric mist lift, analytic
 ///           perceptual gamut taming, soft near-white legibility ceiling, and triangular-PDF dithering.
@@ -41,6 +41,7 @@ internal final class FluidBackdropRenderer {
 
     private let artworkBlendPipeline: MTLRenderPipelineState
     private let orbitPipeline: MTLRenderPipelineState
+    private let blurPipeline: MTLRenderPipelineState
     private var silkPipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
 
     private let meshVertexBuffers: [MTLBuffer]
@@ -54,12 +55,13 @@ internal final class FluidBackdropRenderer {
     private var currentTexture: MTLTexture?
     private var blendedArtworkTex: MTLTexture?
 
-    // Pass 1 reusable quarter-res textures + cached MPS blur kernel (zero per-frame allocations)
+    // Pass 1 reusable quarter-res textures. The blur goes through the scratch
+    // texture and back, so `composedTex` holds the blurred result afterwards.
     private var composedTex: MTLTexture?
-    private var blurredTex: MTLTexture?
+    private var blurScratchTex: MTLTexture?
     private var quarterSize: (width: Int, height: Int) = (0, 0)
-    private var cachedGaussianBlur: MPSImageGaussianBlur?
-    private var cachedBlurSigma: Float = -1
+    private var blurTaps: [SIMD2<Float>] = []
+    private var blurTapsSigma: Float = -1
 
     init(device: MTLDevice) throws {
         self.device = device
@@ -94,6 +96,9 @@ internal final class FluidBackdropRenderer {
         guard let orbitFrag = library.makeFunction(name: "orbit_fragment") else {
             throw FluidBackdropShaderLibrary.ShaderError.missingFunction("orbit_fragment")
         }
+        guard let blurFrag = library.makeFunction(name: "gaussian_blur_fragment") else {
+            throw FluidBackdropShaderLibrary.ShaderError.missingFunction("gaussian_blur_fragment")
+        }
 
         // Pass 0b pipeline: lightweight crossfade blend
         let blendDesc = MTLRenderPipelineDescriptor()
@@ -110,6 +115,14 @@ internal final class FluidBackdropRenderer {
         orbitDesc.fragmentFunction = orbitFrag
         orbitDesc.colorAttachments[0]?.pixelFormat = .rgba16Float
         self.orbitPipeline = try device.makeRenderPipelineState(descriptor: orbitDesc)
+
+        // Pass 1b pipeline: one axis of the wide Gaussian
+        let blurDesc = MTLRenderPipelineDescriptor()
+        blurDesc.label = "MelismaBackground.GaussianBlur"
+        blurDesc.vertexFunction = fullscreenVert
+        blurDesc.fragmentFunction = blurFrag
+        blurDesc.colorAttachments[0]?.pixelFormat = .rgba16Float
+        self.blurPipeline = try device.makeRenderPipelineState(descriptor: blurDesc)
 
         // Build all 4 clean-room 64x64 analytic monotonic pinch-wave mesh variants once
         var vertexBuffers: [MTLBuffer] = []
@@ -179,10 +192,8 @@ internal final class FluidBackdropRenderer {
     func releaseIntermediateTextures() {
         blendedArtworkTex = nil
         composedTex = nil
-        blurredTex = nil
+        blurScratchTex = nil
         quarterSize = (0, 0)
-        cachedGaussianBlur = nil
-        cachedBlurSigma = -1
     }
 
     func releaseAllTextures() {
@@ -350,7 +361,7 @@ internal final class FluidBackdropRenderer {
             let prevArt = previousTexture,
             let currArt = currentTexture,
             let composedTex,
-            let blurredTex,
+            let blurScratchTex,
             let silkPipeline = try? silkPipeline(for: targetTexture.pixelFormat)
         else {
             return false
@@ -424,15 +435,14 @@ internal final class FluidBackdropRenderer {
         }
 
         // ------------------------------------------------------------------
-        // Pass 1b: Wide, Atmospheric MPSImageGaussianBlur (.zero border)
+        // Pass 1b: Wide, Atmospheric Separable Gaussian (transparent border)
         // ------------------------------------------------------------------
         let resolvedPauseRelax = pauseRelax.isFinite ? min(max(pauseRelax, 0), 1) : 0
         let maxQuarterDim = Float(max(composedTex.width, composedTex.height))
         let baseSigma = min(max(24.0, maxQuarterDim * 0.145), 88.0)
         let blurScale = configuration.blurScale.isFinite ? min(max(configuration.blurScale, 0.25), 2.0) : 0.75
         let sigma = min(max(baseSigma * blurScale * (1.0 + resolvedPauseRelax * 0.55), 4.0), 130.0)
-        let blur = gaussianBlur(sigma: sigma)
-        blur.encode(commandBuffer: commandBuffer, sourceTexture: composedTex, destinationTexture: blurredTex)
+        guard encodeGaussianBlur(of: composedTex, scratch: blurScratchTex, sigma: sigma, into: commandBuffer) else { return false }
 
         // ------------------------------------------------------------------
         // Pass 2: Full-Screen Smooth 64x64 Monotonic Pinch-Wave Mesh
@@ -465,7 +475,7 @@ internal final class FluidBackdropRenderer {
             let safeVariant = ((meshVariant % count) + count) % count
             encoder.setVertexBuffer(meshVertexBuffers[safeVariant], offset: 0, index: 0)
             encoder.setVertexBytes(&silkUniforms, length: MemoryLayout<SilkMeshUniforms>.stride, index: 1)
-            encoder.setFragmentTexture(blurredTex, index: 0)
+            encoder.setFragmentTexture(composedTex, index: 0)
             encoder.setFragmentTexture(blueNoiseTexture, index: 1)
             encoder.setFragmentSamplerState(linearSampler, index: 0)
             encoder.setFragmentBytes(&silkUniforms, length: MemoryLayout<SilkMeshUniforms>.stride, index: 0)
@@ -517,15 +527,58 @@ internal final class FluidBackdropRenderer {
         return pipeline
     }
 
-    private func gaussianBlur(sigma: Float) -> MPSImageGaussianBlur {
-        if let cached = cachedGaussianBlur, abs(sigma - cachedBlurSigma) <= 1.5 {
-            return cached
+    /// Blurs `texture` in place, one axis per render pass.
+    ///
+    /// Drawn on purpose: a single compute pass per frame, such as
+    /// `MPSImageGaussianBlur`, makes the driver keep about 40 MB of compute
+    /// buffers resident for as long as the backdrop runs.
+    func encodeGaussianBlur(
+        of texture: MTLTexture,
+        scratch: MTLTexture,
+        sigma: Float,
+        into commandBuffer: MTLCommandBuffer
+    ) -> Bool {
+        if sigma != blurTapsSigma {
+            blurTaps = Self.gaussianTaps(sigma: sigma)
+            blurTapsSigma = sigma
         }
-        let blur = MPSImageGaussianBlur(device: device, sigma: sigma)
-        blur.edgeMode = .zero
-        cachedGaussianBlur = blur
-        cachedBlurSigma = sigma
-        return blur
+        let passes = [
+            (source: texture, target: scratch, step: SIMD2<Float>(1 / Float(texture.width), 0), extent: texture.width),
+            (source: scratch, target: texture, step: SIMD2<Float>(0, 1 / Float(texture.height)), extent: texture.height)
+        ]
+        for pass in passes {
+            let passDesc = MTLRenderPassDescriptor()
+            passDesc.colorAttachments[0].texture = pass.target
+            passDesc.colorAttachments[0].loadAction = .dontCare
+            passDesc.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
+            encoder.label = "Pass1b.GaussianBlur"
+            encoder.setRenderPipelineState(blurPipeline)
+            encoder.setFragmentTexture(pass.source, index: 0)
+            // Tap `i` starts `2i - 1` texels out. Past the extent it only reads the border.
+            let count = min(blurTaps.count, pass.extent / 2 + 1)
+            var uniforms = GaussianBlurUniforms(params: SIMD4<Float>(pass.step.x, pass.step.y, Float(count), 0))
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GaussianBlurUniforms>.stride, index: 0)
+            encoder.setFragmentBytes(blurTaps, length: count * MemoryLayout<SIMD2<Float>>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+        return true
+    }
+
+    /// One side of a normalized Gaussian out to three sigma, as (distance in
+    /// texels, weight). The first tap is the center, each later one merges two
+    /// neighboring texels into one linear sample.
+    static func gaussianTaps(sigma: Float) -> [SIMD2<Float>] {
+        func weight(_ distance: Int) -> Float { exp(-Float(distance * distance) / (2 * sigma * sigma)) }
+        var taps: [SIMD2<Float>] = [SIMD2(0, 1)]
+        var total: Float = 1
+        for near in stride(from: 1, through: Int((sigma * 3).rounded(.up)), by: 2) {
+            let inner = weight(near), outer = weight(near + 1)
+            taps.append(SIMD2(Float(near) + outer / (inner + outer), inner + outer))
+            total += 2 * (inner + outer)
+        }
+        return taps.map { SIMD2($0.x, $0.y / total) }
     }
 
     private func ensureBlendedArtworkTexture() throws -> MTLTexture {
@@ -557,21 +610,21 @@ internal final class FluidBackdropRenderer {
             desiredH = rawH
         }
 
-        if composedTex != nil && blurredTex != nil && quarterSize.width == desiredW && quarterSize.height == desiredH {
+        if composedTex != nil && blurScratchTex != nil && quarterSize.width == desiredW && quarterSize.height == desiredH {
             return
         }
 
         composedTex = try makeIntermediateTexture(
             width: desiredW,
             height: desiredH,
-            usage: [.renderTarget, .shaderRead, .shaderWrite],
+            usage: [.renderTarget, .shaderRead],
             label: "QuarterComposed"
         )
-        blurredTex = try makeIntermediateTexture(
+        blurScratchTex = try makeIntermediateTexture(
             width: desiredW,
             height: desiredH,
-            usage: [.renderTarget, .shaderRead, .shaderWrite],
-            label: "QuarterBlurred"
+            usage: [.renderTarget, .shaderRead],
+            label: "QuarterBlurScratch"
         )
         quarterSize = (desiredW, desiredH)
     }

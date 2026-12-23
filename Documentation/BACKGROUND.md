@@ -1,6 +1,6 @@
 # MelismaBackground 使用指南
 
-`MelismaBackground` 是基于 Metal 的专辑封面动态折皱背景库，面向需要在播放页、媒体卡片或自定义 Metal 管线中呈现封面动态背景的 Apple 平台开发者。它将封面下采样为 `256×256` 纹理，经三层旋转合成、四分之一分辨率高斯模糊（`MPSImageGaussianBlur`）与 `64×64` 单调折皱网格渲染为全屏动态背景，支持封面交叉淡入淡出、音频能量驱动和空闲休眠。
+`MelismaBackground` 是基于 Metal 的专辑封面动态折皱背景库，面向需要在播放页、媒体卡片或自定义 Metal 管线中呈现封面动态背景的 Apple 平台开发者。它将封面下采样为 `256×256` 纹理，经三层旋转合成、四分之一分辨率可分离高斯模糊与 `64×64` 单调折皱网格渲染为全屏动态背景，支持封面交叉淡入淡出、音频能量驱动和空闲休眠。
 
 该模块在 `Package.swift` 中不依赖 `MelismaKit`、`MelismaModel` 或其他包内目标，仅打包内置的 Metal 着色器资源。
 
@@ -15,7 +15,7 @@
 
 - 系统版本：macOS 15+、iOS 18+、iPadOS 18+
 - 工具链：Swift 6.1+
-- 图形接口：Metal 与 MetalPerformanceShaders
+- 图形接口：Metal（每帧只用渲染 pass，不使用计算 pass）
 
 ### 添加依赖
 
@@ -433,7 +433,7 @@ final class CustomBackdropPipeline {
 ## 生命周期与资源管理
 
 1. **窗口摘除自动暂停**：`FluidBackdropView` 在 macOS 的 `viewDidMoveToWindow()` 与 iOS 的 `didMoveToWindow()` 中检测 `window == nil`，一旦离开窗口立即置 `MTKView.isPaused = true` 并清空帧时间戳；重新挂回窗口后自动恢复渲染状态。
-2. **SwiftUI 卸载释放**：`MelismaBackdropView` 在 `dismantleNSView` / `dismantleUIView` 中自动调用 `releaseRenderingResources()`，销毁底层渲染器及所有封面纹理、四分之一分辨率中间纹理和缓存的 `MPSImageGaussianBlur` 内核。
+2. **SwiftUI 卸载释放**：`MelismaBackdropView` 在 `dismantleNSView` / `dismantleUIView` 中自动调用 `releaseRenderingResources()`，销毁底层渲染器及所有封面纹理和四分之一分辨率中间纹理。
 3. **手动释放显存**：
    - `FluidBackdropView.releaseRenderingResources()` 会暂停渲染循环并释放全部纹理与 `renderer` 实例；之后若重新挂入窗口、调用 `setArtwork` 或 `renderSnapshot`，会按需重建渲染器并重新上传已保存的 `artwork`。
    - `BackdropRenderPass.releaseResources()` 会释放 `.bgra8Unorm` 帧缓存纹理与四分之一分辨率中间纹理、重置 `lastHostTime` 并标记强制重绘，但保留管线状态与已上传封面纹理，适合应用退后台或收到内存警告时调用。

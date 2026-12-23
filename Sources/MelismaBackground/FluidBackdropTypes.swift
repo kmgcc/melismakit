@@ -18,6 +18,10 @@ internal struct OrbitPassUniforms {
     var audioEnergy: SIMD4<Float>     // x = bass, y = lowMid, z = midHigh, w = presence
 }
 
+internal struct GaussianBlurUniforms {
+    var params: SIMD4<Float>      // xy = one texel along the blurred axis in uv, z = tap count, w = unused
+}
+
 internal struct SilkMeshUniforms {
     var params: SIMD4<Float>      // x = morphProgress [0..1], y = foldIntensity [0..1], z = mistLift, w = ditherStrength
     var tone: SIMD4<Float>        // x = brightness [0.1..2.0], y = pauseRelax [0..1], z = ditherQuantStep (1 LSB), w = unused

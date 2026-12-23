@@ -40,6 +40,9 @@ def source_errors(phase):
             forbidden |= UI | MEDIA
         if name in {"MelismaBackground", "MelismaControls"}:
             forbidden |= MEDIA
+        if name == "MelismaBackground":
+            # A compute pass in every frame keeps about 40 MB of driver buffers resident.
+            forbidden.add("MetalPerformanceShaders")
         for src in sorted(directory.rglob("*.swift")):
             path = src.relative_to(ROOT)
             for number, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
