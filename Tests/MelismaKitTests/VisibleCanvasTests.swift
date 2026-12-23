@@ -488,6 +488,114 @@ final class VisibleCanvasTests: XCTestCase {
         }
     }
 
+    /// Steady frames present from a Metal callback thread, resized ones in the
+    /// transaction of the caller. Neither may keep a removed layer alive.
+    func testReleaseFreesTheCroppedLayerAfterMixedFrames() throws {
+        let view = try makeView("Showcase/complex.ttml", time: 12)
+        let window = host(view)
+        for round in 0..<6 {
+            weak var removed: CAMetalLayer?
+            view.surface?.queue.resume()
+            // Deliberately outside any pool of its own, as in a host callback.
+            for step in 0..<12 {
+                view.visibleCanvasRect = CGRect(x: 0, y: 0, width: 420, height: 200 + 40 * CGFloat(step))
+                for frame in 0..<3 { view.render(at: Double(round) + Double(step * 3 + frame) / 60) }
+            }
+            autoreleasepool {
+                removed = view.surface?.croppedLayer
+                XCTAssertNotNil(removed)
+                view.releaseRenderingResources()
+            }
+            CATransaction.flush()
+            XCTAssertNil(removed, "round \(round): the layer still holds its drawables")
+        }
+        _ = window
+    }
+
+    func testAViewShownRightAfterReleaseKeepsItsCanvas() throws {
+        for rect in [nil, CGRect(x: 0, y: 0, width: 420, height: 300)] {
+            let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
+            let window = host(view)
+            let own = try ownLayer(view)
+            view.visibleCanvasRect = rect
+            view.render(at: 1)
+            view.isHidden = true
+            view.releaseRenderingResources()
+            view.isHidden = false
+            view.render(at: 1.1)
+            let expected = CGSize(width: 420 * own.contentsScale, height: (rect?.height ?? 700) * own.contentsScale)
+            XCTAssertEqual((view.surface?.croppedLayer ?? own).drawableSize, expected)
+            // Outlive the deferred discard of the view's own layer.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            view.surface?.atlas.flush()
+            view.render(at: 1.2)
+            XCTAssertEqual((view.surface?.croppedLayer ?? own).drawableSize, expected)
+            XCTAssertEqual(view.surface?.croppedLayer == nil, rect == nil)
+            XCTAssertGreaterThan(view.lastRenderSnapshot?.glyphCount ?? 0, 0)
+            view.releaseRenderingResources()
+            _ = window
+        }
+    }
+
+    /// Reports every switch to transactional presentation.
+    private final class PresentationProbeLayer: CAMetalLayer {
+        var onTransactional: (() -> Void)?
+        override var presentsWithTransaction: Bool {
+            get { super.presentsWithTransaction }
+            set { if newValue { onTransactional?() }; super.presentsWithTransaction = newValue }
+        }
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = 0
+        var value: Int { lock.lock(); defer { lock.unlock() }; return stored }
+        func increment() { lock.lock(); stored += 1; lock.unlock() }
+    }
+
+    /// Holds GPU work back. Older SDKs do not mark `MTLSharedEvent` as Sendable.
+    private final class Gate: @unchecked Sendable {
+        let event: MTLSharedEvent
+        init(_ event: MTLSharedEvent) { self.event = event }
+        func open() { event.signaledValue = 1 }
+    }
+
+    func testAResizeWaitsForTheFrameInFlightBeforePresentingInATransaction() throws {
+        let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
+        view.render(at: 1)
+        let surface = try XCTUnwrap(view.surface)
+        var snapshot = try XCTUnwrap(view.lastRenderSnapshot)
+        let layer = PresentationProbeLayer()
+        layer.device = surface.device
+        layer.pixelFormat = melismaLyricsPixelFormat
+        let renderer = try LyricsMetalRenderer(device: surface.device, atlas: surface.atlas)
+        let queue = MetalRenderQueue(layer: layer, renderer: renderer)
+        let completed = Counter()
+        queue.onCompleted = { _, _, _ in completed.increment() }
+        XCTAssertTrue(queue.submitResized(snapshot))
+        queue.waitUntilIdle()
+        XCTAssertEqual(completed.value, 1)
+
+        // Hold the next frame on the GPU while the resize arrives.
+        let gate = Gate(try XCTUnwrap(surface.device.makeSharedEvent()))
+        let encoded = expectation(description: "frame encoded")
+        queue.encodeBackdrop = { buffer, _, _ in
+            buffer.encodeWaitForEvent(gate.event, value: 1)
+            encoded.fulfill()
+            return false
+        }
+        queue.submit(snapshot)
+        wait(for: [encoded], timeout: 5)
+        queue.sync { queue.encodeBackdrop = nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { gate.open() }
+        var seen: [Int] = []
+        layer.onTransactional = { seen.append(completed.value) }
+        snapshot.visiblePixels = PixelRect(minX: 0, minY: 0, maxX: 320, maxY: 320)
+        XCTAssertTrue(queue.submitResized(snapshot))
+        XCTAssertEqual(seen, [2])
+        queue.waitUntilIdle()
+    }
+
     func testReleaseLeavesAnExternalCanvasAlone() throws {
         let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
         let window = host(view)

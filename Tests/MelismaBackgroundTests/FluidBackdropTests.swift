@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import MetalPerformanceShaders
 import simd
 import XCTest
 @testable import MelismaBackground
@@ -45,6 +46,11 @@ final class FluidBackdropTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<OrbitPassUniforms>.offset(of: \.timingAndAspect), 0)
         XCTAssertEqual(MemoryLayout<OrbitPassUniforms>.offset(of: \.grading), 16)
         XCTAssertEqual(MemoryLayout<OrbitPassUniforms>.offset(of: \.audioEnergy), 32)
+
+        // GaussianBlurUniforms: 1 x SIMD4<Float> = 16 bytes
+        XCTAssertEqual(MemoryLayout<GaussianBlurUniforms>.stride, 16)
+        XCTAssertEqual(MemoryLayout<GaussianBlurUniforms>.alignment, 16)
+        XCTAssertEqual(MemoryLayout<GaussianBlurUniforms>.offset(of: \.params), 0)
 
         // SilkMeshUniforms: 2 x SIMD4<Float> = 32 bytes
         XCTAssertEqual(MemoryLayout<SilkMeshUniforms>.stride, 32)
@@ -578,7 +584,80 @@ final class FluidBackdropTests: XCTestCase {
             }
         }
 
-        XCTAssertLessThan(maxStep, 0.025, "Wide MPS blur must completely melt sharp checkerboard edges (maxStep=\(maxStep))")
+        XCTAssertLessThan(maxStep, 0.025, "Wide Gaussian blur must completely melt sharp checkerboard edges (maxStep=\(maxStep))")
+    }
+
+    func testGaussianTapsAreNormalizedAndFitInlineBytes() {
+        for sigma in [Float(4), 6, 18, 27.84, 43.2, 88, 130] {
+            let taps = FluidBackdropRenderer.gaussianTaps(sigma: sigma)
+            XCTAssertEqual(taps[0].x, 0)
+            XCTAssertEqual(taps[0].y + 2 * taps.dropFirst().reduce(0) { $0 + $1.y }, 1, accuracy: 1e-5)
+            XCTAssertGreaterThanOrEqual(taps[taps.count - 1].x, 3 * sigma - 2)
+            // `setFragmentBytes` takes at most 4 KB.
+            XCTAssertLessThanOrEqual(taps.count * MemoryLayout<SIMD2<Float>>.stride, 4096)
+            // The variance survives merging two texels into one sample.
+            let variance = 2 * taps.reduce(Float(0)) { $0 + $1.x * $1.x * $1.y }
+            XCTAssertEqual(variance.squareRoot() / sigma, 1, accuracy: 0.03, "sigma \(sigma)")
+        }
+    }
+
+    /// Hard edges, fine patterns and signed extended-range colors, blurred by
+    /// the drawn passes and by MPS, compared as the mesh pass reads them.
+    func testDrawnGaussianBlurMatchesMPS() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MPSSupportsMTLDevice(device) else {
+            throw XCTSkip("MPS device unavailable on this host")
+        }
+        let renderer = try FluidBackdropRenderer(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        for (width, height) in [(256, 160), (64, 256), (161, 64)] {
+            func makeTexture() throws -> MTLTexture {
+                let desc = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+                desc.usage = [.renderTarget, .shaderRead, .shaderWrite]
+                desc.storageMode = .shared
+                return try XCTUnwrap(device.makeTexture(descriptor: desc))
+            }
+            var pixels: [SIMD4<Float16>] = []
+            for y in 0..<height {
+                for x in 0..<width {
+                    let u = Float(x) / Float(width), v = Float(y) / Float(height)
+                    var color = SIMD4<Float16>(0.1, 0.1, 0.15, 1)
+                    if simd_length(SIMD2(u - 0.3, v - 0.4)) < 0.22 { color = SIMD4(1.6, -0.4, 0.2, 1) }
+                    if u > 0.6 { color = (x / 3 + y / 3) % 2 == 0 ? SIMD4(0, 0.2, 1.4, 1) : SIMD4(1, 1, 0.1, 1) }
+                    if v > 0.8 { color = y % 2 == 0 ? SIMD4(1, 1, 1, 1) : SIMD4(0, 0, 0, 1) }
+                    pixels.append(color)
+                }
+            }
+            func read(_ texture: MTLTexture) -> [SIMD3<Float>] {
+                var raw = [SIMD4<Float16>](repeating: .zero, count: width * height)
+                texture.getBytes(&raw, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                return raw.map { SIMD3(Float($0.x), Float($0.y), Float($0.z)) / max(Float($0.w), 1e-3) }
+            }
+            for sigma in [Float(4), 6, 18, 27.84, 43.2, 88, 130] {
+                let drawn = try makeTexture(), scratch = try makeTexture(), expected = try makeTexture()
+                drawn.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                              withBytes: pixels, bytesPerRow: width * 8)
+                let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+                let reference = MPSImageGaussianBlur(device: device, sigma: sigma)
+                reference.edgeMode = .zero
+                reference.encode(commandBuffer: buffer, sourceTexture: drawn, destinationTexture: expected)
+                XCTAssertTrue(renderer.encodeGaussianBlur(of: drawn, scratch: scratch, sigma: sigma, into: buffer))
+                buffer.commit()
+                buffer.waitUntilCompleted()
+                XCTAssertEqual(buffer.status, .completed)
+                var worst: Float = 0, sum: Float = 0
+                for (a, b) in zip(read(drawn), read(expected)) {
+                    let difference = simd_reduce_max(simd_abs(a - b)) * 255
+                    worst = max(worst, difference)
+                    sum += difference
+                }
+                let mean = sum / Float(width * height)
+                print("GaussianBlur: \(width)x\(height) sigma \(sigma), worst \(worst), mean \(mean) of 255")
+                // MPS itself is up to 1.2 steps away from an exact Gaussian here.
+                XCTAssertLessThan(worst, 2.5, "\(width)x\(height) sigma \(sigma)")
+                XCTAssertLessThan(mean, 0.6, "\(width)x\(height) sigma \(sigma)")
+            }
+        }
     }
 
     func testPastelBlushCoverStaysLuminousRoseInsteadOfMuddyGrey() throws {

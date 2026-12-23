@@ -18,6 +18,12 @@
 
 - `LyricsView.releaseRenderingResources()` 现在同时释放图层持有的 drawable，画面随即变为透明；再次显示或恢复更新时自动恢复画布尺寸并补一帧。此前图层会一直保留屏幕大小的 drawable，需要宿主自行缩小 `drawableSize` 并提交透明帧；原有的宿主处理可以移除，保留也不影响恢复。`MelismaStage` 的共享画布不受影响。
 
+- `MelismaBackground` 的宽幅高斯模糊由 `MPSImageGaussianBlur` 计算 pass 改为两次绘制 pass，画面与原来相差不超过 1/255。每帧都有计算 pass 时，驱动会额外常驻约 40 MB 缓冲；背景运行期间不再占用这部分内存。
+
+### 修复
+
+- `LyricsView` 设置 `visibleCanvasRect` 后调用 `releaseRenderingResources()`，裁切画布不再偶发残留数张 drawable。画布尺寸变化时，若上一帧尚未上屏，它会被提交到 Metal 回调线程上无人提交的隐式事务，图层因此一直被持有；现在先等上一帧完成再切换为随事务呈现，帧率与画面不变。
+
 ## [1.1.1] - 2026-12-16
 
 ### 修复
