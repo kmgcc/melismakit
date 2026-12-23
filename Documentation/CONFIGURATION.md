@@ -70,6 +70,18 @@ config.performance.fpsCap = 60
 
 `LyricsBlendMode` 支持 10 种混合模式：`.normal`、`.plusLighter`、`.plusDarker`、`.screen`、`.overlay`、`.lighten`、`.darken`、`.multiply`、`.colorDodge`、`.saturation`。在 Metal 共享画布中，除 `.normal` 外的混合模式需要 GPU 支持 framebuffer fetch，不同呈现路径的实际混合结果应在真机或目标窗口上核对。
 
+#### 混合模式选用建议
+
+为了贴近 Apple Music 的通透叠色观感，建议按宿主背景明暗选择混合模式并匹配对应的墨水色板：
+
+| 宿主背景 | 推荐 `surfaceBlendMode` | 推荐 `palette` / `isOpaqueSurface` | 说明 |
+|---|---|---|---|
+| 深色动态封面 / 毛玻璃（默认） | `.plusLighter` | `palette = nil` 或 `.dark`；`isOpaqueSurface = false` | 亮色墨水随背景提亮叠色；在 `MelismaStage` 中若 `palette == nil` 即使浅色窗口也会自动采用 `.dark` 亮色墨水 |
+| 浅色动态封面 / 明亮半透明背景 | `.plusDarker` | `palette = .light`；`isOpaqueSurface = false` | 深色墨水自然压暗背景，避免浅色底上 `.plusLighter` 泛白丢失对比度；须搭配深色墨水，亮色墨水在 `.plusDarker` 下几乎不可见 |
+| 纯色不透明卡片 / 常规窗口底色 | `.normal` | 按明暗选 `.dark` 或 `.light`；`isOpaqueSurface = true` | 关闭行级不透明度衰减，改由色板前景色透明度区分焦点层次，避免灰底叠灰 |
+
+> 默认保持 `surfaceBlendMode = .plusLighter` 是为歌词最常见的深色动态背景开箱即用；浅色或纯色场景由宿主按上表显式覆盖即可，无需改动默认配置。
+
 ### `LyricsColor` 与 `LyricsPalette`
 
 `LyricsColor` 用平台无关 RGBA 分量初始化：`LyricsColor(_ red: Double, _ green: Double, _ blue: Double, alpha: Double = 1, displayP3: Bool = false)`，公开存储属性为 `red`、`green`、`blue`、`alpha`、`usesDisplayP3`，内置静态常量 `.white`、`.black`、`.clear`。渲染前各分量自动钳位至 `0...1`。

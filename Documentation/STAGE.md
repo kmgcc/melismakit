@@ -364,7 +364,7 @@ MelismaStage(
 
 `MelismaStage` 与 `MelismaStageView` 在不同场景与平台上的默认行为如下：
 
-- 自动浅色墨水：当 `configuration.appearance.palette == nil` 且 `surfaceBlendMode == .plusLighter` 时，`LyricsView` 在共享舞台上会自动选用深色主题的浅色墨水，即使 macOS 窗口处于浅色外观（Aqua）也能在动态背景上保持可读性。
+- 自动浅色墨水：当 `configuration.appearance.palette == nil` 且 `surfaceBlendMode == .plusLighter` 时，`LyricsView` 在共享舞台上会自动选用深色主题的浅色墨水，即使 macOS 窗口处于浅色外观（Aqua）也能在动态背景上保持可读性。若在浅色动态背景上改用 `surfaceBlendMode = .plusDarker`，需显式设置 `appearance.palette = .light` 以搭配深色墨水；更多组合建议见[混合模式选用建议](CONFIGURATION.md#混合模式选用建议)。
 - 纯音乐曲目：调用 `controller.clear(...)` 或声明式传入 `document: nil` 后，歌词层清空但共享合成目标保持连接，舞台会继续渲染动态背景并采样 `audioEnergyProvider`，直到背景暂停并静止后才停止显示链接。
 - 窗口移除与隐藏：`MelismaStageView` 在 macOS `viewDidMoveToWindow()` 与 iOS `didMoveToWindow()` 检测到 `window == nil` 时均会释放 `BackdropRenderPass` 中间纹理；macOS 上内嵌 `LyricsView` 还会自动监听窗口遮挡（`didChangeOcclusionStateNotification`）、最小化与 `viewDidHide`，隐藏时先等待 GPU 队列空闲再暂停渲染。
 - iOS 场景前后台：内嵌 `LyricsView` 自动监听 `UIScene.didEnterBackgroundNotification`、`willEnterForegroundNotification` 与 `didActivateNotification`。进入后台前会调用 `waitUntilIdle()` 排空在途命令缓冲区再暂停队列，防止后台提交 Metal 工作导致系统终止进程。
