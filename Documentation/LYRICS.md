@@ -374,6 +374,8 @@ final class IOSLyricsViewController: UIViewController {
 原生接入常用的额外属性与方法：
 
 - `defersSurfaceBlendToHost`：默认为 `false`，由 `LyricsView` 内部处理 `surfaceBlendMode`（SwiftUI `LyricsPlayer` 会自动将其设为 `true` 并改用外层 `.blendMode(...)`）。如果在 AppKit / UIKit 中由宿主图层自行施加混合模式，设为 `true` 以避免双重混合。
+- `visibleCanvasRect`：默认为 `nil`，按完整 `bounds` 分配画布；视图比可见区大时用它缩小 drawable，见[可见画布](#visible-canvas)。
+- `prefersCompactDrawable`：默认为 `false`，使用 16 位浮点 drawable；设为 `true` 改用占用减半的 8 位 drawable，见[紧凑 drawable](#compact-drawable)。
 - `reduceMotionOverride`：默认为 `nil`，跟随系统「减少动态效果」设置；仅在宿主自行管理无障碍偏好时覆盖。
 - `groupIndex(at:)` 与 `seekTime(forGroup:)`：按视图坐标做行命中测试并换算对应源媒体时间。
 - `scroll(by:hostTime:)`：程序化触发浏览偏移，受当前歌词上下边界约束。
@@ -540,10 +542,60 @@ final class MultiSurfaceCoordinator {
 <true/>
 ```
 
+<a id="visible-canvas"></a>
+### 可见画布
+
+宿主有时会把 `LyricsView` 做得比可见区更大再用遮罩裁掉，避免控制栏显示或隐藏时歌词重新排版。被裁掉的部分默认仍占用 drawable。设置 `visibleCanvasRect` 后，只有画布与 drawable 缩小到该矩形：
+
+```swift
+// lyricsView 比遮罩高 420 pt，顶边对齐。
+lyricsView.visibleCanvasRect = CGRect(x: 0, y: 0, width: lyricsView.bounds.width, height: visibleHeight)
+```
+
+- 类型为 `CGRect?`，单位是点，使用 `LyricsView` 自身坐标，两个平台都以左上角为原点。默认 `nil`，绘制完整 `bounds`。只能在主线程（`@MainActor`）读写，macOS 与 iOS / iPadOS 均可用。
+- 排版、滚动、行剔除、overscan、边缘羽化、进退场、命中测试和 `snapshotImage(scale:)` 始终使用完整 `bounds`。
+- 矩形会裁剪到 `bounds`，交集为空时只保留极小的画布。它不是遮罩：画布按像素取整、原点对齐 32 像素，矩形动画期间还会留有余量，因此矩形外可能仍有内容，遮罩需要由宿主保留。
+- 从视图左上角开始的矩形与未裁切时逐位一致。其他起点下，GPU 可能把恰好落在取整边界上的字形顶点取到相邻的 1/256 像素，使个别字形的边缘像素相差不到两个 8 位色阶。
+- 视图移动、缩放或矩形含义变化时由宿主更新。`MelismaStage` 接管画布期间该属性不生效。
+
+控制栏带动画时，只在动画两端各设置一次：
+
+```swift
+func setControlBar(hidden: Bool) {
+    if hidden { lyricsView.visibleCanvasRect = expandedRect }      // 先扩大，再露出新区域
+    NSAnimationContext.runAnimationGroup { _ in
+        animateMask(hidden: hidden)
+    } completionHandler: {
+        if !hidden { lyricsView.visibleCanvasRect = collapsedRect } // 完全遮住后再缩小
+    }
+}
+```
+
+如果只能逐帧更新，视图不会逐帧重新分配：扩大时每次多留 256 像素，缩小则推迟到矩形停止变化 0.5 秒后一次完成。每次重新分配都要同步呈现一帧，所以仍建议使用上面的两端设置。
+
+<a id="compact-drawable"></a>
+### 紧凑 drawable
+
+歌词图层默认使用 `.rgba16Float` drawable，每像素 8 字节。`prefersCompactDrawable` 将它换成每像素 4 字节的 `.bgra8Unorm`（Display P3），可与 `visibleCanvasRect` 叠加：
+
+```swift
+lyricsView.prefersCompactDrawable = true
+```
+
+- 类型为 `Bool`，默认 `false`，画面与旧版本一致。只能在主线程（`@MainActor`）读写。建议在视图显示前设置：首次开启会同步编译一组管线，之后切换会重新分配 drawable。
+- 只有最终 drawable 是 8 位。混合画布、行模糊与辉光纹理仍是 16 位浮点；画布只存在于 GPU 的 tile 内存，不增加系统内存。
+- 写入 drawable 时做一次抖动，避免大范围弱辉光出现色带。图案固定在视图像素上，静止画面不会闪烁；完全透明的像素保持为 0。
+- 写入值与 16 位结果相差不超过一个 8 位色阶，合成到屏幕后最多约两个色阶，不是逐位一致。高于 8 位的显示器上，默认格式的渐变更细。
+- 会多一次全画布的 tile 内转换，GPU 时间略增；GPU 预算紧张时请先在目标设备上测量。
+- 需要 GPU 支持在渲染 pass 内读取画布。iOS 模拟器等不支持的环境会保持 16 位。`snapshotImage(scale:)` 与 `MelismaStage` 的共享画布不受影响。
+
 ### 内存与 GPU 资源回收
 
 - `pruneTransientCaches()`（`LyricsView` 与 `LyricsController` 均提供）：将 CPU 字形缓存裁剪至预算的一半、清空文本测量缓存并释放视口外行的字形内容。适合在应用进入后台、长时间暂停或收到系统内存警告时调用。
-- `releaseRenderingResources()`（`LyricsView` 提供）：立即停止 `CADisplayLink`、取消 iOS 滚动惯性、等待渲染队列空闲并释放 Metal 行模糊纹理池、辉光金字塔、字形图集与布局缓存。SwiftUI `LyricsPlayer` 在视图卸载（`dismantleNSView` / `dismantleUIView`）时会自动调用；直接托管 `LyricsView` 的 AppKit / UIKit 宿主应在销毁视图或长期离屏前显式调用。
+- `releaseRenderingResources()`（`LyricsView` 提供）：立即停止 `CADisplayLink`、取消 iOS 滚动惯性、等待渲染队列空闲并释放 Metal 行模糊纹理池、辉光金字塔、字形图集与布局缓存，以及图层持有的全部 drawable。SwiftUI `LyricsPlayer` 在视图卸载（`dismantleNSView` / `dismantleUIView`）时会自动调用；直接托管 `LyricsView` 的 AppKit / UIKit 宿主应在销毁视图或长期离屏前显式调用。
+  - 只能在主线程（`@MainActor`）调用。画面会立即变为透明，请先隐藏视图、移出窗口，或将 `automaticDisplayUpdates` 设为 `false`；否则正在播放的视图会在下一帧重新分配。
+  - 视图之后仍可继续使用。重新显示、重新加入窗口、`automaticDisplayUpdates` 恢复为 `true`，或收到新的播放与配置变化时，会自动恢复画布尺寸并补一帧，宿主不需要再手动改 `drawableSize` 或提交透明 drawable。
+  - `MelismaStage` 接管画布期间，共享图层不受影响。
 
 ### 减少动态效果
 

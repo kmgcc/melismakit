@@ -6,11 +6,17 @@
 
 ### 新增
 
+- `LyricsView` 新增 `visibleCanvasRect: CGRect?`（单位为点，视图坐标，默认 `nil`，行为不变）。视图大于宿主遮罩时，可只为可见矩形分配 `CAMetalLayer` drawable。排版、滚动、边缘羽化、进退场与命中测试仍按完整 `bounds` 计算；矩形逐帧变化时按步长扩大、静止后再收缩，不会逐帧重新分配。
+- `LyricsView` 新增 `prefersCompactDrawable: Bool`（默认 `false`，画面不变）。开启后歌词 drawable 从 `.rgba16Float` 改为抖动后的 `.bgra8Unorm`（Display P3），占用减半；混合、模糊与辉光仍以 16 位浮点计算。iOS 模拟器等不支持在渲染 pass 内读取画布的环境会保持 16 位。
 - `MelismaKit` 新增 `LyricsConfiguration.Motion.compactsInterludeSlot`（默认关闭）。Playground 将两项间奏设置合并为「间奏布局」三段式胶囊选择器，可选「下推后句」「上移前句」（默认）和「紧凑跟随」。紧凑模式下，句间三点最多占一行主歌词的高度，后续歌词同步上移填补多余留白。
 - `MelismaControls` 支持键盘媒体键、控制中心、耳机线控等外部用户操作的按键反馈动画：
   - 新增 `ControlMotionConfiguration.animatesExternalStateChanges`（默认 `true`），SwiftUI `PlayPauseButton` / `TransportControls` 在外部变更 `isPlaying` 时默认播放形变交接动画，设为 `false` 可关闭。
   - 新增 `ControlStyle.showsExternalPressHighlight`（默认 `false`），与鼠标/触控按压高亮 `showsPressHighlight`（默认 `false`）解耦；外部反馈默认只播放按键本体动画，不闪烁圆形高亮层。
   - 新增 `ControlFeedbackEvent` 与 SwiftUI `.controlFeedback(_:)` 修饰符，以及原生 `PlayPauseButtonView.triggerPressFeedback(includesHighlight:)`、`SkipButtonView.triggerPressFeedback(includesHighlight:)` 与 `TransportControlsView.triggerFeedback(_:includesHighlight:)`；曲目自然播完自动切歌时不发送事件即可保持无切歌动画。
+
+### 变更
+
+- `LyricsView.releaseRenderingResources()` 现在同时释放图层持有的 drawable，画面随即变为透明；再次显示或恢复更新时自动恢复画布尺寸并补一帧。此前图层会一直保留屏幕大小的 drawable，需要宿主自行缩小 `drawableSize` 并提交透明帧；原有的宿主处理可以移除，保留也不影响恢复。`MelismaStage` 的共享画布不受影响。
 
 ## [1.1.1] - 2026-12-16
 

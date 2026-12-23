@@ -114,6 +114,19 @@ swift run --quiet MelismaKitBench --verify-fixtures
 
 - **大文档切歌**：使用 `TTMLDecoder().decodeAsync(_:)` 后台解码后再回到主线程 `install`。
 - **低功耗或全屏常驻**：结合 `performance.renderScale`（如 `0.75`）、`performance.fpsCap`（如 `60`）以及按需开关 `effects.isBlurEnabled` / `effects.isGlowEnabled` 控制 GPU 与能耗预算。
+- **视图大于可见区**：用 `LyricsView.visibleCanvasRect` 把 drawable 缩小到实际可见的矩形，参见[可见画布](LYRICS.md#visible-canvas)。
+- **drawable 占用仍偏高**：开启 `LyricsView.prefersCompactDrawable`，以抖动后的 8 位 drawable 换取一半占用，参见[紧凑 drawable](LYRICS.md#compact-drawable)。
+
+  以下为 Apple M3、macOS 27.3、60 Hz 下的单机参考值。视图 893 × 1463.5 pt（@2x），可见高度 1043.5 pt，用 `vmmap -interleaved` 统计 3 个 drawable 的 IOSurface：
+
+  | 设置 | drawable（像素） | IOSurface |
+  |---|---|---:|
+  | 默认 | 1786 × 2927，16 位 | 120.9 MB |
+  | `visibleCanvasRect` | 1786 × 2087，16 位 | 86.7 MB |
+  | `prefersCompactDrawable` | 1786 × 2927，8 位 | 60.9 MB |
+  | 两者同时使用 | 1786 × 2087，8 位 | 43.8 MB |
+  | `releaseRenderingResources()` 之后 | 1 × 1 | 0 MB |
+
 - **后台与不可见状态**：页面不可见时关闭 `automaticDisplayUpdates`，进入后台或收到内存压力时调用 `pruneTransientCaches()`。
 - **宿主侧 Profiling**：仓库提供 `script/summarize_profile.py` 辅助汇总 Xcode Instruments 导出结果；涉及真实窗口合成、透明背景或移动端热节流时请直接在宿主应用中测量。
 
