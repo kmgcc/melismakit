@@ -317,13 +317,28 @@ struct AlbumTintedTransport: View {
 
 ### 混合模式
 
-`ControlBlendMode` 提供与 SwiftUI `BlendMode` 对齐的 18 种混合模式，禁用状态下所有平台均回退为 `.normal`：
+`ControlStyle.blendMode` 默认为 `.normal`（以兼容纯色工具栏、浅/深色背景与原生 UIKit 视图，1.x 不改变该默认值），同时 `ControlBlendMode` 提供与 SwiftUI `BlendMode` 对齐的 18 种混合模式，禁用状态下所有平台均回退为 `.normal`。
+
+当播控条叠加在动态封面、流动背景或毛玻璃表面上时，若希望视觉效果更贴近 Apple Music 的通透叠色观感，建议按背景明暗显式选用 `.plusLighter` 或 `.plusDarker` 并匹配前景色：
+
+- **深色背景**：使用亮色 `tintColor` 搭配 `.plusLighter`（提亮叠色）。
+- **浅色明亮背景**：使用深色 `tintColor` 搭配 `.plusDarker`（压暗叠色；注意原生 AppKit 视图会因缺少公开 `CIFilter` 而回退 `.normal`）。
+- **纯色不透明表面**：保持默认 `.normal`，通过 `tintColor` 与透明度控制层次。
 
 ```swift
-let overlayConfig = ControlConfiguration(
+// 深色动态背景
+let darkBackdropConfig = ControlConfiguration(
     style: ControlStyle(
         tintColor: .white(0.85),
         blendMode: .plusLighter
+    )
+)
+
+// 浅色动态背景（SwiftUI 路径）
+let lightBackdropConfig = ControlConfiguration(
+    style: ControlStyle(
+        tintColor: .srgb(red: 0.1, green: 0.1, blue: 0.12, alpha: 0.72),
+        blendMode: .plusDarker
     )
 )
 ```

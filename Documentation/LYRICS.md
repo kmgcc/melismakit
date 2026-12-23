@@ -388,7 +388,20 @@ final class IOSLyricsViewController: UIViewController {
 
 主行、副行与伴唱的字体、字号和字重均在 `configuration.typography` 中独立配置，未设置时按视口宽度自适应。
 
-在深色动态封面或毛玻璃背景上，默认 `isOpaqueSurface = false` 会叠加行级不透明度（`inactiveRowOpacity`）与加色表面混合（`surfaceBlendMode = .plusLighter`）。若将歌词放在纯色不透明卡片或浅色窗口中，开启 `isOpaqueSurface = true` 并将 `surfaceBlendMode` 设为 `.normal`：此时行级透明保持为 `1`，焦点与非焦点层次改由 `LyricsPalette` 的前景色透明度区分，避免灰底叠灰。
+在深色动态封面或毛玻璃背景上，默认 `isOpaqueSurface = false` 会叠加行级不透明度（`inactiveRowOpacity`）与加色表面混合（`surfaceBlendMode = .plusLighter`），与亮色墨水配合更贴近 Apple Music 的通透观感。
+
+在浅色动态封面或明亮半透明背景上，建议改用 `.plusDarker` 并显式搭配深色墨水（`palette = .light`），避免加色模式泛白、或亮色墨水在压暗模式下失去可读性：
+
+```swift
+import MelismaKit
+
+var config = LyricsConfiguration()
+config.appearance.palette = .light
+config.appearance.compositing.isOpaqueSurface = false
+config.appearance.compositing.surfaceBlendMode = .plusDarker
+```
+
+若将歌词放在纯色不透明卡片或浅色窗口中，开启 `isOpaqueSurface = true` 并将 `surfaceBlendMode` 设为 `.normal`：此时行级透明保持为 `1`，焦点与非焦点层次改由 `LyricsPalette` 的前景色透明度区分，避免灰底叠灰。
 
 ```swift
 import MelismaKit
