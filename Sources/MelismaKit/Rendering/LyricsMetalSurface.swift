@@ -164,10 +164,14 @@ final class LyricsMetalSurface {
         queue.pause()
         queue.waitUntilIdle()
         queue.sync { renderer.releaseResources() }
+        removeCroppedLayer()
+        releaseOwnDrawables()
+        visibleCanvas.reset()
         atlas.reset()
         description = nil
         lastSnapshot = nil
         presentedSize = .zero
+        presentedPixels = nil
     }
 
     private func captureSnapshot(groups: [GroupNode]) -> LyricsRenderSnapshot? {

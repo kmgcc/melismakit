@@ -13,6 +13,10 @@
   - 新增 `ControlStyle.showsExternalPressHighlight`（默认 `false`），与鼠标/触控按压高亮 `showsPressHighlight`（默认 `false`）解耦；外部反馈默认只播放按键本体动画，不闪烁圆形高亮层。
   - 新增 `ControlFeedbackEvent` 与 SwiftUI `.controlFeedback(_:)` 修饰符，以及原生 `PlayPauseButtonView.triggerPressFeedback(includesHighlight:)`、`SkipButtonView.triggerPressFeedback(includesHighlight:)` 与 `TransportControlsView.triggerFeedback(_:includesHighlight:)`；曲目自然播完自动切歌时不发送事件即可保持无切歌动画。
 
+### 变更
+
+- `LyricsView.releaseRenderingResources()` 现在同时释放图层持有的 drawable，画面随即变为透明；再次显示或恢复更新时自动恢复画布尺寸并补一帧。此前图层会一直保留屏幕大小的 drawable，需要宿主自行缩小 `drawableSize` 并提交透明帧；原有的宿主处理可以移除，保留也不影响恢复。`MelismaStage` 的共享画布不受影响。
+
 ## [1.1.1] - 2026-12-16
 
 ### 修复

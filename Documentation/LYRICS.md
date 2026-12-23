@@ -575,7 +575,10 @@ func setControlBar(hidden: Bool) {
 ### 内存与 GPU 资源回收
 
 - `pruneTransientCaches()`（`LyricsView` 与 `LyricsController` 均提供）：将 CPU 字形缓存裁剪至预算的一半、清空文本测量缓存并释放视口外行的字形内容。适合在应用进入后台、长时间暂停或收到系统内存警告时调用。
-- `releaseRenderingResources()`（`LyricsView` 提供）：立即停止 `CADisplayLink`、取消 iOS 滚动惯性、等待渲染队列空闲并释放 Metal 行模糊纹理池、辉光金字塔、字形图集与布局缓存。SwiftUI `LyricsPlayer` 在视图卸载（`dismantleNSView` / `dismantleUIView`）时会自动调用；直接托管 `LyricsView` 的 AppKit / UIKit 宿主应在销毁视图或长期离屏前显式调用。
+- `releaseRenderingResources()`（`LyricsView` 提供）：立即停止 `CADisplayLink`、取消 iOS 滚动惯性、等待渲染队列空闲并释放 Metal 行模糊纹理池、辉光金字塔、字形图集与布局缓存，以及图层持有的全部 drawable。SwiftUI `LyricsPlayer` 在视图卸载（`dismantleNSView` / `dismantleUIView`）时会自动调用；直接托管 `LyricsView` 的 AppKit / UIKit 宿主应在销毁视图或长期离屏前显式调用。
+  - 只能在主线程（`@MainActor`）调用。画面会立即变为透明，请先隐藏视图、移出窗口，或将 `automaticDisplayUpdates` 设为 `false`；否则正在播放的视图会在下一帧重新分配。
+  - 视图之后仍可继续使用。重新显示、重新加入窗口、`automaticDisplayUpdates` 恢复为 `true`，或收到新的播放与配置变化时，会自动恢复画布尺寸并补一帧，宿主不需要再手动改 `drawableSize` 或提交透明 drawable。
+  - `MelismaStage` 接管画布期间，共享图层不受影响。
 
 ### 减少动态效果
 

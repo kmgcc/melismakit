@@ -353,4 +353,61 @@ final class VisibleCanvasTests: XCTestCase {
         view.releaseRenderingResources()
         _ = window
     }
+
+    // MARK: Drawable release
+
+    func testReleaseDropsDrawablesAndTheNextFrameRestoresThem() throws {
+        for rect in [nil, CGRect(x: 0, y: 0, width: 420, height: 300)] {
+            let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
+            let window = host(view)
+            let own = try ownLayer(view)
+            let scale = own.contentsScale
+            view.visibleCanvasRect = rect
+            view.render(at: 1)
+            XCTAssertEqual(view.surface?.croppedLayer == nil, rect == nil)
+            for round in 1...2 {
+                autoreleasepool { view.releaseRenderingResources() }
+                XCTAssertEqual(own.drawableSize, CGSize(width: 1, height: 1))
+                XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
+                XCTAssertNil(view.surface?.croppedLayer)
+                view.surface?.queue.resume()
+                view.render(at: 1 + Double(round))
+                view.surface?.atlas.flush()
+                view.render(at: 1 + Double(round))
+                let active = view.surface?.croppedLayer ?? own
+                XCTAssertEqual(active.drawableSize, CGSize(width: 420 * scale, height: (rect?.height ?? 700) * scale))
+                XCTAssertGreaterThan(view.lastRenderSnapshot?.glyphCount ?? 0, 0)
+            }
+            view.releaseRenderingResources()
+            _ = window
+        }
+    }
+
+    func testReleaseLeavesAnExternalCanvasAlone() throws {
+        let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
+        let window = host(view)
+        let shared = CAMetalLayer()
+        shared.device = view.compositeDevice
+        shared.pixelFormat = melismaLyricsPixelFormat
+        view.attachCheckedCompositeTarget(layer: shared, needsFrame: { false }) { _, _, _ in false }
+        view.render(at: 1)
+        let size = shared.drawableSize
+        XCTAssertGreaterThan(size.width, 1)
+        view.releaseRenderingResources()
+        XCTAssertEqual(shared.drawableSize, size)
+        _ = window
+    }
+
+    func testBackdropWithoutDocumentReturnsAfterRelease() throws {
+        let view = LyricsView(frame: CGRect(origin: .zero, size: size))
+        view.configuration.appearance.backdropColor = LyricsColor(0.2, 0.1, 0.3)
+        let window = host(view)
+        view.automaticDisplayUpdates = false
+        view.releaseRenderingResources()
+        view.automaticDisplayUpdates = true
+        let own = try ownLayer(view)
+        XCTAssertEqual(own.drawableSize.height, 700 * own.contentsScale)
+        view.releaseRenderingResources()
+        _ = window
+    }
 }

@@ -145,6 +145,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     public var automaticDisplayUpdates = true {
         didSet {
             guard automaticDisplayUpdates != oldValue else { return }
+            redrawBackdropWithoutDocument()
             wake()
         }
     }
@@ -639,6 +640,17 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         wake()
     }
 
+    /// Stops the display link, waits for the render queue and frees the
+    /// blur, glow, glyph and layout caches together with the layer's drawables.
+    ///
+    /// The view turns transparent, so hide it, remove it or set
+    /// `automaticDisplayUpdates` to `false` first. It stays usable: the next
+    /// rendered frame restores the canvas size. That frame is requested when the
+    /// view is shown or moved to a window again, when `automaticDisplayUpdates`
+    /// is turned back on, and by any playback or configuration change.
+    ///
+    /// Main actor only. While `MelismaStage` owns the drawable, the shared
+    /// canvas is left alone.
     public func releaseRenderingResources() {
         #if os(iOS)
         touchScroll.cancelMotion()
@@ -712,6 +724,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             if bounds.width > 0 && bounds.height > 0 && document != nil {
                 render(at: CACurrentMediaTime())
             }
+            redrawBackdropWithoutDocument()
             wake()
         } else {
             renderQueue?.pause()
@@ -728,6 +741,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         super.viewDidUnhide()
         renderQueue?.resume()
         prepareWakeEntryAnimation()
+        redrawBackdropWithoutDocument()
         wake()
     }
     private func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
@@ -791,6 +805,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             if bounds.width > 0 && bounds.height > 0 && document != nil {
                 render(at: CACurrentMediaTime())
             }
+            redrawBackdropWithoutDocument()
             wake()
         } else {
             renderQueue?.pause()
@@ -821,6 +836,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             } else {
                 renderQueue?.resume()
                 prepareWakeEntryAnimation()
+                redrawBackdropWithoutDocument()
                 wake()
             }
         }
