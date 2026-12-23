@@ -229,8 +229,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     /// fades, entry and exit motion, hit testing and `snapshotImage(scale:)`
     /// keep using the full `bounds`, and the pixels inside the rect do not
     /// change. (Bit-identical for a rect that starts at the view's top left;
-    /// elsewhere sub-pixel rounding may move rare edge pixels by less than one
-    /// 8-bit step.) The rect is clipped to `bounds`. It is not a mask: the view
+    /// elsewhere the GPU may round a glyph vertex to the next 1/256 pixel, which
+    /// changes a few edge pixels by less than two 8-bit steps.) The rect is clipped to `bounds`. It is not a mask: the view
     /// may draw some content outside it.
     ///
     /// Before an area is revealed with an animation, set the final, larger rect

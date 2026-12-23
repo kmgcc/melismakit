@@ -118,9 +118,10 @@ final class VisibleCanvasTests: XCTestCase {
                 XCTAssertEqual(different, 0, "\(different) pixels differ in \(region) at \(time)", file: file, line: line)
             } else if different > 0 {
                 // Rasterization snaps vertices to 1/256 px. A shifted viewport
-                // can round a vertex that sits on such a tie the other way.
+                // can round a vertex that sits on such a tie the other way. At a
+                // one-pixel edge that is one 8-bit step per axis at most.
                 print("VisibleCanvas: \(different) of \(actual.count) px in \(region) at \(time), worst \(worst) of 255")
-                XCTAssertLessThan(worst, 1, "\(region) at \(time)", file: file, line: line)
+                XCTAssertLessThan(worst, 2, "\(region) at \(time)", file: file, line: line)
                 XCTAssertLessThan(different, actual.count / 200, "\(region) at \(time)", file: file, line: line)
             }
             renderers.compared += 1
