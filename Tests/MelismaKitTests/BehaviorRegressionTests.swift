@@ -1681,6 +1681,7 @@ final class BehaviorRegressionTests: XCTestCase {
             let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 420, height: 800))
             view.configuration.layout.focusAnchor = anchor
             view.configuration.behavior.timing.isLeadInEnabled = false
+            view.configuration.motion.compactsInterludeSlot = false
             try view.load(ttml: data, playing: true, hostTime: 0)
             // Early enough for the rows to come to rest before the comparison.
             view.finishLayout(at: 0)
@@ -1842,6 +1843,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.layout.focusPosition = 0.075
         view.configuration.layout.focusOffset = 0
         view.configuration.motion.focusesInterludeSlot = true
+        view.configuration.motion.compactsInterludeSlot = false
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 
         let playing = view.render(at: 0.5)
@@ -1900,6 +1902,7 @@ final class BehaviorRegressionTests: XCTestCase {
         view.configuration.layout.focusPosition = 0.27
         view.configuration.layout.focusOffset = 0
         view.configuration.motion.focusesInterludeSlot = true
+        view.configuration.motion.compactsInterludeSlot = false
         try view.load(ttml: data, time: 0.5, playing: true, hostTime: 0)
 
         let alignY = Double(view.bounds.height) * view.configuration.resolvedFocusPosition

@@ -316,7 +316,9 @@ final class VisibleCanvasTests: XCTestCase {
         XCTAssertEqual(cropped.frame, CGRect(x: 0, y: top, width: 420, height: 490 - top))
         XCTAssertTrue(cropped.superlayer === own)
         XCTAssertEqual(own.drawableSize, CGSize(width: 1, height: 1))
-        XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
+        let expectedFormat = view.surface?.usesCompactDrawables == true
+            ? LyricsMetalRenderer.compactPixelFormat : melismaLyricsPixelFormat
+        XCTAssertEqual(own.pixelFormat, expectedFormat)
         XCTAssertEqual(before.groups, after.groups)
         // Outside the rect the view still scrolls and takes clicks.
         XCTAssertEqual(view.bounds.size, size)
@@ -438,12 +440,9 @@ final class VisibleCanvasTests: XCTestCase {
         let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
         let window = host(view)
         let own = try ownLayer(view)
-        view.render(at: 1)
-        XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
-        view.prefersCompactDrawable = true
         let supported = view.surface?.usesCompactDrawables == true
         let compact = supported ? LyricsMetalRenderer.compactPixelFormat : melismaLyricsPixelFormat
-        view.render(at: 1.1)
+        view.render(at: 1)
         XCTAssertEqual(own.pixelFormat, compact)
         view.visibleCanvasRect = CGRect(x: 0, y: 0, width: 420, height: 300)
         view.render(at: 1.2)
@@ -456,6 +455,9 @@ final class VisibleCanvasTests: XCTestCase {
         view.render(at: 2)
         XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
         XCTAssertEqual(own.colorspace?.name, CGColorSpace.extendedLinearSRGB)
+        view.prefersCompactDrawable = true
+        view.render(at: 2.1)
+        XCTAssertEqual(own.pixelFormat, compact)
         view.releaseRenderingResources()
         _ = window
     }
@@ -471,10 +473,12 @@ final class VisibleCanvasTests: XCTestCase {
             view.visibleCanvasRect = rect
             view.render(at: 1)
             XCTAssertEqual(view.surface?.croppedLayer == nil, rect == nil)
+            let expectedFormat = view.surface?.usesCompactDrawables == true
+                ? LyricsMetalRenderer.compactPixelFormat : melismaLyricsPixelFormat
             for round in 1...2 {
                 autoreleasepool { view.releaseRenderingResources() }
                 XCTAssertEqual(own.drawableSize, CGSize(width: 1, height: 1))
-                XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
+                XCTAssertEqual(own.pixelFormat, expectedFormat)
                 XCTAssertNil(view.surface?.croppedLayer)
                 view.surface?.queue.resume()
                 view.render(at: 1 + Double(round))

@@ -259,11 +259,11 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     /// Set it before the view appears: the first use compiles pipelines, and
     /// each change reallocates the drawables.
     ///
-    /// Defaults to `false`. Main actor only. GPUs that cannot read the canvas
-    /// inside a render pass (the iOS simulator) keep the 16-bit drawable. Has
-    /// no effect on `snapshotImage(scale:)` or while `MelismaStage` owns the
-    /// drawable.
-    public var prefersCompactDrawable = false {
+    /// Defaults to `true`. Set to `false` to store 16-bit float drawables.
+    /// Main actor only. GPUs that cannot read the canvas inside a render pass
+    /// (the iOS simulator) keep the 16-bit drawable. Has no effect on
+    /// `snapshotImage(scale:)` or while `MelismaStage` owns the drawable.
+    public var prefersCompactDrawable = true {
         didSet {
             guard prefersCompactDrawable != oldValue else { return }
             surface?.setCompactDrawables(prefersCompactDrawable)
@@ -431,7 +431,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         #else
         guard let layer = self.layer as? CAMetalLayer else { return }
         #endif
-        surface = LyricsMetalSurface(layer: layer, scale: platformBackingScale, cache: cache)
+        surface = LyricsMetalSurface(layer: layer, scale: platformBackingScale, cache: cache, compact: prefersCompactDrawable)
         surface?.atlas.onGlyphsReady = { [weak self] in self?.wake() }
     }
 

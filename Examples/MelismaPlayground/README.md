@@ -15,8 +15,8 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 In the Lyrics inspector, open **动效与弹簧 → 间奏布局** and select a segment in the capsule. To compare the three layouts, replay a long instrumental break after a wrapped line with a translation.
 
 - **下推后句** keeps the previous lyric in place and pushes the following lyrics down.
-- **上移前句** (default) moves the previous lyric up and keeps the following lyrics still.
-- **紧凑跟随** reserves at most one plain lyric row for the dots. The following lyrics move up to close excess space.
+- **上移前句** moves the previous lyric up and keeps the following lyrics still.
+- **紧凑跟随** (default) reserves at most one plain lyric row for the dots. The following lyrics move up to close excess space.
 
 The capsule updates both motion flags together. See the [configuration table](../../Documentation/CONFIGURATION.md#间奏布局) for the Swift and JSON settings.
 
