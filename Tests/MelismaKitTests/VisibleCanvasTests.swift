@@ -304,9 +304,7 @@ final class VisibleCanvasTests: XCTestCase {
         let scale = own.contentsScale
         XCTAssertNil(view.surface?.croppedLayer)
         XCTAssertEqual(own.drawableSize, CGSize(width: 420 * scale, height: 700 * scale))
-        // Layout installs at least one row per frame and stops there on a busy
-        // machine. Finish it, so both frames describe the same rows.
-        for _ in 0..<(view.document?.groups.count ?? 0) { view.render(at: 1.1) }
+        view.finishLayout(at: 1.1)
         let before = view.render(at: 1.1)
 
         view.visibleCanvasRect = CGRect(x: 0, y: 40, width: 420, height: 450)

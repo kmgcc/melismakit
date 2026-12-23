@@ -57,6 +57,16 @@ func repositoryFile(_ relativePath: String) -> URL {
         .appendingPathComponent(relativePath)
 }
 
+extension LyricsView {
+    /// Measures every row without advancing time. A frame stops measuring after
+    /// 4 ms of wall-clock time but always handles one row, so on a busy machine
+    /// the first frame of a document can still hold estimated heights.
+    @MainActor
+    func finishLayout(at now: Double) {
+        for _ in 0..<(document?.groups.count ?? 0) { render(at: now) }
+    }
+}
+
 /// Manual frame stepping alone still inherits accessibility settings from
 /// the host. Motion assertions need the animated path even on headless CI.
 /// The explicit Reduce Motion case is exercised in Phase2CoreAPITests.
