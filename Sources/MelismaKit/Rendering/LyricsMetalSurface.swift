@@ -24,6 +24,9 @@ final class LyricsMetalSurface {
     var isExternal: Bool { externalLayer != nil }
     /// In view points. Ignored while an external layer owns the drawable.
     var visibleRect: CGRect?
+    /// 8-bit drawables for the layers of this view. External layers keep the
+    /// format their owner chose.
+    private(set) var usesCompactDrawables = false
     /// An animated visible rect left spare canvas that a later frame trims.
     var isCanvasSettling: Bool { !isExternal && visibleRect != nil && visibleCanvas.isSettling }
 
@@ -31,18 +34,26 @@ final class LyricsMetalSurface {
         guard let device = MTLCreateSystemDefaultDevice(),
               let atlas = GlyphAtlas(device: device, cache: cache),
               let renderer = try? LyricsMetalRenderer(device: device, atlas: atlas) else { return nil }
-        Self.configure(layer, device: device, scale: scale)
+        Self.configure(layer, device: device, scale: scale, compact: false)
         ownLayer = layer
         self.atlas = atlas
         self.renderer = renderer
         queue = MetalRenderQueue(layer: layer, renderer: renderer)
     }
 
-    private static func configure(_ layer: CAMetalLayer, device: MTLDevice, scale: Double) {
+    func setCompactDrawables(_ compact: Bool) {
+        usesCompactDrawables = compact && queue.sync { renderer.prepareCompactDrawables() }
+    }
+
+    private static func setFormat(of layer: CAMetalLayer, compact: Bool) {
+        layer.pixelFormat = compact ? LyricsMetalRenderer.compactPixelFormat : LyricsMetalRenderer.colorPixelFormat
+        layer.colorspace = CGColorSpace(name: compact ? CGColorSpace.displayP3 : CGColorSpace.extendedLinearSRGB)
+    }
+
+    private static func configure(_ layer: CAMetalLayer, device: MTLDevice, scale: Double, compact: Bool) {
         layer.isOpaque = false
         layer.framebufferOnly = true
-        layer.pixelFormat = LyricsMetalRenderer.colorPixelFormat
-        layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        setFormat(of: layer, compact: compact)
         layer.contentsScale = scale
         layer.device = device
     }
@@ -80,7 +91,7 @@ final class LyricsMetalSurface {
         if cropped {
             if croppedLayer == nil {
                 let created = CAMetalLayer()
-                Self.configure(created, device: device, scale: ownLayer.contentsScale)
+                Self.configure(created, device: device, scale: ownLayer.contentsScale, compact: usesCompactDrawables)
                 // Not a view's backing layer, so it would animate implicitly.
                 let still = NSNull()
                 created.actions = ["contents": still, "bounds": still, "position": still,
@@ -98,6 +109,12 @@ final class LyricsMetalSurface {
         }
         if queue.presentationLayer !== layer {
             queue.sync { queue.presentationLayer = layer }
+            presentedSize = .zero
+        }
+        let format = usesCompactDrawables ? LyricsMetalRenderer.compactPixelFormat : LyricsMetalRenderer.colorPixelFormat
+        if layer.pixelFormat != format {
+            // The caller presents a synchronous frame in the new format next.
+            queue.sync { Self.setFormat(of: layer, compact: usesCompactDrawables) }
             presentedSize = .zero
         }
         return layer

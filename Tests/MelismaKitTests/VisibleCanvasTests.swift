@@ -354,6 +354,110 @@ final class VisibleCanvasTests: XCTestCase {
         _ = window
     }
 
+    // MARK: Compact drawable
+
+    private func compactPixels(_ snapshot: LyricsRenderSnapshot, _ renderer: LyricsMetalRenderer) throws -> [SIMD4<UInt8>] {
+        let width = Int(snapshot.drawableSize.width), height = Int(snapshot.drawableSize.height)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: LyricsMetalRenderer.compactPixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let target = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
+        let buffer = try XCTUnwrap(renderer.commandQueueHandle.makeCommandBuffer())
+        XCTAssertTrue(renderer.encode(snapshot, target: target, commandBuffer: buffer))
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        XCTAssertEqual(buffer.status, .completed)
+        var result = [SIMD4<UInt8>](repeating: .zero, count: width * height)
+        target.getBytes(&result, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return result
+    }
+
+    func testCompactDrawableStaysWithinOneStepOfTheFullFormat() throws {
+        for additive in [false, true] {
+            let view = try makeView("Showcase/glow-showcase.ttml", time: 0)
+            view.configuration.effects.glowRadiusScale = 3
+            view.configuration.effects.glowExposure = 1.2
+            var palette = LyricsPalette.dark
+            palette.mainActive = LyricsColor(1, 0.1, 0.05, displayP3: true)
+            palette.emphasisGlow = LyricsColor(0.55, 0.3, 1, displayP3: true)
+            view.configuration.appearance.palette = palette
+            view.configuration.appearance.compositing.surfaceBlendMode = additive ? .plusLighter : .normal
+            let renderers = try Comparison(view)
+            guard renderers.cropped.prepareCompactDrawables() else { throw XCTSkip("Framebuffer fetch required") }
+            var frozen: LyricsRenderSnapshot?
+            for frame in 0..<360 {
+                view.render(at: Double(frame) / 30)
+                guard view.shadowGlowGlyphCount > (frozen?.glowGlyphs.count ?? 0) else { continue }
+                view.surface?.atlas.flush()
+                view.render(at: Double(frame) / 30)
+                frozen = view.lastRenderSnapshot
+            }
+            var snapshot = try XCTUnwrap(frozen)
+            snapshot.drawableScale = 2
+            let reference = try pixels(snapshot, renderers.full, over: nil)
+            let compact = try compactPixels(snapshot, renderers.cropped)
+            var worst = 0.0, stained = 0, inconsistent = 0, soft = 0
+            for (value, actual) in zip(reference, compact) {
+                func channel(_ index: Int) -> Double {
+                    Double(Float16(bitPattern: UInt16(truncatingIfNeeded: value >> (16 * UInt64(index)))))
+                }
+                let raw = channel(3), alpha = min(1, max(0, raw))
+                if raw <= 0 { stained += actual == .zero ? 0 : 1; continue }
+                if alpha < 0.3 { soft += 1 }
+                let r = channel(0) / raw, g = channel(1) / raw, b = channel(2) / raw
+                let p3 = [0.01708263 * r + 0.07239744 * g + 0.91051993 * b, 0.0331942 * r + 0.9668058 * g,
+                          0.82246197 * r + 0.17753803 * g]
+                for index in 0..<3 {
+                    let linear = min(1, max(0, p3[index]))
+                    let shown = linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055
+                    worst = max(worst, abs(shown * alpha * 255 - Double(actual[index])))
+                }
+                worst = max(worst, abs(alpha * 255 - Double(actual.w)))
+                if max(actual.x, actual.y, actual.z) > actual.w { inconsistent += 1 }
+            }
+            // One dither step, plus float rounding of the reference.
+            XCTAssertLessThan(worst, 1.1)
+            XCTAssertEqual(stained, 0, "transparent pixels must stay clear")
+            XCTAssertEqual(inconsistent, 0, "color must not exceed coverage")
+            XCTAssertGreaterThan(soft, 10_000)
+            XCTAssertEqual(try compactPixels(snapshot, renderers.cropped), compact, "a still frame must not shimmer")
+
+            // The pattern belongs to the view, so a cropped canvas keeps it.
+            let region = PixelRect(minX: 0, minY: 96, maxX: 840, maxY: 700)
+            snapshot.visiblePixels = region
+            let cropped = try compactPixels(snapshot, renderers.cropped)
+            let expected = compact[(region.minY * 840)..<(region.maxY * 840)]
+            XCTAssertLessThan(zip(cropped, expected).filter { $0 != $1 }.count, cropped.count / 200)
+        }
+    }
+
+    func testCompactDrawableFormatFollowsTheProperty() throws {
+        let view = try makeView("Showcase/complex.ttml", time: 12, playing: false)
+        let window = host(view)
+        let own = try ownLayer(view)
+        view.render(at: 1)
+        XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
+        view.prefersCompactDrawable = true
+        let supported = view.surface?.usesCompactDrawables == true
+        let compact = supported ? LyricsMetalRenderer.compactPixelFormat : melismaLyricsPixelFormat
+        view.render(at: 1.1)
+        XCTAssertEqual(own.pixelFormat, compact)
+        view.visibleCanvasRect = CGRect(x: 0, y: 0, width: 420, height: 300)
+        view.render(at: 1.2)
+        XCTAssertEqual(view.surface?.croppedLayer?.pixelFormat, compact)
+        view.releaseRenderingResources()
+        XCTAssertEqual(own.drawableSize, CGSize(width: 1, height: 1))
+        view.surface?.queue.resume()
+        view.prefersCompactDrawable = false
+        view.visibleCanvasRect = nil
+        view.render(at: 2)
+        XCTAssertEqual(own.pixelFormat, melismaLyricsPixelFormat)
+        XCTAssertEqual(own.colorspace?.name, CGColorSpace.extendedLinearSRGB)
+        view.releaseRenderingResources()
+        _ = window
+    }
+
     // MARK: Drawable release
 
     func testReleaseDropsDrawablesAndTheNextFrameRestoresThem() throws {

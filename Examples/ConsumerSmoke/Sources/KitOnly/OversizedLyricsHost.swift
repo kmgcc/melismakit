@@ -10,6 +10,8 @@ public final class OversizedLyricsHost {
 
     public init(hiddenHeight: CGFloat) {
         self.hiddenHeight = hiddenHeight
+        // Half the drawable memory for a dithered 8-bit result.
+        lyricsView.prefersCompactDrawable = true
     }
 
     /// Before revealing the area behind the control bar.

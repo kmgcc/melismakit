@@ -18,13 +18,21 @@ import Metal
 /// `plusLighter` rows use a dedicated additive pipeline, so the hardware blend
 /// state matches what the shader computed for the ink.
 final class LyricsMetalRenderer {
+    /// Working format of the canvas and of every blur and glow texture.
     static let colorPixelFormat: MTLPixelFormat = .rgba16Float
+    /// Format of a compact drawable. Only the finished canvas is written to it.
+    static let compactPixelFormat: MTLPixelFormat = .bgra8Unorm
 
     let device: MTLDevice
     let atlas: GlyphAtlas?
 
     private let commandQueue: MTLCommandQueue
-    private let pipelines: LyricsMetalPipelines
+    /// The set that matches the target of the current frame.
+    private var pipelines: LyricsMetalPipelines
+    private let standardPipelines: LyricsMetalPipelines
+    private var compactPipelines: LyricsMetalPipelines?
+    /// Tile-only working canvas; it has no backing in system memory.
+    private var tileCanvas: MTLTexture?
     /// Apple GPUs can read the framebuffer in the fragment shader, which is what
     /// makes blend modes other than source-over possible on one canvas.
     private let supportsFramebufferFetch: Bool
@@ -79,14 +87,27 @@ final class LyricsMetalRenderer {
         self.commandQueue = queue
         self.atlas = atlas
         self.supportsFramebufferFetch = LyricsMetalPipelines.canReadTarget(device)
-        pipelines = try LyricsMetalPipelines.make(device: device, colorFormat: Self.colorPixelFormat)
+        standardPipelines = try LyricsMetalPipelines.make(device: device, colorFormat: Self.colorPixelFormat)
+        pipelines = standardPipelines
         presentPipeline = try? LyricsMetalPipelines.makePresent(device: device, colorFormat: .bgra8Unorm)
     }
 
     var commandQueueHandle: MTLCommandQueue { commandQueue }
 
+    /// Compact drawables need framebuffer fetch and memoryless attachments.
+    /// Returns `false` where the drawable has to stay in `colorPixelFormat`.
+    func prepareCompactDrawables() -> Bool {
+        guard supportsFramebufferFetch else { return false }
+        if compactPipelines == nil {
+            compactPipelines = try? LyricsMetalPipelines.make(
+                device: device, colorFormat: Self.colorPixelFormat, compactFormat: Self.compactPixelFormat)
+        }
+        return compactPipelines != nil
+    }
+
     func releaseResources() {
         rowPool.release()
+        tileCanvas = nil
         glowPyramid.removeAll()
         pages.removeAll()
         frameArena = FrameArena()
@@ -99,6 +120,12 @@ final class LyricsMetalRenderer {
         lastDrawCalls = 0
         let arena = capture ? captureArena : frameArena
         arena.reset()
+        if target.pixelFormat == Self.compactPixelFormat {
+            guard !loadExisting, prepareCompactDrawables(), let compactPipelines else { return false }
+            pipelines = compactPipelines
+        } else {
+            pipelines = standardPipelines
+        }
         guard uploadAtlas(generation: snapshot.atlasGeneration, commandBuffer: commandBuffer) else { return false }
         defer { pages.removeAll() }
         let grid = PixelGrid(snapshot: snapshot, target: target)
@@ -482,8 +509,15 @@ final class LyricsMetalRenderer {
     private func encodeCanvas(_ snapshot: LyricsRenderSnapshot, target: MTLTexture, grid: PixelGrid, rows: [RowComposite],
                               glow: GlowComposite?, commandBuffer: MTLCommandBuffer,
                               arena: FrameArena, overBackdrop: Bool) -> Bool {
-        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: target,
-                                          clear: !overBackdrop, backdrop: snapshot.backdrop) else { return false }
+        let compactEncode = pipelines.compactEncode
+        var canvasTarget = target
+        if compactEncode != nil {
+            guard let tile = tileCanvas(width: target.width, height: target.height) else { return false }
+            canvasTarget = tile
+        }
+        guard let encoder = renderEncoder(commandBuffer: commandBuffer, target: canvasTarget,
+                                          clear: !overBackdrop, backdrop: snapshot.backdrop,
+                                          compactTarget: compactEncode == nil ? nil : target) else { return false }
         encoder.label = "Lyrics.Canvas"
         let uniforms = canvasUniforms(snapshot)
         if snapshot.visiblePixels != nil {
@@ -542,8 +576,27 @@ final class LyricsMetalRenderer {
             }
             drawGlyphs(snapshot.footerGlyphs[...], encoder: encoder, uniforms: uniforms, arena: arena)
         }
+        if let compactEncode {
+            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(target.width),
+                                            height: Double(target.height), znear: 0, zfar: 1))
+            encoder.setRenderPipelineState(compactEncode)
+            var origin = SIMD2<Float>(Float(grid.visible.minX), Float(grid.visible.minY))
+            encoder.setFragmentBytes(&origin, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            drawFullCanvas(encoder: encoder, uniforms: uniforms)
+        }
         encoder.endEncoding()
         return true
+    }
+
+    private func tileCanvas(width: Int, height: Int) -> MTLTexture? {
+        if let tileCanvas, tileCanvas.width == width, tileCanvas.height == height { return tileCanvas }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.colorPixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = .memoryless
+        descriptor.usage = .renderTarget
+        tileCanvas = device.makeTexture(descriptor: descriptor)
+        tileCanvas?.label = "Lyrics.Canvas.Tile"
+        return tileCanvas
     }
 
     // MARK: Draw helpers
@@ -643,12 +696,18 @@ final class LyricsMetalRenderer {
 
     // MARK: Encoders and textures
 
-    private func renderEncoder(commandBuffer: MTLCommandBuffer, target: MTLTexture, clear: Bool, backdrop: SIMD4<Float>? = nil) -> MTLRenderCommandEncoder? {
+    private func renderEncoder(commandBuffer: MTLCommandBuffer, target: MTLTexture, clear: Bool, backdrop: SIMD4<Float>? = nil,
+                               compactTarget: MTLTexture? = nil) -> MTLRenderCommandEncoder? {
         let descriptor = MTLRenderPassDescriptor()
         let attachment = descriptor.colorAttachments[0]!
         attachment.texture = target
         attachment.loadAction = clear ? .clear : .load
-        attachment.storeAction = .store
+        attachment.storeAction = compactTarget == nil ? .store : .dontCare
+        if let compactTarget {
+            descriptor.colorAttachments[1].texture = compactTarget
+            descriptor.colorAttachments[1].loadAction = .dontCare
+            descriptor.colorAttachments[1].storeAction = .store
+        }
         if clear {
             let color = backdrop ?? SIMD4<Float>(0, 0, 0, 0)
             attachment.clearColor = MTLClearColor(

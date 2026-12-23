@@ -250,6 +250,28 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         }
     }
 
+    /// Uses an 8-bit drawable, half the size of the default 16-bit one.
+    ///
+    /// The canvas is still blended in 16-bit float and is converted once, to
+    /// Display P3 with a dither pattern fixed to the pixels of the view. Blur
+    /// and glow textures stay 16-bit. Stored values stay within one 8-bit step of
+    /// the default; a display deeper than 8 bits shows finer steps without it.
+    /// Set it before the view appears: the first use compiles pipelines, and
+    /// each change reallocates the drawables.
+    ///
+    /// Defaults to `false`. Main actor only. GPUs that cannot read the canvas
+    /// inside a render pass (the iOS simulator) keep the 16-bit drawable. Has
+    /// no effect on `snapshotImage(scale:)` or while `MelismaStage` owns the
+    /// drawable.
+    public var prefersCompactDrawable = false {
+        didSet {
+            guard prefersCompactDrawable != oldValue else { return }
+            surface?.setCompactDrawables(prefersCompactDrawable)
+            redrawBackdropWithoutDocument()
+            wake()
+        }
+    }
+
     // MARK: Private State
 
     weak var boundController: LyricsController?

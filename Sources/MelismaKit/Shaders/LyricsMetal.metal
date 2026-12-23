@@ -443,6 +443,35 @@ fragment float4 lyrics_glow_composite_blend(GlyphVaryings in [[stage_in]],
     return float4(mix(framebuffer.rgb, lit, lyrics_edge_opacity(in)), framebuffer.a);
 }
 
+// MARK: Compact drawable
+
+struct CompactPixel {
+    float4 color [[color(1)]];
+};
+
+// Core Animation unpremultiplies a linear layer before it converts to display
+// space. An 8-bit layer is taken as it is, so it has to hold display-space
+// colour times coverage. An `_srgb` target would encode the product instead
+// and make every soft edge too bright.
+fragment CompactPixel lyrics_compact_encode(GlyphVaryings in [[stage_in]],
+                                            constant float2 &origin [[buffer(0)]],
+                                            float4 canvas [[color(0)]])
+{
+    const float alpha = saturate(canvas.a);
+    if (alpha <= 0.0) { return { float4(0.0) }; }
+    const float3 linear = canvas.rgb / canvas.a;
+    const float3 p3 = float3(dot(linear, float3(0.82246197, 0.17753803, 0.0)),
+                             dot(linear, float3(0.03319420, 0.96680580, 0.0)),
+                             dot(linear, float3(0.01708263, 0.07239744, 0.91051993)));
+    const float4 value = float4(saturate(lyrics_linear_to_gamma(p3)) * alpha, alpha) * 255.0;
+    // Fixed per pixel of the full view, so still frames never shimmer. One
+    // threshold for all channels keeps colour within coverage. Values that
+    // 8 bits can represent, such as clear and solid ink, stay exact.
+    const float2 pixel = floor(in.position.xy) + origin;
+    const float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
+    return { floor(value + mix(1.0 / 256.0, 1.0 - 1.0 / 256.0, noise)) / 255.0 };
+}
+
 // MARK: Offscreen capture
 
 fragment float4 lyrics_present_fragment(GlyphVaryings in [[stage_in]],

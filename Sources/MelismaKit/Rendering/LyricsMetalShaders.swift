@@ -98,8 +98,15 @@ final class LyricsMetalPipelines {
     /// Pill and interlude-dot drawing that follows the surface blend mode.
     let shapeBlend: MTLRenderPipelineState
 
-    static func make(device: MTLDevice, colorFormat: MTLPixelFormat) throws -> LyricsMetalPipelines {
-        try LyricsMetalPipelines(device: device, colorFormat: colorFormat)
+    /// Writes the finished canvas to a compact drawable; `nil` otherwise.
+    let compactEncode: MTLRenderPipelineState?
+
+    /// With a `compactFormat`, canvas pipelines draw into a tile-only
+    /// `colorFormat` attachment that `compactEncode` converts at the end of
+    /// the pass. Offscreen pipelines are the same in both sets.
+    static func make(device: MTLDevice, colorFormat: MTLPixelFormat,
+                     compactFormat: MTLPixelFormat? = nil) throws -> LyricsMetalPipelines {
+        try LyricsMetalPipelines(device: device, colorFormat: colorFormat, compactFormat: compactFormat)
     }
 
     /// Offscreen-capture pipeline: linear premultiplied target → sRGB 8-bit.
@@ -119,7 +126,7 @@ final class LyricsMetalPipelines {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    private init(device: MTLDevice, colorFormat: MTLPixelFormat) throws {
+    private init(device: MTLDevice, colorFormat: MTLPixelFormat, compactFormat: MTLPixelFormat?) throws {
         let library = try LyricsMetalShaderLibrary.shared.library(for: device)
 
         func function(_ name: String, additive: Bool? = nil, premultiplied: Bool? = nil) throws -> MTLFunction {
@@ -149,6 +156,12 @@ final class LyricsMetalPipelines {
             result.fragmentFunction = try function(fragment, additive: additiveInk, premultiplied: premultiplied)
             let attachment = result.colorAttachments[0]!
             attachment.pixelFormat = colorFormat
+            let offscreen = ["lyrics_downsample", "lyrics_row_blur", "lyrics_glow_accumulate"].contains(fragment)
+                || (fragment == "lyrics_glyph_fragment" && blend == .premultiplied)
+            if let compactFormat, !offscreen {
+                result.colorAttachments[1].pixelFormat = compactFormat
+                result.colorAttachments[1].writeMask = []
+            }
             attachment.isBlendingEnabled = true
             switch blend {
             case .straight:
@@ -262,6 +275,16 @@ final class LyricsMetalPipelines {
                 blend: .straight
             )
         )
+
+        if let compactFormat {
+            let encode = try descriptor(vertex: "lyrics_rect_vertex", fragment: "lyrics_compact_encode", blend: .none)
+            encode.colorAttachments[0].writeMask = []
+            encode.colorAttachments[1].pixelFormat = compactFormat
+            encode.colorAttachments[1].writeMask = .all
+            compactEncode = try device.makeRenderPipelineState(descriptor: encode)
+        } else {
+            compactEncode = nil
+        }
 
         // Never compile framebuffer-fetch variants on a device that cannot
         // read a render target. Even an unused pipeline can fail initialization.
