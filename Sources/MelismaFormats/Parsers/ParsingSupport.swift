@@ -311,3 +311,20 @@ internal extension LyricLine {
         return true
     }
 }
+
+internal extension LyricGroup {
+    /// True when the group has a lead line and a free background slot.
+    var acceptsBackground: Bool {
+        !main.isBackground && background == nil
+    }
+
+    /// Fills the background slot, widening the main bounds when the background extends outside them.
+    mutating func attachBackground(_ line: LyricLine) {
+        background = line
+        main.range.start = min(main.range.start, line.range.start)
+        if let lineEnd = line.range.end, let mainEnd = main.range.end, lineEnd > mainEnd {
+            main.range.end = lineEnd
+            if line.isEndEstimated { main.isEndEstimated = true }
+        }
+    }
+}

@@ -193,7 +193,7 @@ struct FormatsPage: View {
                         pipelineToggle("推断对唱", $input.config.clean.inferSpeakerDuet,
                                        "识别男、女或歌手名等前缀。出现至少两种角色后，去掉前缀并分配对唱位置。")
                         pipelineToggle("括号转伴唱", $input.config.clean.inferBracketBackground,
-                                       "尝试把句内圆括号中的人声拆成伴唱。例如「再见（再见）」会保留主句，并单独显示括号中的回应。")
+                                       "尝试把句内圆括号中的人声拆成伴唱。例如「再见（再见）」会保留主句，并单独显示括号中的回应。左右括号分在相邻两行时，两行会合成一条伴唱。")
                         pipelineToggle("移除纯音乐占位", Binding(
                             get: { input.config.clean.dropInstrumentalPlaceholder },
                             set: { enabled in

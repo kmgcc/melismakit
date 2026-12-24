@@ -81,7 +81,7 @@ public struct LyricsPipelineResult: Equatable, Hashable, Sendable {
 }
 
 /// Authoritative orchestrator executing Parse -> Repair A -> Clean A -> Interlude/Close/Overlap/Background
-/// -> Clean B -> Side Track Merge -> Finalize in causal order.
+/// -> Clean B -> Side Track Merge -> Clean C -> Finalize in causal order.
 public struct LyricsPipeline: Sendable {
     public let configuration: LyricsPipelineConfiguration
 
@@ -149,7 +149,7 @@ public struct LyricsPipeline: Sendable {
         return result
     }
 
-    // MARK: - Canonical 7-Stage Execution
+    // MARK: - Canonical 8-Stage Execution
 
     private func runStages(
         document initialDocument: LyricsDocument,
@@ -216,7 +216,10 @@ public struct LyricsPipeline: Sendable {
         }
 
         try Task.checkCancellation()
-        // Stage 7: Finalize document-level metrics.
+        // Stage 7: Clean C (round brackets split across two lines), once translations are matched per line.
+        cleaner.cleanPhaseC(&doc, options: configuration.clean, report: &cleanReport)
+
+        // Stage 8: Finalize document-level metrics.
         repairer.finalizeMetrics(&doc, options: configuration.repair)
 
         return LyricsPipelineResult(

@@ -171,15 +171,16 @@ func convertToFormattedTTML(
 
 ## 播放器完整管线处理
 
-播放器需要结构化文档 `LyricsDocument`（供引擎同步或 UI 渲染）以及各阶段的审计报告时，使用 `LyricsPipeline`。它按固定的 7 阶段因果顺序编排解析、修复、清洗与副轨合并：
+播放器需要结构化文档 `LyricsDocument`（供引擎同步或 UI 渲染）以及各阶段的审计报告时，使用 `LyricsPipeline`。它按固定的 8 阶段因果顺序编排解析、修复、清洗与副轨合并：
 
 1. **解析主轨与全部副轨**：通过 `LyricsParser` 解析输入文本/字节及 `sideTracks`。
 2. **修复阶段 A**：应用 `[offset:]`、钳位非有限或负值时间、清理首尾空白并转移词首空格、按起始时间稳定排序。此阶段刻意保留开放行标记（`range.isOpen == true`），供后续间奏截断判断。
 3. **清洗阶段 A**：双语同时间戳行折叠、制作人员/版权/片头标题行剥离、纯音乐占位检测与清除、多说话人对唱前缀推断。
 4. **间奏截断与修复阶段 B**：对仍处于 `isOpen` 状态的逐行歌词执行长间奏截断；随后闭合剩余开放行与开放词、裁剪时间重叠、扩展闭合行边界覆盖可见词、将独立背景人声行挂载到前一行 `LyricGroup.background`。
-5. **清洗阶段 B**：括号内联背景人声拆分与整行圆括号对唱推断。
+5. **清洗阶段 B**：行内括号背景人声拆分与整行圆括号对唱推断。
 6. **副轨合并**：通过 `LyricsTrackMerger` 将翻译与音译文档按 5 级容差打分 1 对 1 挂载到主文档。
-7. **文档指标收敛**：校验 `mediaDuration` 合法性；当文档非空且 `recomputeDocumentMetrics == true` 时，将 `declaredTimingMode` 同步为 `effectiveTimingMode`，同时保留 `sourceID`。
+7. **清洗阶段 C**：跨行圆括号合并为背景人声。放在副轨合并之后，使两行译文仍能按各自时间戳匹配。
+8. **文档指标收敛**：校验 `mediaDuration` 合法性；当文档非空且 `recomputeDocumentMetrics == true` 时，将 `declaredTimingMode` 同步为 `effectiveTimingMode`，同时保留 `sourceID`。
 
 ### 预设对比
 
@@ -234,7 +235,7 @@ func loadLyricsForPlayer(
 
 `processAsync`、`parseAsync`、`convertAsync` 与 `TTMLDecoder.decodeAsync` 均通过 `async let` 在调用方执行器之外执行 CPU 解析工作，并在进入、退出及各阶段循环内检查 `Task.checkCancellation()`。外部 `Task` 被取消时，调用方会收到 `CancellationError`。
 
-如果已有内存中的 `LyricsDocument`，可调用同步方法 `pipeline.process(document, sideTracks: ...)` 直接执行第 2 至第 7 阶段（结果的 `detectedFormat` 为 `nil`）。
+如果已有内存中的 `LyricsDocument`，可调用同步方法 `pipeline.process(document, sideTracks: ...)` 直接执行第 2 至第 8 阶段（结果的 `detectedFormat` 为 `nil`）。
 
 ### 解析阶段选项与独立调用
 
@@ -285,6 +286,10 @@ let document = try decoder.decode(ttmlData)
 - **启发式角色推断（默认全部关闭）**：
   - `inferSpeakerDuet`：检测全文档中至少 2 个不同的非制作人员说话人前缀（如 `男：`/`女：`/`合：`），映射到 `v1`/`v2` 与 `isDuet`，删除独立标签行（原因 `.standaloneSpeakerLabel`）。若文档已有 `agent` 或 `isDuet` 标记，则不覆盖。
   - `inferBracketBackground`：将行内圆括号片段拆分到 `LyricGroup.background`，并同步尝试拆分已有译文末尾的括号内容。忽略单个汉字或非人声提示（如“间奏”、“Solo”）。
+    - 同时处理左右括号分处相邻两行的情况（如 `(Ooh, ooh` 与 `ooh, ooh)`）：去掉括号，将两行合并为一条背景行，保留逐字时间，并按语言拼接译文与音译。每个 `LyricGroup` 只有一个背景位置，因此合并为一条而不是两条。
+    - 背景行挂到左括号前的同行文本；左括号位于行首时挂到前一主行。没有前一主行，或其背景位置已被占用时，成为独立的 `isBackground` 组。
+    - 仅在两行声部相同、各自只含半个括号且右括号位于行尾时触发。两行之间，或与前一主行之间静默超过 4 秒时保留原文，避免主行在间奏中一直高亮。
+    - 单独调用 `LyricsCleaner.clean` 后再用 `LyricsTrackMerger` 合并译文时，跨行括号已经合并，第二行译文可能错配；此时应先合并副轨，或直接使用 `LyricsPipeline`。
   - `inferBracketDuet`：将整行由圆括号包裹且未标注 `agent` 的非背景行标为 `isDuet = true`、`agent = "v2"`。
 
 ### 副轨合并机制
@@ -395,7 +400,7 @@ if !exported.isLossless {
 | `truncateLongInterludes` | `Bool` | `true` | `false` | 截断开放逐行歌词在长间奏前的结束时间 |
 | `interludeThreshold` | `Double` | `4.0` | `4.0` | 触发间奏截断的额外静默阈值（秒），钳位 `>= 1.0` |
 | `inferSpeakerDuet` | `Bool` | `false` | `false` | 从多说话人前缀推断对唱（需 >= 2 个不同说话人） |
-| `inferBracketBackground` | `Bool` | `false` | `false` | 将行内圆括号子句拆分为 `background` |
+| `inferBracketBackground` | `Bool` | `false` | `false` | 将行内或跨相邻两行的圆括号子句转为 `background` |
 | `inferBracketDuet` | `Bool` | `false` | `false` | 将整行圆括号标记为 `isDuet = true` |
 
 ### `LyricsTrackMergeOptions`

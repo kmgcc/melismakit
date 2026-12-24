@@ -364,6 +364,135 @@ final class RepairAndCleanPipelineTests: XCTestCase {
         XCTAssertFalse(bracketRes.document.groups[4].main.isDuet)
     }
 
+    // MARK: - Clean: Round Brackets Split Across Two Lines
+
+    private var splitBracketConfiguration: LyricsPipelineConfiguration {
+        var config = LyricsPipelineConfiguration.playback
+        config.clean.inferBracketBackground = true
+        return config
+    }
+
+    func testSplitBracketLinesJoinIntoOneBackgroundUnderPrecedingLine() throws {
+        let lrc = """
+        [00:10.00]Paper lanterns on the water
+        [00:13.00](Drifting, drifting
+        [00:16.00]Drifting, drifting）
+        [00:19.00]Nobody calls them home
+        """
+        let result = try LyricsPipeline(splitBracketConfiguration).process(lrc)
+        let groups = result.document.groups
+        XCTAssertEqual(groups.map(\.main.text), ["Paper lanterns on the water", "Nobody calls them home"])
+        let background = try XCTUnwrap(groups[0].background)
+        XCTAssertTrue(background.isBackground)
+        XCTAssertEqual(background.text, "Drifting, drifting Drifting, drifting")
+        XCTAssertEqual(background.range, LyricRange(start: 13, end: 19))
+        XCTAssertEqual(groups[0].main.range, LyricRange(start: 10, end: 19))
+        XCTAssertEqual(result.cleanReport.inferredBackgroundLineCount, 1)
+        // Joining two line-timed lines must not turn the song into a word-timed one.
+        XCTAssertEqual(result.document.effectiveTimingMode, .line)
+
+        let untouched = try LyricsPipeline(.playback).process(lrc)
+        XCTAssertEqual(untouched.document.groups.count, 4)
+        XCTAssertEqual(untouched.document.groups[1].main.text, "(Drifting, drifting")
+    }
+
+    func testSplitBracketKeepsWordTimingFromBothLines() throws {
+        let yrc = """
+        [1000,2000](1000,1000,0)Lead (2000,1000,0)line
+        [3000,2000](3000,1000,0)(Soft (4000,1000,0)echo
+        [5000,2000](5000,1000,0)fading (6000,1000,0)out)
+        [7000,1000](7000,1000,0)Next
+        """
+        let document = try LyricsPipeline(splitBracketConfiguration).process(yrc).document
+        XCTAssertEqual(document.groups.count, 2)
+        let background = try XCTUnwrap(document.groups[0].background)
+        XCTAssertTrue(background.isWordTimed)
+        XCTAssertEqual(background.words.map(\.text), ["Soft ", "echo ", "fading ", "out"])
+        XCTAssertEqual(background.words.map(\.range.start), [3, 4, 5, 6])
+    }
+
+    func testSplitBracketOpeningMidLineKeepsLeadText() throws {
+        let yrc = """
+        [1000,3000](1000,1000,0)Hold (2000,1000,0)on (3000,1000,0)(hold
+        [4000,2000](4000,1000,0)on (5000,1000,0)tight)
+        """
+        let document = try LyricsPipeline(splitBracketConfiguration).process(yrc).document
+        XCTAssertEqual(document.groups.count, 1)
+        XCTAssertEqual(document.groups[0].main.text, "Hold on")
+        XCTAssertEqual(document.groups[0].background?.text, "hold on tight")
+        XCTAssertEqual(document.groups[0].background?.range, LyricRange(start: 3, end: 6))
+    }
+
+    func testSplitBracketJoinsTranslationsWithoutShiftingLaterLines() throws {
+        let lrc = """
+        [00:10.00]Paper lanterns
+        [00:13.00](Drifting away
+        [00:16.00]Drifting home)
+        [00:19.00]Nobody calls
+        """
+        for (opening, closing) in [("（漂远", "漂回家）"), ("漂远", "漂回家")] {
+            let side = LyricsSideTrackInput(
+                source: .text("[00:10.00]纸灯笼\n[00:13.00]\(opening)\n[00:16.00]\(closing)\n[00:19.00]无人呼唤"),
+                mergeOptions: LyricsTrackMergeOptions(role: .translation, language: "zh-Hans")
+            )
+            let result = try LyricsPipeline(splitBracketConfiguration).process(lrc, sideTracks: [side])
+            let groups = result.document.groups
+            XCTAssertEqual(result.mergeReports[0].matchedCount, 4)
+            XCTAssertEqual(groups.map { $0.main.translations.map(\.text) }, [["纸灯笼"], ["无人呼唤"]])
+            XCTAssertEqual(groups[0].background?.translations.map(\.text), ["漂远 漂回家"])
+        }
+    }
+
+    func testSplitBracketAtSongEndGetsAnEstimatedEnd() throws {
+        let document = try LyricsPipeline(splitBracketConfiguration)
+            .process("[00:10.00]Lead\n[00:13.00](Fading\n[00:16.00]out)").document
+        let background = try XCTUnwrap(document.groups[0].background)
+        XCTAssertEqual(background.range, LyricRange(start: 13, end: 21))
+        XCTAssertTrue(background.isEndEstimated)
+        XCTAssertNil(document.reliableLyricEndTime)
+    }
+
+    func testSplitBracketWithoutFreeLeadLineBecomesStandaloneBackground() throws {
+        let lrc = """
+        [00:01.00](Ooh
+        [00:03.00]ooh)
+        [00:05.00]Lead (echo)
+        [00:08.00](Aah
+        [00:10.00]aah)
+        [00:12.00]Next
+        """
+        let groups = try LyricsPipeline(splitBracketConfiguration).process(lrc).document.groups
+        XCTAssertEqual(groups.map(\.main.text), ["Ooh ooh", "Lead", "Aah aah", "Next"])
+        XCTAssertEqual(groups.map(\.main.isBackground), [true, false, true, false])
+        XCTAssertEqual(groups[1].background?.text, "echo")
+    }
+
+    func testSplitBracketGuardrailsLeaveUnrelatedLinesAlone() throws {
+        let cases = [
+            // No closing bracket on the next line, or more text after it.
+            "[00:10.00]Lead\n[00:13.00](Open\n[00:16.00]Never closed\n[00:19.00]Next",
+            "[00:10.00]Lead\n[00:13.00](Open\n[00:16.00]closed) and more\n[00:19.00]Next",
+            // The closing bracket is two lines away.
+            "[00:10.00]Lead\n[00:13.00](One\n[00:16.00]two\n[00:19.00]three)\n[00:22.00]Next",
+            // Emoticons.
+            "[00:10.00]Sad :(\n[00:13.00]Happy :)\n[00:16.00]Next",
+        ]
+        for lrc in cases {
+            let result = try LyricsPipeline(splitBracketConfiguration).process(lrc)
+            let plain = try LyricsPipeline(.playback).process(lrc)
+            XCTAssertEqual(result.document, plain.document, lrc)
+        }
+
+        // A lead line must not stay lit through an interlude to reach its background.
+        let afterInterlude = """
+        [1000,2000](1000,2000,0)Lead
+        [9000,1000](9000,1000,0)(Ooh
+        [10000,1000](10000,1000,0)ooh)
+        """
+        let groups = try LyricsPipeline(splitBracketConfiguration).process(afterInterlude).document.groups
+        XCTAssertEqual(groups.map(\.main.text), ["Lead", "(Ooh", "ooh)"])
+    }
+
     // MARK: - Pipeline Presets Matrix
 
     func testPipelinePresetsRawStandardPlaybackMatrix() throws {

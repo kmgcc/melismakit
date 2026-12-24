@@ -30,7 +30,8 @@ public struct LyricsCleanOptions: Equatable, Hashable, Sendable {
 
     /// Heuristically infer duet parts from multi-speaker prefixes (requires >= 2 distinct non-credit speakers).
     public var inferSpeakerDuet: Bool
-    /// Heuristically split inline round-bracket clauses into `LyricGroup.background`.
+    /// Heuristically move round-bracket vocals into `LyricGroup.background`: inline clauses, and
+    /// clauses whose opening and closing brackets sit on two adjacent lines.
     public var inferBracketBackground: Bool
     /// Heuristically mark whole-line round-bracket lines as duet (`isDuet = true`).
     public var inferBracketDuet: Bool
@@ -153,6 +154,7 @@ public struct LyricsCleaner: Sendable {
             truncateLongInterludes(&doc, threshold: options.interludeThreshold, report: &report)
         }
         cleanPhaseB(&doc, options: options, report: &report)
+        cleanPhaseC(&doc, options: options, report: &report)
         return (doc, report)
     }
 
@@ -276,6 +278,19 @@ public struct LyricsCleaner: Sendable {
         )
         document.groups = inferred.groups
         report.inferredDuetLineCount += inferred.inferredDuetCount
+        report.inferredBackgroundLineCount += inferred.inferredBackgroundCount
+    }
+
+    /// Phase C: joins round brackets split across two lines into one background line.
+    /// Runs after side tracks are merged, while each source line can still be matched by its own time.
+    internal func cleanPhaseC(
+        _ document: inout LyricsDocument,
+        options: LyricsCleanOptions,
+        report: inout LyricsCleanReport
+    ) {
+        guard options.inferBracketBackground else { return }
+        let inferred = RoleInference.applySplitBracketBackground(to: document.groups)
+        document.groups = inferred.groups
         report.inferredBackgroundLineCount += inferred.inferredBackgroundCount
     }
 }
