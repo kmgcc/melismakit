@@ -21,6 +21,7 @@ internal enum LRCParser {
 
             parseLine(trimmed, appendingTo: &groups)
         }
+        markSingleTimedWords(in: &groups)
 
         metadata[LyricsMetadataKey.sourceFormat] = [LyricsFormat.lrc.rawValue]
         return LyricsDocument(
@@ -30,6 +31,38 @@ internal enum LRCParser {
             declaredTimingMode: nil,
             metadata: metadata
         )
+    }
+
+    /// `[t1]Yeah[t2]` is a whole line in line-timed lyrics but a timed word in word-timed ones, and
+    /// only the rest of the file tells which. The file counts as word-timed when its word-timed lines
+    /// are at least as many as its single-span phrases.
+    ///
+    /// Lines without an authored end are never marked, nor are lines sharing an earlier line's
+    /// timestamp: those are usually its translation or romanization.
+    private static func markSingleTimedWords(in groups: inout [LyricGroup]) {
+        var starts = Set<Double>()
+        var candidates: [Int] = []
+        var wordTimedCount = 0
+        var phraseCount = 0
+        for (index, group) in groups.enumerated() {
+            let line = group.main
+            let isFirstAtStart = starts.insert(line.range.start).inserted
+            if line.isWordTimed {
+                wordTimedCount += 1
+            } else if isFirstAtStart, line.words.count == 1, let end = line.range.end,
+                      end > line.range.start, end <= LyricsTimestamp.latestPlausibleTime {
+                candidates.append(index)
+                if !isSingleWord(line.text) { phraseCount += 1 }
+            }
+        }
+        guard wordTimedCount > 0, wordTimedCount >= phraseCount else { return }
+        for index in candidates {
+            groups[index].main.isWordTimed = true
+        }
+    }
+
+    private static func isSingleWord(_ text: String) -> Bool {
+        !text.contains(where: \.isWhitespace) && text.unicodeScalars.count(where: LyricsScript.isCJK) <= 2
     }
 
     private struct TagSegment {

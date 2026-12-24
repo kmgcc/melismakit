@@ -59,6 +59,8 @@ import MelismaFormats
 
 说明：`.lrc` 的 `supportsWordTiming` 为 `false`，表示标准 LRC 语法本身不保证逐字语义；但 `LRCParser` 在遇到行内方括号逐字语法（如 `[00:10.00]Hel[00:10.30]lo[00:11.00]`）时仍会解析出带词级时间范围的 `LyricWord` 并将该行 `isWordTimed` 设为 `true`。
 
+只有一段文字的行（如 `[00:03.00]Yeah[00:04.00]`）单看语法无法区分逐字与逐行，由整份文件决定：逐字行数不少于“一段多词”的行数时视为逐字歌词，这类行也标记 `isWordTimed = true`。没有明确结尾的行，以及与前面某行起点相同的行（通常是译文或音译）不标记。
+
 需要手动检测格式或判断文本是否包含时间标签时，可直接调用 `LyricsFormatDetector`：
 
 ```swift
@@ -119,7 +121,7 @@ let result = try LyricsConverter.convert(fileData, to: .lrcA2)
 
 `LyricsConverter` 的默认管线配置是 `LyricsPipelineConfiguration.standard`，与播放器管线 `LyricsPipeline` 的默认配置（`.playback`）不同：
 
-- `.standard` 执行确定性的结构与时间修复（应用 `[offset:]`、钳位异常时间、修复重叠、补全中间开放行结束时间、清理首尾空白并按时间排序、挂载独立背景行），但**不删除**作词作曲制作人员行、片头 `歌名 - 歌手` 行或纯音乐占位行，也不截断长间奏。格式转换工具默认应当保留原文行。
+- `.standard` 执行确定性的结构与时间修复（应用 `[offset:]`、处理异常时间、修复行内重叠、补全中间开放行结束时间、清理首尾空白并按时间排序、挂载独立背景行），但**不删除**作词作曲制作人员行、片头 `歌名 - 歌手` 行或纯音乐占位行，也不截断长间奏。格式转换工具默认应当保留原文行。
 - 需要零修改的原始解析结果时，传入 `configuration: .raw`。
 - 需要面向播放器展示的清洗（折叠双语、剥离制作人员信息、清除纯音乐占位、截断开放行长间奏）时，显式传入 `configuration: .playback`。
 
@@ -166,16 +168,17 @@ func convertToFormattedTTML(
 | `document` | `LyricsDocument` | 管线处理完成、导出前的中间文档 |
 | `diagnostics` | `[LyricsExportDiagnostic]` | 导出阶段产生的有损转换或自动闭合诊断列表 |
 | `isLossless` | `Bool` | `diagnostics.isEmpty` 的简写，表示导出未触发任何有损诊断 |
-| `pipelineResult` | `LyricsPipelineResult` | 完整管线输出，含 `repairReport`、`cleanReport`、`mergeReports` |
+| `content` | `LyricsContent` | 歌词、纯音乐占位或空结果，保存 `text` 前应先检查 |
+| `pipelineResult` | `LyricsPipelineResult` | 完整管线输出，含 `repairReport`、`cleanReport`、`mergeReports`、`skippedSideTracks` |
 | `exportResult` | `LyricsExportResult` | 完整导出输出 |
 
 ## 播放器完整管线处理
 
 播放器需要结构化文档 `LyricsDocument`（供引擎同步或 UI 渲染）以及各阶段的审计报告时，使用 `LyricsPipeline`。它按固定的 8 阶段因果顺序编排解析、修复、清洗与副轨合并：
 
-1. **解析主轨与全部副轨**：通过 `LyricsParser` 解析输入文本/字节及 `sideTracks`。
+1. **解析主轨与全部副轨**：通过 `LyricsParser` 解析输入文本/字节及 `sideTracks`。副轨无法解析时略去该轨并记入 `skippedSideTracks`，主歌词照常处理；只有主轨解析失败才抛出错误。
 2. **修复阶段 A**：应用 `[offset:]`、钳位非有限或负值时间、清理首尾空白并转移词首空格、按起始时间稳定排序。此阶段刻意保留开放行标记（`range.isOpen == true`），供后续间奏截断判断。
-3. **清洗阶段 A**：双语同时间戳行折叠、制作人员/版权/片头标题行剥离、纯音乐占位检测与清除、多说话人对唱前缀推断。
+3. **清洗阶段 A**：同时间戳译文与音译折叠、制作人员/版权/片头标题行剥离、纯音乐占位检测与清除、多说话人对唱前缀推断。
 4. **间奏截断与修复阶段 B**：对仍处于 `isOpen` 状态的逐行歌词执行长间奏截断；随后闭合剩余开放行与开放词、裁剪时间重叠、扩展闭合行边界覆盖可见词、将独立背景人声行挂载到前一行 `LyricGroup.background`。
 5. **清洗阶段 B**：行内括号背景人声拆分与整行圆括号对唱推断。
 6. **副轨合并**：通过 `LyricsTrackMerger` 将翻译与音译文档按 5 级容差打分 1 对 1 挂载到主文档。
@@ -237,6 +240,27 @@ func loadLyricsForPlayer(
 
 如果已有内存中的 `LyricsDocument`，可调用同步方法 `pipeline.process(document, sideTracks: ...)` 直接执行第 2 至第 8 阶段（结果的 `detectedFormat` 为 `nil`）。
 
+### 读取结果：`content` 与 `skippedSideTracks`
+
+用 `result.content` 取得歌词。它把三种结果放进一个枚举，编译器会要求处理每一种，不会把纯音乐占位或空文档当成歌词：
+
+```swift
+switch result.content {
+case .lyrics(let document):
+    show(document)
+case .instrumentalPlaceholder:
+    showInstrumental()
+case .empty:
+    showNoLyrics()
+}
+
+for skipped in result.skippedSideTracks {
+    print("第 \(skipped.index) 条副轨（\(skipped.role.rawValue)）未使用：\(skipped.error.localizedDescription)")
+}
+```
+
+`result.document` 与 `result.cleanReport.isInstrumentalPlaceholder` 仍然可用。`mergeReports` 与传入的 `sideTracks` 一一对应，被略去的副轨对应一份全为 0 的报告。
+
 ### 解析阶段选项与独立调用
 
 需要绕过管线仅执行原始解析时，直接实例化 `LyricsParser()`：
@@ -271,18 +295,27 @@ let document = try decoder.decode(ttmlData)
 `LyricsRepairer` 对文档执行确定性、幂等的结构与时间修复，返回 `(document: LyricsDocument, report: LyricsRepairReport)`：
 
 - **应用 `[offset:]`**：读取 `document.metadata[LyricsMetadataKey.offset]`（单位毫秒，正值使歌词提前），平移所有主行、背景行、词、注音与逐字副层时间（负值钳位到 `0`），并移除该 metadata 键以保证重复调用幂等。若上游已预偏移时间戳，将 `applyOffsetMetadata` 设为 `false`。
-- **闭合开放行**：对 `range.isOpen == true` 的行，优先闭合到下一条非背景主行的起点；末行若存在 `document.mediaDuration` 则闭合到曲目时长，否则使用 `fallbackLastLineDuration`（默认 `nil`，即保持末行开放）。所有由修复器补全结束时间的行都会标记 `isEndEstimated = true`，避免 `LyricsDocument.reliableLyricEndTime` 将估算值误判为真实结束点。
-- **修复重叠**：裁剪同一行内相邻可见词的重叠；对同一声部（相同 `agent` 与 `isDuet`）的逐字行，裁剪跨入下一主行起点的末词。不同歌手交替进入不被视为重叠错误。
+- **处理异常时间**：负值与非有限时间钳位到 `0`，倒置区间修正为零时长。晚于 100 小时的时间视为损坏（如 `[9000000000000000:00.00]`）：起点损坏的行会被丢弃并计入 `droppedImplausibleLineCount`，结尾损坏的行按没有结尾处理。所有行都损坏时保留原文。
+- **闭合开放行**：对 `range.isOpen == true` 的行，优先闭合到下一条非背景主行的起点；末行若存在 `document.mediaDuration` 则闭合到曲目时长，否则使用 `fallbackLastLineDuration`（默认 `nil`，即保持末行开放）。逐字行没有结尾的末词按文本长度估算：每个音节或中日韩字符 0.35 秒，不短于 `fallbackLastWordDuration`、不超过 3 秒，也不越过下一主行起点。所有由修复器补全结束时间的行都会标记 `isEndEstimated = true`，避免 `LyricsDocument.reliableLyricEndTime` 将估算值误判为真实结束点。
+- **修复重叠**：默认裁剪两类重叠，即同一行内相邻可见词的重叠，以及估算结尾（`isEndEstimated`）越过同一声部（相同 `agent` 与 `isDuet`）下一主行起点的部分。
+  - 格式自带的词尾默认保留，即使它延续到下一行。YRC、QRC、LYS、LRC-A2 等格式明确写出每个词唱多久，这种重叠通常是延长音。
+  - 需要各行互不重叠时，设置 `clipAuthoredTails = true`，会在同一声部下一主行起点处截断这些词尾。不同歌手交替进入不被视为重叠。
 - **空白规范化与背景挂载**：移除首尾空白词，将词首水平空格并入前词末尾以保持拼接文本不变，丢弃空行；将独立的 `isBackground == true` 组挂载到紧邻前一个主组的 `background` 上。
 
 ### 清洗阶段行为与报告
 
 `LyricsCleaner` 执行语义清洗与启发式角色推断，所有删行操作均记录在 `LyricsCleanReport.removedLines`（每条为 `LyricsRemovedLineRecord`，含 `originalIndex`、`startTime`、`text` 与 `reason: LyricsLineRemovalReason`）：
 
-- **双语同时间戳折叠（`foldPairedBilingualLines`）**：将 LRC 中共享精确毫秒时间戳的成对行合并为主行 + `translations` 层。为避免误伤普通多声部歌词，仅在全部满足以下条件时触发：无任何时间戳出现 3 行及以上；成对时间戳至少 2 组且占全部去重时间戳的 50% 以上；成对行均无背景行、对唱标记、说话人前缀、已存在译文或逐字译文。
+- **同时间戳折叠（`foldPairedBilingualLines`）**：将 LRC 中共享精确毫秒时间戳的行合并为主行与附加层。
+  - 两行合并为主行 + `translations`。为避免误伤普通多声部歌词，仅在全部满足以下条件时触发：成组时间戳至少 2 组且占全部去重时间戳的 50% 以上；组内各行均无背景行、对唱标记、说话人前缀、已存在译文或逐字译文。
+  - 三行识别为原文、音译、译文（后两行顺序不限，整份文件须一致），合并为主行 + `romanizations` + `translations`，音译可以是逐字的。除上述条件外，还要求至少 2 组的原文为中文、日文或韩文，并综合这些组判断：其中一列读起来像罗马音而另一列明显不像，音节数与原文相称，且随原文变化（反复的“la la la”不算）。
+  - 三行组合无法确认，或任一时间戳达到 4 行时，整份文件保持原样。
 - **制作人员与版权行剥离（`stripCreditLines`）**：结合 `document.metadata` 及外部传入的 `trackTitleHint` / `trackArtistHint`，识别片头 `歌名 - 歌手`（原因 `.introTitleHeader`）、前部连续制作人员块（前 25 行内）、正文版权/平台水印与末尾连续制作人员块（最多回扫 10 行，原因 `.creditLine`）。
-- **纯音乐占位检测（`detectInstrumentalPlaceholder` / `dropInstrumentalPlaceholder`）**：当文档仅含 1–2 行非空文本且匹配内置占位文本（如“纯音乐，请欣赏”、“Instrumental”）时，设置 `report.isInstrumentalPlaceholder = true`；开启 `dropInstrumentalPlaceholder` 时清空 `document.groups`（不抛出错误），并将移除记录标为 `.instrumentalPlaceholder`。
-- **长间奏截断（`truncateLongInterludes`）**：仅作用于开放的逐行歌词（`range.isOpen && !isWordTimed && !isBackground`），不修改原文已闭合的行。按字数/词数估算演唱时长（范围 2.5–8.0 秒）；当距离下一主行起点超过“估算时长 + `interludeThreshold`”时，截断结束时间并标记 `isEndEstimated = true`。
+  - 声部标签（`主唱：…`、`歌手甲：…`、`和声：…`、`Chorus: …` 等）位于歌词之间时保留；与其他制作人员行相连，或位于片头、片尾时仍会移除。`和声编写`、`人声录制` 等制作分工不受影响。
+  - 平台声明一并移除，原因同为 `.creditLine`：AI 生成或翻译说明（`本歌词由…AI生成`）、免责说明（`歌词仅供参考`）、推广语（`10亿现金激励，千亿流量扶持！`）、来源声明（`本歌曲来自〖网易音乐人〗`）与联系邮箱（`合作：name＠example.com`）。来源声明须以 `本歌曲`、`该作品` 一类称呼开头，且来源是音乐平台或整体括在 `〖〗`、`【】` 内；含“来自”的普通歌词不受影响。单独一行 `仅供参考` 也可能是歌词，按声部标签的位置规则处理。
+  - 用 `creditRules` 增减关键词与声明，见 [`LyricsCreditRules`](#lyricscreditrules)。
+- **纯音乐占位检测（`detectInstrumentalPlaceholder` / `dropInstrumentalPlaceholder`）**：当文档仅含 1–2 行非空文本且匹配内置占位文本（如“纯音乐，请欣赏”、“Instrumental”）时，设置 `report.isInstrumentalPlaceholder = true`，`content` 随之为 `.instrumentalPlaceholder`；开启 `dropInstrumentalPlaceholder` 时清空 `document.groups`（不抛出错误），并将移除记录标为 `.instrumentalPlaceholder`。
+- **长间奏截断（`truncateLongInterludes`）**：仅作用于开放的逐行歌词（`range.isOpen && !isWordTimed && !isBackground`），不修改原文已闭合的行。按中日韩字符数或词数估算演唱时长（范围 2.5–8.0 秒）；当距离下一主行起点超过“估算时长 + `interludeThreshold`”时，截断结束时间并标记 `isEndEstimated = true`。
 - **启发式角色推断（默认全部关闭）**：
   - `inferSpeakerDuet`：检测全文档中至少 2 个不同的非制作人员说话人前缀（如 `男：`/`女：`/`合：`），映射到 `v1`/`v2` 与 `isDuet`，删除独立标签行（原因 `.standaloneSpeakerLabel`）。若文档已有 `agent` 或 `isDuet` 标记，则不覆盖。
   - `inferBracketBackground`：将行内圆括号片段拆分到 `LyricGroup.background`，并同步尝试拆分已有译文末尾的括号内容。忽略单个汉字或非人声提示（如“间奏”、“Solo”）。
@@ -349,7 +382,7 @@ if !exported.isLossless {
 标准 LRC 行没有原生结束时间戳，解析后所有行的 `range.end` 均为 `nil`（`range.isOpen == true`）。即使使用 `LyricsConverter` 的默认 `.standard` 配置：
 
 1. `LyricsRepairer` 会将前面各行闭合到下一行的起点，但当 `document.mediaDuration == nil` 且 `fallbackLastLineDuration == nil`（默认）时，**最后一行会刻意保持开放**以保留原始语义。
-2. TTML 规范要求每个非空 `<p>` 都必须有有限的 `end` 或 `dur`。因此 `TTMLExporter` 在不修改调用方原文档的前提下，会对内部副本上的开放行自动补全结束时间（优先下一主行起点，其次 `mediaDuration`，最后回退为 `start + 4.0` 秒），并记录 `.openLineAutoClosed`。
+2. TTML 规范要求每个非空 `<p>` 都必须有有限的 `end` 或 `dur`。因此 `TTMLExporter` 在不修改调用方原文档的前提下，会对内部副本上的开放行自动补全结束时间（优先下一主行起点，其次 `mediaDuration`，最后按文本长度估算 2.5–8.0 秒），并记录 `.openLineAutoClosed`。
 
 因此，LRC 转 TTML 后看到 `isLossless == false` 且仅包含 `kind == .openLineAutoClosed` 属于预期行为。若在导出前为文档设置真实的 `document.mediaDuration` 并在修复阶段闭合末行，可消除该诊断。
 
@@ -376,11 +409,12 @@ if !exported.isLossless {
 | 属性 | 类型 | `.standard` 默认值 | `.none` | 说明 |
 |---|---|---|---|---|
 | `applyOffsetMetadata` | `Bool` | `true` | `false` | 应用并消费 `metadata["offset"]`（毫秒，正值提前） |
-| `sanitizeTimingBounds` | `Bool` | `true` | `false` | 钳位负值/非有限时间、修正倒置区间、扩展闭合行覆盖可见词 |
-| `fixOverlaps` | `Bool` | `true` | `false` | 裁剪相邻词重叠及同声部跨行末词 |
+| `sanitizeTimingBounds` | `Bool` | `true` | `false` | 钳位负值/非有限时间、处理晚于 100 小时的损坏时间、修正倒置区间、扩展闭合行覆盖可见词 |
+| `fixOverlaps` | `Bool` | `true` | `false` | 裁剪行内相邻词重叠，以及越过同声部下一行的估算结尾；下一个词的起点不晚于当前词时，当前词保留原时长 |
+| `clipAuthoredTails` | `Bool` | `false` | `false` | 开启 `fixOverlaps` 时，连同格式自带、延续到同声部下一行的词尾一起裁剪 |
 | `closeOpenLines` | `Bool` | `true` | `false` | 闭合开放行与逐字行内的开放词，闭合行标记 `isEndEstimated = true` |
 | `fallbackLastLineDuration` | `Double?` | `nil` | `nil` | `mediaDuration == nil` 时开放末行的兜底时长（秒）；`nil` 保持末行开放 |
-| `fallbackLastWordDuration` | `Double` | `0.5` | `0.5` | 逐字行开放末词兜底时长（秒），钳位 `>= 0.1` |
+| `fallbackLastWordDuration` | `Double` | `0.5` | `0.5` | 逐字行开放末词的最短时长（秒），钳位 `>= 0.1`；较长的词按音节估算 |
 | `normalizeWhitespace` | `Bool` | `true` | `false` | 清理首尾空白、转移词首空格、丢弃空行 |
 | `attachBackgroundLines` | `Bool` | `true` | `false` | 将独立背景人声行挂载到前一行 `background` |
 | `sortChronologically` | `Bool` | `true` | `false` | 按 `main.range.start` 稳定升序排序 |
@@ -390,9 +424,10 @@ if !exported.isLossless {
 
 | 属性 | 类型 | `.playback` 默认值 | `.none` | 说明 |
 |---|---|---|---|---|
-| `foldPairedBilingualLines` | `Bool` | `true` | `false` | 折叠同时间戳双语行 |
+| `foldPairedBilingualLines` | `Bool` | `true` | `false` | 折叠同时间戳的译文，以及原文、音译、译文三行组合 |
 | `pairedBilingualTranslationLanguage` | `String` | `""` | `""` | 折叠后译文层的语言标签 |
-| `stripCreditLines` | `Bool` | `true` | `false` | 剥离制作人员、版权水印与片头标题行 |
+| `stripCreditLines` | `Bool` | `true` | `false` | 剥离制作人员、版权水印、平台声明与片头标题行 |
+| `creditRules` | `LyricsCreditRules` | `.standard` | `.standard` | 增减 `stripCreditLines` 使用的关键词与声明 |
 | `trackTitleHint` | `String?` | `nil` | `nil` | 外部曲目标题提示，与 `metadata["title"]` 联合判定片头行 |
 | `trackArtistHint` | `String?` | `nil` | `nil` | 外部艺人提示，与 `metadata["artist"]` 联合判定片头行 |
 | `detectInstrumentalPlaceholder` | `Bool` | `true` | `false` | 检测纯音乐占位歌词并标记 `isInstrumentalPlaceholder` |
@@ -403,6 +438,26 @@ if !exported.isLossless {
 | `inferBracketBackground` | `Bool` | `false` | `false` | 将行内或跨相邻两行的圆括号子句转为 `background` |
 | `inferBracketDuet` | `Bool` | `false` | `false` | 将整行圆括号标记为 `isDuet = true` |
 
+### `LyricsCreditRules`
+
+仅在 `stripCreditLines` 开启时生效。关键词与短语忽略大小写、全半角、空格和标点。
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `additionalKeywords` | `[String]` | `[]` | 额外的制作人员标签。`编舞` 会移除 `编舞：某某`、`编舞指导：某某` 与单独一行 `编舞`，在歌曲任何位置都生效；单字关键词须与整个标签相同 |
+| `excludedKeywords` | `[String]` | `[]` | 停用的内置关键词。排除 `和声` 后保留 `和声：啦啦啦`，`和声编写：某某` 仍会移除；`@`、`Studio` 等水印关键词同样可以排除 |
+| `removePlatformNotices` | `Bool` | `true` | 是否移除内置识别的平台声明 |
+| `additionalNoticePhrases` | `[String]` | `[]` | 额外的声明文字，包含任一短语的行会被移除 |
+| `additionalNoticePatterns` | `[String]` | `[]` | 额外的声明规则，为不区分大小写的 ICU 正则表达式；无效的表达式会被忽略 |
+
+```swift
+var config = LyricsPipelineConfiguration.playback
+config.clean.creditRules.additionalKeywords = ["编舞"]
+config.clean.creditRules.excludedKeywords = ["和声"]
+config.clean.creditRules.additionalNoticePhrases = ["欢迎加入歌友会"]
+config.clean.creditRules.additionalNoticePatterns = [#"QQ群\s*\d+"#]
+```
+
 ### `LyricsTrackMergeOptions`
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -410,7 +465,8 @@ if !exported.isLossless {
 | `role` | `LyricsTrackRole` | 必填 | `.translation` 或 `.romanization` |
 | `language` | `String` | `""` | 合并后层的语言标签 |
 | `applyOffsetMetadata` | `Bool` | `true` | 合并前先应用副轨自身的 `[offset:]` |
-| `stripCreditLines` | `Bool` | `true` | 过滤副轨中的制作人员与版权行 |
+| `stripCreditLines` | `Bool` | `true` | 过滤副轨中的制作人员、版权行与平台声明 |
+| `creditRules` | `LyricsCreditRules` | `.standard` | 副轨使用的关键词与声明；通过 `LyricsPipeline` 合并时，`.standard` 会沿用清洗选项中的 `creditRules` |
 | `ignoreCommentLines` | `Bool` | `true` | 跳过 `//` 开头的翻译注释行 |
 | `exactTolerance` | `Double` | `0.02` | 第 1 级精确匹配容差（秒），钳位 `>= 0` |
 | `earlyTolerance` | `Double` | `0.8` | 第 2 级常规提前容差（秒），钳位 `>= 0` |
@@ -464,15 +520,19 @@ if !exported.isLossless {
 
 ### 纯音乐文件没有抛出错误，但 `groups` 为空
 
-在 `.playback` 配置下，`LyricsCleaner` 检测到纯音乐占位行（如“纯音乐，请欣赏”）且 `dropInstrumentalPlaceholder == true` 时，会清空 `document.groups` 并设置 `result.cleanReport.isInstrumentalPlaceholder = true`，不会抛出 `.emptyLyrics`。播放器应先检查 `cleanReport.isInstrumentalPlaceholder` 再决定是否显示纯音乐状态。
+在 `.playback` 配置下，`LyricsCleaner` 检测到纯音乐占位行（如“纯音乐，请欣赏”）且 `dropInstrumentalPlaceholder == true` 时，会清空 `document.groups` 并设置 `result.cleanReport.isInstrumentalPlaceholder = true`，不会抛出 `.emptyLyrics`。读取 `result.content` 即可区分：占位歌词为 `.instrumentalPlaceholder`，清洗后没有剩余歌词为 `.empty`。
+
+### 译文或音译没有出现在结果中
+
+检查 `result.skippedSideTracks`。副轨没有时间轴、编码无法识别或格式未知时会被略去，其中的 `error` 说明原因。
 
 ### 转换后歌词整体提前或延后了几百毫秒
 
 检查源 LRC 是否包含 `[offset:...]` 标签。默认 `.standard` 与 `.playback` 都会应用 `[offset:]` 并移除该键。如果上游服务已经提前按 `[offset:]` 平移过时间戳却仍保留了原标签，再次应用会导致双重偏移；此时将 `repair.applyOffsetMetadata` 设为 `false`。
 
-### 同时间戳双语 LRC 没有折叠为译文层
+### 同时间戳的译文或音译没有折叠
 
-`BilingualLineFolder` 要求成对行至少占全部去重时间戳的 50% 且至少 2 对，且不能有任何时间戳出现 3 行以上。如果文件中混入了三行同时间戳（如原文 + 译文 + 音译）或只有极少数几行带译文，折叠不会触发；此类文件应拆分为独立 `LyricsSideTrackInput` 合并，或手动检查输入格式。
+成组的行须至少有 2 组，并占全部去重时间戳的 50%。三行组合还要求原文为中文、日文或韩文，且音译能与译文明确区分；俄文等其他文字的转写、只有个别行带三行的文件不会折叠。此类文件应拆分为独立 `LyricsSideTrackInput` 合并。
 
 ### W3C 标准 TTML 解析后时间戳全错
 

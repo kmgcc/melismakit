@@ -584,7 +584,13 @@ final class RepairAndCleanPipelineTests: XCTestCase {
             group("solo", 3, 6), group("guest", 4, 9), group("solo", 5, 8, duet: true),
             group("guest", 7, 8), group("solo", 9, 10),
         ])
-        let result = try LyricsPipeline().process(doc)
+        let untouched = try LyricsPipeline().process(doc)
+        XCTAssertEqual(untouched.document, try LyricsPipeline(.init(repair: .init(fixOverlaps: false))).process(doc).document)
+        XCTAssertEqual(untouched.repairReport.fixedOverlapCount, 0)
+
+        var configuration = LyricsPipelineConfiguration.playback
+        configuration.repair.clipAuthoredTails = true
+        let result = try LyricsPipeline(configuration).process(doc)
         XCTAssertEqual(result.document.groups.map(\.main.range.end), [6, 7, 8, 8, 10])
         XCTAssertEqual(result.document.groups.map { $0.main.words.first?.range.end }, [6, 7, 8, 8, 10])
         XCTAssertEqual(result.repairReport.fixedOverlapCount, 1)

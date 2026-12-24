@@ -57,13 +57,49 @@ public struct LyricsPipelineConfiguration: Equatable, Hashable, Sendable {
     )
 }
 
+/// A side track left out because it could not be parsed.
+public struct LyricsSkippedSideTrack: Equatable, Hashable, Sendable {
+    /// Position in the `sideTracks` array passed to the pipeline.
+    public var index: Int
+    public var role: LyricsTrackRole
+    public var error: LyricsFormatError
+
+    public init(index: Int, role: LyricsTrackRole, error: LyricsFormatError) {
+        self.index = index
+        self.role = role
+        self.error = error
+    }
+}
+
+/// What a processed lyric source turned out to hold.
+public enum LyricsContent: Equatable, Hashable, Sendable {
+    /// Lyrics to show; the document has at least one group.
+    case lyrics(LyricsDocument)
+    /// The source only says that the track is instrumental (e.g. `纯音乐，请欣赏`).
+    case instrumentalPlaceholder
+    /// Nothing is left after cleaning.
+    case empty
+}
+
 /// Aggregated output of `LyricsPipeline`, including the final `LyricsDocument` and audit reports from each stage.
 public struct LyricsPipelineResult: Equatable, Hashable, Sendable {
     public var document: LyricsDocument
     public var detectedFormat: LyricsFormat?
     public var repairReport: LyricsRepairReport
     public var cleanReport: LyricsCleanReport
+    /// One report per side track, in input order. A skipped track has an all-zero report.
     public var mergeReports: [LyricsTrackMergeReport]
+    /// Side tracks that could not be parsed. They never prevent the primary lyrics from being returned.
+    public var skippedSideTracks: [LyricsSkippedSideTrack] = []
+
+    /// The result as one value to switch over, so a placeholder or an empty document cannot pass for lyrics.
+    ///
+    /// Prefer this to `document`, which is merely empty for a placeholder, or still holds the
+    /// placeholder text when `dropInstrumentalPlaceholder` is `false`.
+    public var content: LyricsContent {
+        if cleanReport.isInstrumentalPlaceholder { return .instrumentalPlaceholder }
+        return document.isEmpty ? .empty : .lyrics(document)
+    }
 
     public init(
         document: LyricsDocument,
@@ -89,6 +125,8 @@ public struct LyricsPipeline: Sendable {
         self.configuration = configuration
     }
 
+    /// Side tracks that cannot be parsed are left out and listed in `skippedSideTracks`; only the
+    /// primary text throws `LyricsFormatError`.
     public func process(
         _ text: String,
         sideTracks: [LyricsSideTrackInput] = []
@@ -162,20 +200,27 @@ public struct LyricsPipeline: Sendable {
         let merger = LyricsTrackMerger()
 
         // Stage 1: Parse any side tracks up front.
-        var parsedSideTracks: [(document: LyricsDocument, mergeOptions: LyricsTrackMergeOptions)] = []
+        var parsedSideTracks: [(document: LyricsDocument?, mergeOptions: LyricsTrackMergeOptions)] = []
+        var skippedSideTracks: [LyricsSkippedSideTrack] = []
         parsedSideTracks.reserveCapacity(sideTracks.count)
-        for side in sideTracks {
+        for (index, side) in sideTracks.enumerated() {
             try Task.checkCancellation()
-            let sideDoc: LyricsDocument
-            switch side.source {
-            case .text(let text, let parseOptions):
-                sideDoc = try parser.parseDocument(text, options: parseOptions)
-            case .data(let data, let parseOptions):
-                sideDoc = try parser.parseDocument(data, options: parseOptions)
-            case .document(let doc):
-                sideDoc = doc
+            var sideDoc: LyricsDocument?
+            do {
+                switch side.source {
+                case .text(let text, let parseOptions):
+                    sideDoc = try parser.parseDocument(text, options: parseOptions)
+                case .data(let data, let parseOptions):
+                    sideDoc = try parser.parseDocument(data, options: parseOptions)
+                case .document(let doc):
+                    sideDoc = doc
+                }
+            } catch let error as LyricsFormatError {
+                skippedSideTracks.append(LyricsSkippedSideTrack(index: index, role: side.mergeOptions.role, error: error))
             }
-            parsedSideTracks.append((sideDoc, side.mergeOptions))
+            var mergeOptions = side.mergeOptions
+            if mergeOptions.creditRules == .standard { mergeOptions.creditRules = configuration.clean.creditRules }
+            parsedSideTracks.append((sideDoc, mergeOptions))
         }
 
         var doc = initialDocument
@@ -210,6 +255,10 @@ public struct LyricsPipeline: Sendable {
         mergeReports.reserveCapacity(parsedSideTracks.count)
         for (sideDoc, mergeOptions) in parsedSideTracks {
             try Task.checkCancellation()
+            guard let sideDoc else {
+                mergeReports.append(LyricsTrackMergeReport())
+                continue
+            }
             let merged = merger.merge(sideDoc, into: doc, options: mergeOptions)
             doc = merged.document
             mergeReports.append(merged.report)
@@ -222,12 +271,14 @@ public struct LyricsPipeline: Sendable {
         // Stage 8: Finalize document-level metrics.
         repairer.finalizeMetrics(&doc, options: configuration.repair)
 
-        return LyricsPipelineResult(
+        var result = LyricsPipelineResult(
             document: doc,
             detectedFormat: detectedFormat,
             repairReport: repairReport,
             cleanReport: cleanReport,
             mergeReports: mergeReports
         )
+        result.skippedSideTracks = skippedSideTracks
+        return result
     }
 }

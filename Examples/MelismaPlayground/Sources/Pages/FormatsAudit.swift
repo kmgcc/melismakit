@@ -69,6 +69,10 @@ struct FormatsAudit: Sendable {
                 let key = (line.range.start * 1000).rounded()
                 translations[key, default: []].formUnion(line.translations.dropFirst(old.translations.count).map(\.text))
             }
+            if line.romanizations.count > old.romanizations.count {
+                let key = (line.range.start * 1000).rounded()
+                translations[key, default: []].formUnion(line.romanizations.dropFirst(old.romanizations.count).map(\.text))
+            }
             group.main.sourceID = old.sourceID
             if var bg = group.background {
                 backgrounds.append(bg.text)

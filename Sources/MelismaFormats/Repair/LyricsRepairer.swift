@@ -7,9 +7,19 @@ public struct LyricsRepairOptions: Equatable, Hashable, Sendable {
     /// Set to `false` when the upstream source has already pre-shifted timestamps.
     public var applyOffsetMetadata: Bool
     /// Clamp non-finite/negative times to `0`, fix inverted ranges (`end < start`), and widen closed line bounds to cover non-whitespace words.
+    ///
+    /// Times later than 100 hours are treated as corrupt: a line starting there is dropped, and an end
+    /// there counts as missing. A document with no other lines is left as it is.
     public var sanitizeTimingBounds: Bool
-    /// Clip overlapping consecutive word ranges and word-timed last words extending past the same voice’s next main line.
+    /// Clip overlapping consecutive word ranges within a line, and estimated line ends reaching past
+    /// the same voice’s next main line. Ends stated by the source are kept unless `clipAuthoredTails` is set.
+    /// A word whose successor starts no later than it does keeps its length.
     public var fixOverlaps: Bool
+    /// Whether `fixOverlaps` also shortens word-timed words whose authored end reaches past the
+    /// same voice’s next main line (default `false`).
+    ///
+    /// Word-timed formats state how long each word is held, so such an end is normally a sustained note.
+    public var clipAuthoredTails: Bool = false
     /// Close open ranges (`range.isOpen == true`, i.e. `end == nil`) and open last words in word-timed lines.
     ///
     /// Lines closed by repair are marked `isEndEstimated = true` so `LyricsDocument.reliableLyricEndTime`
@@ -18,7 +28,8 @@ public struct LyricsRepairOptions: Equatable, Hashable, Sendable {
     /// Optional fallback duration (seconds) for an open final line when `document.mediaDuration == nil`.
     /// Default `nil` keeps the final line open (`end == nil`) to preserve fidelity.
     public var fallbackLastLineDuration: Double?
-    /// Fallback duration (seconds) for an open final word in a word-timed line (clamped to `>= 0.1`).
+    /// Minimum duration (seconds) for an open final word in a word-timed line (clamped to `>= 0.1`).
+    /// Longer words get 0.35 s per syllable or CJK character, up to 3 s and never past the next line.
     public var fallbackLastWordDuration: Double
     /// Strip leading/trailing whitespace-only words, transfer leading word spaces to the previous word's tail, and drop empty lines.
     public var normalizeWhitespace: Bool
@@ -80,6 +91,8 @@ public struct LyricsRepairReport: Equatable, Hashable, Codable, Sendable {
     public var clampedTimingCount: Int
     public var attachedBackgroundCount: Int
     public var droppedEmptyLineCount: Int
+    /// Lines dropped because they start later than any real lyric could (100 hours).
+    public var droppedImplausibleLineCount: Int = 0
 
     public init(
         appliedOffsetSeconds: Double = 0,
@@ -95,6 +108,18 @@ public struct LyricsRepairReport: Equatable, Hashable, Codable, Sendable {
         self.clampedTimingCount = clampedTimingCount
         self.attachedBackgroundCount = attachedBackgroundCount
         self.droppedEmptyLineCount = droppedEmptyLineCount
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        appliedOffsetSeconds = try container.decode(Double.self, forKey: .appliedOffsetSeconds)
+        closedOpenLineCount = try container.decode(Int.self, forKey: .closedOpenLineCount)
+        fixedOverlapCount = try container.decode(Int.self, forKey: .fixedOverlapCount)
+        clampedTimingCount = try container.decode(Int.self, forKey: .clampedTimingCount)
+        attachedBackgroundCount = try container.decode(Int.self, forKey: .attachedBackgroundCount)
+        droppedEmptyLineCount = try container.decode(Int.self, forKey: .droppedEmptyLineCount)
+        // Absent from reports encoded by earlier versions.
+        droppedImplausibleLineCount = try container.decodeIfPresent(Int.self, forKey: .droppedImplausibleLineCount) ?? 0
     }
 }
 
@@ -147,7 +172,7 @@ public struct LyricsRepairer: Sendable {
             closeOpenLines(&document, options: options, report: &report)
         }
         if options.fixOverlaps {
-            fixOverlaps(&document, report: &report)
+            fixOverlaps(&document, clipAuthoredTails: options.clipAuthoredTails, report: &report)
         }
         if options.sanitizeTimingBounds {
             widenClosedLineBounds(&document)
@@ -163,7 +188,7 @@ public struct LyricsRepairer: Sendable {
         options: LyricsRepairOptions
     ) {
         guard options.recomputeDocumentMetrics else { return }
-        if let dur = document.mediaDuration, !dur.isFinite || dur < 0 {
+        if let dur = document.mediaDuration, !(0...LyricsTimestamp.latestPlausibleTime).contains(dur) {
             document.mediaDuration = nil
         }
         if !document.groups.isEmpty {
@@ -188,7 +213,7 @@ public struct LyricsRepairer: Sendable {
         document.metadata.removeValue(forKey: LyricsMetadataKey.offset)
 
         let offsetSeconds = milliseconds / 1000.0
-        guard offsetSeconds != 0 else { return }
+        guard offsetSeconds != 0, abs(offsetSeconds) <= LyricsTimestamp.latestPlausibleTime else { return }
 
         report.appliedOffsetSeconds = offsetSeconds
         for idx in document.groups.indices {
@@ -245,6 +270,7 @@ public struct LyricsRepairer: Sendable {
     }
 
     private func sanitizeTimingBounds(_ document: inout LyricsDocument, report: inout LyricsRepairReport) {
+        discardImplausibleTiming(&document, report: &report)
         for idx in document.groups.indices {
             sanitizeLineBounds(&document.groups[idx].main, report: &report)
             if var bg = document.groups[idx].background {
@@ -252,6 +278,80 @@ public struct LyricsRepairer: Sendable {
                 document.groups[idx].background = bg
             }
         }
+    }
+
+    private func isImplausible(_ time: Double) -> Bool {
+        time.isFinite && time > LyricsTimestamp.latestPlausibleTime
+    }
+
+    /// Removes corrupt far-future times so they cannot stretch the lines around them.
+    private func discardImplausibleTiming(_ document: inout LyricsDocument, report: inout LyricsRepairReport) {
+        // With no usable line to protect, dropping would only lose the text.
+        guard document.groups.contains(where: { !isImplausible($0.main.range.start) }) else { return }
+
+        document.groups = document.groups.compactMap { group in
+            var group = group
+            guard discardImplausibleTiming(in: &group.main, report: &report) else {
+                report.droppedImplausibleLineCount += 1
+                return nil
+            }
+            if var background = group.background {
+                if discardImplausibleTiming(in: &background, report: &report) {
+                    group.background = background
+                } else {
+                    group.background = nil
+                    report.droppedImplausibleLineCount += 1
+                }
+            }
+            return group
+        }
+    }
+
+    /// Returns `false` when nothing in the line says when it is sung.
+    private func discardImplausibleTiming(in line: inout LyricLine, report: inout LyricsRepairReport) -> Bool {
+        if isImplausible(line.range.start) {
+            guard let wordStart = line.words.map(\.range.start).first(where: { !isImplausible($0) }) else { return false }
+            line.range.start = wordStart
+            report.clampedTimingCount += 1
+        }
+        discardImplausibleEnd(&line.range, report: &report)
+
+        let lineStart = line.range.start
+        func discard(in words: inout [LyricWord]) {
+            var previousTime = lineStart
+            for index in words.indices {
+                if isImplausible(words[index].range.start) {
+                    words[index].range = LyricRange(start: previousTime, end: nil)
+                    report.clampedTimingCount += 1
+                }
+                discardImplausibleEnd(&words[index].range, report: &report)
+                previousTime = words[index].range.end ?? words[index].range.start
+                for syllable in words[index].ruby.indices {
+                    if isImplausible(words[index].ruby[syllable].range.start) {
+                        words[index].ruby[syllable].range = words[index].range
+                        report.clampedTimingCount += 1
+                    }
+                    discardImplausibleEnd(&words[index].ruby[syllable].range, report: &report)
+                }
+            }
+        }
+        func discard(in layers: inout [LyricTextLayer]) {
+            for index in layers.indices {
+                guard case .timed(var words) = layers[index].content else { continue }
+                discard(in: &words)
+                layers[index].content = .timed(words)
+            }
+        }
+        discard(in: &line.words)
+        discard(in: &line.translations)
+        discard(in: &line.romanizations)
+        return true
+    }
+
+    private func discardImplausibleEnd(_ range: inout LyricRange, report: inout LyricsRepairReport) {
+        guard let end = range.end, isImplausible(end) else { return }
+        range.end = nil
+        report.clampedTimingCount += 1
     }
 
     private func sanitizeRange(_ range: inout LyricRange, report: inout LyricsRepairReport) {
@@ -448,7 +548,8 @@ public struct LyricsRepairer: Sendable {
         }()
 
         let validMediaDuration: Double? = {
-            guard let dur = document.mediaDuration, dur.isFinite, dur >= 0 else { return nil }
+            guard let dur = document.mediaDuration,
+                  (0...LyricsTimestamp.latestPlausibleTime).contains(dur) else { return nil }
             return dur
         }()
 
@@ -505,7 +606,10 @@ public struct LyricsRepairer: Sendable {
                 } else if let lineEnd = line.range.end, lineEnd.isFinite {
                     line.words[idx].range.end = max(wordStart, lineEnd)
                 } else {
-                    var inferred = wordStart + fallbackLastWordDuration
+                    var inferred = wordStart + LyricsDurationEstimate.word(
+                        line.words[idx].text,
+                        minimum: fallbackLastWordDuration
+                    )
                     if let nextStart, inferred > nextStart {
                         inferred = max(wordStart, nextStart)
                     }
@@ -565,7 +669,11 @@ public struct LyricsRepairer: Sendable {
         }
     }
 
-    private func fixOverlaps(_ document: inout LyricsDocument, report: inout LyricsRepairReport) {
+    private func fixOverlaps(
+        _ document: inout LyricsDocument,
+        clipAuthoredTails: Bool,
+        report: inout LyricsRepairReport
+    ) {
         // A new singer entering is not a timing error. Keep one monotonic stack per
         // voice so simultaneous starts and unsorted input also take linear time.
         struct Voice: Hashable {
@@ -584,17 +692,22 @@ public struct LyricsRepairer: Sendable {
                     upcoming[voice]?.removeLast()
                 }
             }
-            if !line.isBackground, line.isWordTimed, start.isFinite,
-               let nextStart = upcoming[voice]?.last,
-               let lastWordIdx = document.groups[i].main.words.lastIndex(where: { !$0.isWhitespaceOnly }),
-               let lastEnd = document.groups[i].main.words[lastWordIdx].range.end,
-               lastEnd > nextStart,
-               nextStart >= document.groups[i].main.words[lastWordIdx].range.start {
-                document.groups[i].main.words[lastWordIdx].range.end = nextStart
-                if let lineEnd = document.groups[i].main.range.end, lineEnd > nextStart {
-                    document.groups[i].main.range.end = nextStart
+            if clipAuthoredTails || line.isEndEstimated,
+               !line.isBackground, line.isWordTimed, start.isFinite,
+               let nextStart = upcoming[voice]?.last {
+                let visible = line.words.indices.filter { !line.words[$0].isWhitespaceOnly }
+                // An earlier word can end last when words overlap; only the last one's end is ever estimated.
+                let reaching = (clipAuthoredTails ? visible : Array(visible.suffix(1))).filter {
+                    line.words[$0].range.start <= nextStart && (line.words[$0].range.end ?? nextStart) > nextStart
                 }
-                report.fixedOverlapCount += 1
+                if !reaching.isEmpty {
+                    for index in reaching { document.groups[i].main.words[index].range.end = nextStart }
+                    let end = visible.compactMap { document.groups[i].main.words[$0].range.end }.reduce(nextStart, max)
+                    if let lineEnd = line.range.end, lineEnd > end {
+                        document.groups[i].main.range.end = end
+                    }
+                    report.fixedOverlapCount += 1
+                }
             }
 
             if !line.isBackground, start.isFinite {
@@ -615,8 +728,10 @@ public struct LyricsRepairer: Sendable {
             let currentIdx = visibleIndices[k]
             let nextIdx = visibleIndices[k + 1]
             let nextStart = line.words[nextIdx].range.start
-            if let currentEnd = line.words[currentIdx].range.end, currentEnd > nextStart {
-                line.words[currentIdx].range.end = max(line.words[currentIdx].range.start, nextStart)
+            // Words starting together or out of order are sung in parallel; clipping would leave nothing to sweep.
+            if nextStart > line.words[currentIdx].range.start,
+               let currentEnd = line.words[currentIdx].range.end, currentEnd > nextStart {
+                line.words[currentIdx].range.end = nextStart
                 report.fixedOverlapCount += 1
             }
         }

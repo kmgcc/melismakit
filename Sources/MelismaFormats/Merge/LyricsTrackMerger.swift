@@ -16,6 +16,9 @@ public struct LyricsTrackMergeOptions: Equatable, Hashable, Sendable {
     public var applyOffsetMetadata: Bool
     /// Whether to filter out credit/copyright lines in the side track before matching (default `true`).
     public var stripCreditLines: Bool
+    /// Keywords and notices to add to or leave out of `stripCreditLines` (default `.standard`).
+    /// `LyricsPipeline` replaces `.standard` with the rules of its `LyricsCleanOptions`.
+    public var creditRules: LyricsCreditRules = .standard
     /// Whether to ignore `//`-prefixed comment lines common in translation LRC files (default `true`).
     public var ignoreCommentLines: Bool
     /// Tier 1 exact match threshold in seconds (default `0.02`).
@@ -100,6 +103,9 @@ public struct LyricsTrackMerger: Sendable {
 
         var entries: [SideEntry] = []
         entries.reserveCapacity(preparedSide.groups.count)
+        let creditIndices = options.stripCreditLines
+            ? CreditLineRules.sideTrackCreditIndices(in: preparedSide.groups.map(\.main.text), rules: options.creditRules)
+            : []
 
         for (index, group) in preparedSide.groups.enumerated() {
             let trimmed = group.main.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,7 +116,7 @@ public struct LyricsTrackMerger: Sendable {
                 continue
             }
 
-            if options.stripCreditLines, CreditLineRules.isCreditLineForSideTrack(trimmed, lineIndex: index) {
+            if creditIndices.contains(index) {
                 report.skippedCommentOrCreditCount += 1
                 continue
             }

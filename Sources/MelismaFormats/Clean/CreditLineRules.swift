@@ -112,6 +112,14 @@ internal enum CreditLineRules {
         "don't", "can't", "won't", "didn't", "never", "because",
     ]
 
+    /// Fields that also label who sings a line (`主唱：…`, `歌手甲：…`). Between lyric lines they are credits
+    /// only next to other credits.
+    private static let vocalPartFields: Set<String> = Set([
+        "主唱", "歌手", "演唱", "演唱者", "人声", "和声", "合声", "和音", "伴唱", "合音", "童声", "合唱团",
+        "Vocal", "Vocals", "Lead Vocal", "Lead Vocals", "Backing Vocal", "Backing Vocals", "Background Vocals",
+        "Choir", "Chorus",
+    ].map(compactInfoText))
+
     private static let forbiddenSentencePunctuation = CharacterSet(charactersIn: ",，。?？!！")
 
     private static let creditSpeakerSubstrings: [String] = [
@@ -151,12 +159,122 @@ internal enum CreditLineRules {
             .map(NSRegularExpression.escapedPattern(for:))
             .joined(separator: "|")
         return LyricsPattern(
-            #"(?:^|[\s\[\(\（\【])(?:"# + escaped + #")(?:\s*[\u4e00-\u9fa5a-zA-Z]{0,3})?\s*[:：]"#,
+            #"(?:^|[\s\[\(\（\【])("# + escaped + #")(?:\s*[\u4e00-\u9fa5a-zA-Z]{0,3})?\s*[:：]"#,
             options: [.caseInsensitive]
         )
     }()
 
     private static let stripParensRegex = LyricsPattern(#"[（\(][^）\)]*[）\)]"#)
+
+    // MARK: - Caller Rules
+
+    /// `LyricsCreditRules` prepared for matching.
+    private struct CompiledRules {
+        let additional: [String]
+        let excluded: Set<String>
+        let removesPlatformNotices: Bool
+        let noticePhrases: [String]
+        let noticePatterns: [LyricsPattern]
+
+        init(_ rules: LyricsCreditRules) {
+            additional = rules.additionalKeywords.map(CreditLineRules.normalizedKeyword).filter { !$0.isEmpty }
+            excluded = Set(rules.excludedKeywords.map(CreditLineRules.normalizedKeyword).filter { !$0.isEmpty })
+            removesPlatformNotices = rules.removePlatformNotices
+            noticePhrases = rules.additionalNoticePhrases.map(CreditLineRules.normalizedKeyword).filter { !$0.isEmpty }
+            noticePatterns = rules.additionalNoticePatterns.compactMap(LyricsPattern.init(untrusted:))
+        }
+
+        static let standard = CompiledRules(.standard)
+
+        func isExcluded(_ builtIn: String) -> Bool {
+            !excluded.isEmpty && excluded.contains(CreditLineRules.normalizedKeyword(builtIn))
+        }
+    }
+
+    /// Letters and digits only; symbols such as `@`, which have neither, are kept as written.
+    private static func normalizedKeyword(_ keyword: String) -> String {
+        let compact = compactInfoText(keyword)
+        return compact.isEmpty ? keyword.trimmingCharacters(in: .whitespacesAndNewlines) : compact
+    }
+
+    /// Text before the first colon, reduced to letters and digits.
+    private static func compactLabel(of text: String) -> String? {
+        guard let colon = text.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return nil }
+        let label = compactInfoText(String(text[..<colon]))
+        return label.isEmpty ? nil : label
+    }
+
+    /// Built-in fields named by a label, without those that are only part of a longer match:
+    /// `和声编写` names itself, not `和声`.
+    private static func fields(inCompactLabel label: String) -> [String] {
+        if compactSingleCharFields.contains(label) || compactExactFields.contains(label) { return [label] }
+        let matches = compactFieldsMultiChar.filter(label.contains)
+        return matches.filter { field in !matches.contains { $0 != field && $0.contains(field) } }
+    }
+
+    private static let compactExactFields = Set(infoFieldNames.map(compactInfoText))
+
+    private static func hasOnlyExcludedFields(_ text: String, rules: CompiledRules) -> Bool {
+        guard !rules.excluded.isEmpty, let label = compactLabel(of: text) else { return false }
+        let fields = fields(inCompactLabel: label)
+        return !fields.isEmpty && fields.allSatisfy(rules.excluded.contains)
+    }
+
+    private static func isCustomCreditOrNotice(_ text: String, compact: String, rules: CompiledRules) -> Bool {
+        if !rules.additional.isEmpty {
+            if rules.additional.contains(compact) { return true }
+            if let label = compactLabel(of: text),
+               rules.additional.contains(where: { label == $0 || ($0.count > 1 && label.contains($0)) }) {
+                return true
+            }
+        }
+        return rules.noticePhrases.contains { compact.contains($0) || text.contains($0) }
+            || rules.noticePatterns.contains { $0.matches(text) }
+    }
+
+    /// Lines that are credits only in the right place: vocal-part labels and a bare `仅供参考`.
+    private static func isPositionDependent(_ text: String, rules: CompiledRules) -> Bool {
+        let compact = compactInfoText(text)
+        guard !isCustomCreditOrNotice(text, compact: compact, rules: rules) else { return false }
+        if PlatformNoticeRules.isBareDisclaimer(compact: compact) { return rules.removesPlatformNotices }
+        guard let label = compactLabel(of: text) else { return false }
+        let fields = fields(inCompactLabel: label)
+        return !fields.isEmpty && fields.allSatisfy(vocalPartFields.contains)
+            && embeddedCreditColonRegex.allMatches(in: text).allSatisfy { vocalPartFields.contains(compactInfoText($0[1])) }
+            && !matchesWatermark(text, substrings: conservativeSubstrings, words: conservativeASCIIWordRegex,
+                                 asciiWords: conservativeASCIIWords, rules: rules)
+            && !(rules.removesPlatformNotices && PlatformNoticeRules.isNotice(text, compact: compact))
+    }
+
+    /// Position-dependent lines to keep: those in a run with lyrics on both sides and no other credit in it.
+    private static func keptPositionDependentIndices(
+        in texts: [String],
+        rules: CompiledRules,
+        isCredit: (Int) -> Bool
+    ) -> Set<Int> {
+        let dependent = Set(texts.indices.filter { isPositionDependent(texts[$0], rules: rules) })
+        var kept = Set<Int>()
+        var next = 0
+        for index in dependent.sorted() where index >= next {
+            var lower = index
+            var upper = index
+            var hasCredit = false
+            func extends(to neighbor: Int) -> Bool {
+                guard texts.indices.contains(neighbor) else { return false }
+                if dependent.contains(neighbor) { return true }
+                guard isCredit(neighbor) else { return false }
+                hasCredit = true
+                return true
+            }
+            while extends(to: lower - 1) { lower -= 1 }
+            while extends(to: upper + 1) { upper += 1 }
+            next = upper + 1
+            if !hasCredit, lower > texts.startIndex, upper < texts.endIndex - 1 {
+                kept.formUnion(lower...upper)
+            }
+        }
+        return kept
+    }
 
     // MARK: - Main Stripping Entry Point
 
@@ -164,9 +282,14 @@ internal enum CreditLineRules {
         from groups: [LyricGroup],
         metadata: [String: [String]],
         titleHint: String?,
-        artistHint: String?
+        artistHint: String?,
+        rules: LyricsCreditRules
     ) -> (groups: [LyricGroup], removed: [LyricsRemovedLineRecord]) {
         guard !groups.isEmpty else { return (groups, []) }
+        let rules = rules == .standard ? CompiledRules.standard : CompiledRules(rules)
+        let keptIndices = keptPositionDependentIndices(in: groups.map(\.main.text), rules: rules) {
+            isWholeLineSongInfo(groups[$0].main, lineIndex: $0, rules: rules)
+        }
 
         let resolvedTitle = titleHint
             ?? metadata[LyricsMetadataKey.title]?.first
@@ -198,7 +321,8 @@ internal enum CreditLineRules {
             }
 
             let effectiveIndex = (inLeadingCreditsBlock && index < 25) ? min(index, 9) : index
-            if isWholeLineSongInfo(line, lineIndex: effectiveIndex) {
+            let isKept = !inLeadingCreditsBlock && keptIndices.contains(index)
+            if !isKept, isWholeLineSongInfo(line, lineIndex: effectiveIndex, rules: rules) {
                 removed.append(LyricsRemovedLineRecord(
                     originalIndex: index,
                     startTime: line.range.start,
@@ -219,7 +343,7 @@ internal enum CreditLineRules {
             while scanned < 10, kept.count > 1, let last = kept.last {
                 scanned += 1
                 let line = last.group.main
-                if isTrailingCreditLine(line, title: resolvedTitle, artist: resolvedArtist) {
+                if isTrailingCreditLine(line, title: resolvedTitle, artist: resolvedArtist, rules: rules) {
                     kept.removeLast()
                     trailingRemoved.append(LyricsRemovedLineRecord(
                         originalIndex: last.originalIndex,
@@ -240,19 +364,24 @@ internal enum CreditLineRules {
 
     // MARK: - Side Track & Speaker Guard Helpers
 
-    internal static func isCreditLineForSideTrack(_ text: String, lineIndex: Int) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        if lineIndex < 10 {
-            return isStrictSongInfoLine(trimmed, allowShortSymbolOnly: true)
+    internal static func sideTrackCreditIndices(in texts: [String], rules: LyricsCreditRules) -> Set<Int> {
+        let rules = rules == .standard ? CompiledRules.standard : CompiledRules(rules)
+        let texts = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func isCredit(_ index: Int) -> Bool {
+            guard !texts[index].isEmpty else { return false }
+            return index < 10
+                ? isStrictSongInfoLine(texts[index], allowShortSymbolOnly: true, rules: rules)
+                : isConservativeSongInfoLine(texts[index], rules: rules)
         }
-        return isConservativeSongInfoLine(trimmed)
+        let kept = keptPositionDependentIndices(in: texts, rules: rules, isCredit: isCredit)
+        return Set(texts.indices.filter { !kept.contains($0) && isCredit($0) })
     }
 
     internal static func isCreditSpeakerLabel(_ label: String) -> Bool {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
-        if matchesInfoFieldLine("\(trimmed):") || isStrictSongInfoLine("\(trimmed):", allowShortSymbolOnly: false) {
+        if matchesInfoFieldLine("\(trimmed):")
+            || isStrictSongInfoLine("\(trimmed):", allowShortSymbolOnly: false, rules: .standard) {
             return true
         }
         let lower = trimmed.lowercased()
@@ -267,7 +396,7 @@ internal enum CreditLineRules {
 
     // MARK: - Rule Evaluators
 
-    private static func isWholeLineSongInfo(_ line: LyricLine, lineIndex: Int) -> Bool {
+    private static func isWholeLineSongInfo(_ line: LyricLine, lineIndex: Int, rules: CompiledRules) -> Bool {
         let compactText = line.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
         let spacedText = line.words
             .map { $0.text.trimmingCharacters(in: .whitespaces) }
@@ -277,20 +406,25 @@ internal enum CreditLineRules {
         guard !compactText.isEmpty || !spacedText.isEmpty else { return false }
 
         if lineIndex < 10 {
-            if isStrictSongInfoLine(spacedText, allowShortSymbolOnly: true)
-                || isStrictSongInfoLine(compactText, allowShortSymbolOnly: true) {
+            if isStrictSongInfoLine(spacedText, allowShortSymbolOnly: true, rules: rules)
+                || isStrictSongInfoLine(compactText, allowShortSymbolOnly: true, rules: rules) {
                 return true
             }
         }
 
-        if isConservativeSongInfoLine(spacedText) || isConservativeSongInfoLine(compactText) {
+        if isConservativeSongInfoLine(spacedText, rules: rules) || isConservativeSongInfoLine(compactText, rules: rules) {
             return true
         }
 
         return false
     }
 
-    private static func isTrailingCreditLine(_ line: LyricLine, title: String?, artist: String?) -> Bool {
+    private static func isTrailingCreditLine(
+        _ line: LyricLine,
+        title: String?,
+        artist: String?,
+        rules: CompiledRules
+    ) -> Bool {
         let compactText = line.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
         let spacedText = line.words
             .map { $0.text.trimmingCharacters(in: .whitespaces) }
@@ -299,11 +433,8 @@ internal enum CreditLineRules {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !compactText.isEmpty else { return false }
 
-        if isStrictSongInfoLine(spacedText, allowShortSymbolOnly: false)
-            || isStrictSongInfoLine(compactText, allowShortSymbolOnly: false) {
-            return true
-        }
-        if embeddedCreditColonRegex.matches(compactText) || embeddedCreditColonRegex.matches(spacedText) {
+        if isStrictSongInfoLine(spacedText, allowShortSymbolOnly: false, rules: rules)
+            || isStrictSongInfoLine(compactText, allowShortSymbolOnly: false, rules: rules) {
             return true
         }
         if compactText.contains(" - ") {
@@ -317,39 +448,64 @@ internal enum CreditLineRules {
         return false
     }
 
-    private static func isStrictSongInfoLine(_ trimmedText: String, allowShortSymbolOnly: Bool) -> Bool {
+    private static func isStrictSongInfoLine(
+        _ trimmedText: String,
+        allowShortSymbolOnly: Bool,
+        rules: CompiledRules
+    ) -> Bool {
         if allowShortSymbolOnly && isShortSymbolOnlyLine(trimmedText) {
             return true
         }
-        if matchesCompactedInfoFieldLine(trimmedText) {
+        if isCustomOrPlatformLine(trimmedText, rules: rules)
+            || matchesWatermark(trimmedText, substrings: strictSubstrings, words: strictASCIIWordRegex,
+                                asciiWords: strictASCIIWords, rules: rules) {
             return true
         }
-        for keyword in strictSubstrings where trimmedText.localizedCaseInsensitiveContains(keyword) {
-            return true
-        }
-        if strictASCIIWordRegex.matches(trimmedText) {
-            return true
-        }
-        if matchesInfoFieldLine(trimmedText) {
-            return true
-        }
-        if embeddedCreditColonRegex.matches(trimmedText) {
-            return true
-        }
-        return false
+        guard !hasOnlyExcludedFields(trimmedText, rules: rules) else { return false }
+        return matchesCompactedInfoFieldLine(trimmedText)
+            || matchesInfoFieldLine(trimmedText)
+            || matchesEmbeddedCredit(trimmedText, rules: rules)
     }
 
-    private static func isConservativeSongInfoLine(_ trimmedText: String) -> Bool {
-        for keyword in conservativeSubstrings where trimmedText.localizedCaseInsensitiveContains(keyword) {
+    private static func isConservativeSongInfoLine(_ trimmedText: String, rules: CompiledRules) -> Bool {
+        if isCustomOrPlatformLine(trimmedText, rules: rules)
+            || matchesWatermark(trimmedText, substrings: conservativeSubstrings, words: conservativeASCIIWordRegex,
+                                asciiWords: conservativeASCIIWords, rules: rules) {
             return true
         }
-        if conservativeASCIIWordRegex.matches(trimmedText) {
+        if bareConservativeInfoFields.contains(trimmedText), !rules.isExcluded(trimmedText) {
             return true
         }
-        if bareConservativeInfoFields.contains(trimmedText) {
-            return true
+        return !hasOnlyExcludedFields(trimmedText, rules: rules) && matchesInfoFieldLine(trimmedText)
+    }
+
+    private static func isCustomOrPlatformLine(_ text: String, rules: CompiledRules) -> Bool {
+        let compact = compactInfoText(text)
+        if isCustomCreditOrNotice(text, compact: compact, rules: rules) { return true }
+        return rules.removesPlatformNotices
+            && (PlatformNoticeRules.isBareDisclaimer(compact: compact)
+                || PlatformNoticeRules.isNotice(text, compact: compact))
+    }
+
+    private static func matchesWatermark(
+        _ text: String,
+        substrings: [String],
+        words: LyricsPattern,
+        asciiWords: [String],
+        rules: CompiledRules
+    ) -> Bool {
+        for keyword in substrings where text.localizedCaseInsensitiveContains(keyword) {
+            if !rules.isExcluded(keyword) { return true }
         }
-        return matchesInfoFieldLine(trimmedText)
+        guard !rules.excluded.isEmpty else { return words.matches(text) }
+        return words.allMatches(in: text).contains { match in !asciiWords.contains {
+            $0.caseInsensitiveCompare(match[0]) == .orderedSame && rules.isExcluded($0)
+        } }
+    }
+
+    private static func matchesEmbeddedCredit(_ text: String, rules: CompiledRules) -> Bool {
+        guard !rules.excluded.isEmpty else { return embeddedCreditColonRegex.matches(text) }
+        return embeddedCreditColonRegex.allMatches(in: text).contains { !rules.isExcluded($0[1]) }
     }
 
     private static func isShortSymbolOnlyLine(_ trimmedText: String) -> Bool {
