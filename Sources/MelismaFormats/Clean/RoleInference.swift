@@ -238,6 +238,214 @@ internal enum RoleInference {
         return (output, duetCount, bgCount)
     }
 
+    // MARK: - Round Brackets Split Across Two Lines
+
+    /// Longest silence (seconds) a split bracket may bridge, both between its two lines and back to
+    /// the lead line it accompanies. Anything longer is an interlude the lead line must not stay lit through.
+    private static let maximumSplitBracketGap = 4.0
+    /// Assumed duration (seconds) of a closing line with neither an end time nor a following line.
+    private static let openClosingLineDuration = 5.0
+
+    /// Joins two adjacent lines sharing one round-bracket pair (`"(Ooh, ooh"` / `"ooh, ooh)"`) into a
+    /// single background line, because a group holds one background and renderers show a second
+    /// consecutive one as a lead line.
+    ///
+    /// The background accompanies the text before the opening bracket or, when the bracket opens the
+    /// line, the preceding lead line. With no lead line free to take it, it becomes a standalone
+    /// background group. Must run after side-track merging, which matches translations line by line.
+    internal static func applySplitBracketBackground(
+        to groups: [LyricGroup]
+    ) -> (groups: [LyricGroup], inferredBackgroundCount: Int) {
+        var output: [LyricGroup] = []
+        output.reserveCapacity(groups.count)
+        var count = 0
+        var index = 0
+
+        while index < groups.count {
+            let group = groups[index]
+            guard index + 1 < groups.count,
+                  let pair = joinSplitBracket(
+                      group,
+                      groups[index + 1],
+                      nextStart: index + 2 < groups.count ? groups[index + 2].main.range.start : nil
+                  ) else {
+                output.append(group)
+                index += 1
+                continue
+            }
+
+            if var host = pair.main.map({ LyricGroup(main: $0) }) {
+                host.attachBackground(pair.background)
+                output.append(host)
+            } else if let last = output.indices.last, output[last].acceptsBackground {
+                guard silence(from: output[last].main, to: pair.background) <= maximumSplitBracketGap else {
+                    output.append(group)
+                    index += 1
+                    continue
+                }
+                output[last].attachBackground(pair.background)
+            } else {
+                output.append(LyricGroup(main: pair.background))
+            }
+            count += 1
+            index += 2
+        }
+        return (output, count)
+    }
+
+    /// Returns the joined background, plus the lead line left over when text precedes the opening bracket.
+    private static func joinSplitBracket(
+        _ first: LyricGroup,
+        _ second: LyricGroup,
+        nextStart: Double?
+    ) -> (main: LyricLine?, background: LyricLine)? {
+        guard first.acceptsBackground, second.acceptsBackground,
+              first.main.isDuet == second.main.isDuet,
+              first.main.agent == second.main.agent,
+              silence(from: first.main, to: second.main) <= maximumSplitBracketGap,
+              let opening = splitAtUnclosedBracket(first.main.words),
+              let closing = droppingUnopenedTrailingBracket(second.main.words) else {
+            return nil
+        }
+
+        var background = first.main
+        background.isBackground = true
+        // An open background closes with its lead line, which ends before the background even starts.
+        let closingStart = second.main.range.start
+        background.range.end = second.main.range.end
+            ?? max(closingStart, nextStart ?? closingStart + openClosingLineDuration)
+        background.isEndEstimated = second.main.isEndEstimated || second.main.range.isOpen
+
+        var main: LyricLine?
+        let openingTranslations: [LyricTextLayer]
+        let openingRomanizations: [LyricTextLayer]
+        if opening.lead.isEmpty {
+            func droppingBracket(_ words: [LyricWord]) -> [LyricWord] {
+                guard let split = splitAtUnclosedBracket(words), split.lead.isEmpty else { return words }
+                return split.inner
+            }
+            openingTranslations = first.main.translations.compactMap { rewriting($0, droppingBracket) }
+            openingRomanizations = first.main.romanizations.compactMap { rewriting($0, droppingBracket) }
+        } else {
+            var lead = first.main
+            lead.words = opening.lead
+            func leadPart(_ words: [LyricWord]) -> [LyricWord] { splitAtUnclosedBracket(words)?.lead ?? words }
+            func innerPart(_ words: [LyricWord]) -> [LyricWord] { splitAtUnclosedBracket(words)?.inner ?? [] }
+            lead.translations = first.main.translations.compactMap { rewriting($0, leadPart) }
+            lead.romanizations = first.main.romanizations.compactMap { rewriting($0, leadPart) }
+            openingTranslations = first.main.translations.compactMap { rewriting($0, innerPart) }
+            openingRomanizations = first.main.romanizations.compactMap { rewriting($0, innerPart) }
+            background.sourceID = first.main.sourceID.map { "\($0)-bg" }
+            background.range.start = opening.inner.map(\.range.start).min() ?? first.main.range.start
+            main = lead
+        }
+
+        let isWordTimed = [first.main, second.main].contains { $0.isWordTimed || $0.hasEffectiveWordTiming }
+        let words = joinedWithSpace(opening.inner, closing)
+        background.isWordTimed = isWordTimed
+        // Two whole-line words would read as word timing and flip the document's timing mode.
+        background.words = isWordTimed
+            ? words
+            : [LyricWord(text: words.map(\.text).joined(), range: background.range)]
+
+        func closingPart(_ words: [LyricWord]) -> [LyricWord] { droppingUnopenedTrailingBracket(words) ?? words }
+        background.translations = joinedLayers(
+            openingTranslations, second.main.translations.compactMap { rewriting($0, closingPart) }
+        )
+        background.romanizations = joinedLayers(
+            openingRomanizations, second.main.romanizations.compactMap { rewriting($0, closingPart) }
+        )
+        return (main, background)
+    }
+
+    /// An open end means "until the next line", so it leaves no silence.
+    private static func silence(from line: LyricLine, to next: LyricLine) -> Double {
+        line.range.end.map { next.range.start - $0 } ?? 0
+    }
+
+    /// Splits at the only round bracket in `words`, an opening one with visible text after it.
+    private static func splitAtUnclosedBracket(_ words: [LyricWord]) -> (lead: [LyricWord], inner: [LyricWord])? {
+        var lead: [LyricWord] = []
+        var inner: [LyricWord] = []
+        var isOpen = false
+        for token in tokenizeBrackets(in: words) {
+            switch token {
+            case .open:
+                guard !isOpen else { return nil }
+                isOpen = true
+            case .close:
+                return nil
+            case .text(let word):
+                if isOpen { inner.append(word) } else { lead.append(word) }
+            }
+        }
+        inner = cleanEdgeSpaces(inner)
+        guard isOpen, inner.contains(where: { !$0.isWhitespaceOnly }) else { return nil }
+        return (cleanEdgeSpaces(lead), inner)
+    }
+
+    /// Drops the only round bracket in `words`, a closing one that ends the line after visible text.
+    private static func droppingUnopenedTrailingBracket(_ words: [LyricWord]) -> [LyricWord]? {
+        var inner: [LyricWord] = []
+        var isClosed = false
+        for token in tokenizeBrackets(in: words) {
+            switch token {
+            case .open:
+                return nil
+            case .close:
+                guard !isClosed else { return nil }
+                isClosed = true
+            case .text(let word):
+                if isClosed {
+                    guard word.isWhitespaceOnly else { return nil }
+                } else {
+                    inner.append(word)
+                }
+            }
+        }
+        inner = cleanEdgeSpaces(inner)
+        guard isClosed, inner.contains(where: { !$0.isWhitespaceOnly }) else { return nil }
+        return inner
+    }
+
+    private static func joinedWithSpace(_ first: [LyricWord], _ second: [LyricWord]) -> [LyricWord] {
+        var result = first
+        if let last = result.indices.last { result[last].text.append(" ") }
+        return result + second
+    }
+
+    /// Applies a word transform to plain and timed layers alike; `nil` when nothing visible remains.
+    private static func rewriting(
+        _ layer: LyricTextLayer,
+        _ transform: ([LyricWord]) -> [LyricWord]
+    ) -> LyricTextLayer? {
+        var result = layer
+        switch layer.content {
+        case .plain(let text):
+            let words = transform([LyricWord(text: text, range: LyricRange(start: 0, end: nil))])
+            result.content = .plain(words.map(\.text).joined())
+        case .timed(let words):
+            result.content = .timed(transform(words))
+        }
+        return result.text.allSatisfy(\.isWhitespace) ? nil : result
+    }
+
+    /// Joins layers of the same language in order; a layer present on one side only is kept as is.
+    private static func joinedLayers(_ first: [LyricTextLayer], _ second: [LyricTextLayer]) -> [LyricTextLayer] {
+        var result = first
+        var remaining = second
+        for index in result.indices {
+            guard let match = remaining.firstIndex(where: { $0.language == result[index].language }) else { continue }
+            let other = remaining.remove(at: match)
+            if case .timed(let lhs) = result[index].content, case .timed(let rhs) = other.content {
+                result[index].content = .timed(joinedWithSpace(lhs, rhs))
+            } else {
+                result[index].content = .plain("\(result[index].text) \(other.text)")
+            }
+        }
+        return result + remaining
+    }
+
     /// Splits a trailing parenthetical clause such as `"Main translation (background)"` into main + background parts.
     internal static func splitTrailingParenthetical(_ text: String) -> (main: String, background: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

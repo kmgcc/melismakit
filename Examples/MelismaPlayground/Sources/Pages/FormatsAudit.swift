@@ -39,6 +39,7 @@ struct FormatsAudit: Sendable {
         var translations: [Double: Set<String>] = [:]
         // Only a truncated line is estimated before the close-open-lines pass.
         var truncated = Set<String>()
+        var backgrounds: [String] = []
         if clean.truncatedInterludeLineCount > 0 {
             var probe = configuration
             probe.repair.closeOpenLines = false
@@ -52,6 +53,10 @@ struct FormatsAudit: Sendable {
             let old = original[index].main
             let line = group.main
             if line.range.isOpen { marks[index, default: []].insert(.open) }
+            if line.isBackground {
+                backgrounds.append(line.text)
+                if !old.isBackground { marks[index, default: []].insert(.background) }
+            }
             if line.isEndEstimated { marks[index, default: []].insert(.estimated) }
             if truncated.contains(tag) { marks[index, default: []].insert(.interlude) }
             if line.isDuet != old.isDuet || line.agent != old.agent {
@@ -66,6 +71,7 @@ struct FormatsAudit: Sendable {
             }
             group.main.sourceID = old.sourceID
             if var bg = group.background {
+                backgrounds.append(bg.text)
                 if let id = bg.sourceID.flatMap(Int.init) {
                     surviving.insert(id)
                     marks[id, default: []].insert(.background)
@@ -89,7 +95,11 @@ struct FormatsAudit: Sendable {
             guard !surviving.contains(i) else { continue }
             let key = (max(0, line.range.start - offset) * 1000).rounded()
             let folded = translations[key]?.contains(line.text.trimmingCharacters(in: .whitespacesAndNewlines)) == true
-            marks[i, default: []].insert(folded ? .translation : .removed)
+            // The closing half of a split bracket lives on at the end of a joined background line.
+            let half = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let joined = half.count > 1 && (half.hasSuffix(")") || half.hasSuffix("）"))
+                && backgrounds.contains { $0.hasSuffix(" " + half.dropLast().trimmingCharacters(in: .whitespaces)) }
+            marks[i, default: []].insert(folded ? .translation : joined ? .background : .removed)
         }
 
         let source = text as NSString

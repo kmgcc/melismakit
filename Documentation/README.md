@@ -17,7 +17,7 @@
 | `MelismaKit` | [歌词配置参考](CONFIGURATION.md) | `LyricsConfiguration` 全量参数、macOS 与 iOS 默认值差异及常用配置组合 |
 | `MelismaBackground` | [流动背景指南](BACKGROUND.md) | `MelismaBackdropView`、`FluidBackdropView`、调色参数、交叉淡入淡出与音频能量驱动 |
 | `MelismaControls` | [播放控件指南](CONTROLS.md) | `TransportControls`、`PlayPauseButton`、`SkipButton`、尺寸规范、混合模式与触觉反馈 |
-| `MelismaFormats` | [多格式处理指南](FORMATS.md) | 8 种格式解析、7 阶段处理管线、清洗修复选项、辅轨合并与导出有损诊断 |
+| `MelismaFormats` | [多格式处理指南](FORMATS.md) | 8 种格式解析、8 阶段处理管线、清洗修复选项、辅轨合并与导出有损诊断 |
 | `MelismaModel` | [数据模型参考](MODEL.md) | `LyricsDocument`、`LyricGroup`、`LyricLine`、`LyricWord`、`LyricRange` 语义与元数据键 |
 | `MelismaStage` | [单画布舞台指南](STAGE.md) | `MelismaStage`、`MelismaStageView`、背景帧步长、歌词区域布局与 GPU 资源释放 |
 

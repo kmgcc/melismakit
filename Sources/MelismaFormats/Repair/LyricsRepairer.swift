@@ -630,21 +630,8 @@ public struct LyricsRepairer: Sendable {
             if group.main.isBackground,
                group.background == nil,
                let lastIdx = result.indices.last,
-               !result[lastIdx].main.isBackground,
-               result[lastIdx].background == nil {
-                result[lastIdx].background = group.main
-                // Expand outer group main bounds when background extends outside them.
-                if group.main.range.start < result[lastIdx].main.range.start {
-                    result[lastIdx].main.range.start = group.main.range.start
-                }
-                if let bgEnd = group.main.range.end,
-                   let mainEnd = result[lastIdx].main.range.end,
-                   bgEnd > mainEnd {
-                    result[lastIdx].main.range.end = bgEnd
-                    if group.main.isEndEstimated {
-                        result[lastIdx].main.isEndEstimated = true
-                    }
-                }
+               result[lastIdx].acceptsBackground {
+                result[lastIdx].attachBackground(group.main)
                 report.attachedBackgroundCount += 1
             } else {
                 result.append(group)
