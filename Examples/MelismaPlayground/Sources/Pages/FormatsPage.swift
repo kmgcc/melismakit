@@ -183,11 +183,13 @@ struct FormatsPage: View {
                         pipelineToggle("补全结束时间", $input.config.repair.closeOpenLines,
                                        "根据下一句、词尾或歌曲时长补全缺失的结束时间。估算值以品红色标记，末句没有依据时仍保留未知。")
                         pipelineToggle("修复重叠", $input.config.repair.fixOverlaps,
-                                       "当前词唱到下一词或下一句开始之后时，缩短前一个词的结束时间。不会删除同时演唱的两行。")
+                                       "同一句内，前一个词唱到下一个词开始之后时，缩短前一个词。也会缩短超过下一句开头的估算结尾。")
+                        pipelineToggle("裁剪跨句尾音", $input.config.repair.clipAuthoredTails,
+                                       "歌词明确写出的词尾延续到同一歌手的下一句时，在下一句开始处截断。需同时开启「修复重叠」。")
                         pipelineToggle("转为译文", $input.config.clean.foldPairedBilingualLines,
-                                       "将同一时间的第二行作为译文。至少需要两对，且成对时间点占一半以上，任何时间点都不能有三行或更多。此规则在移除署名前执行。")
+                                       "将同一时间的第二行作为译文。至少需要两对，且成对时间点占一半以上。中日韩歌词同一时间有原文、音译、译文三行时，也会合并为一句。此规则在移除署名前执行。")
                         pipelineToggle("移除署名", $input.config.clean.stripCreditLines,
-                                       "移除识别出的作词、作曲、版权、水印及开头的歌名与歌手信息。原文仍会保留。")
+                                       "移除识别出的作词、作曲、版权、水印、平台声明及开头的歌名与歌手信息。原文仍会保留。")
                         pipelineToggle("留出间奏", $input.config.clean.truncateLongInterludes,
                                        "行级歌词没有结束时间，且到下一句的间隔比估计演唱时长多出 4 秒以上时，提前结束这一行，留出间奏。")
                         pipelineToggle("推断对唱", $input.config.clean.inferSpeakerDuet,

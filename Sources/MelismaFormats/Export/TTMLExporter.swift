@@ -3,8 +3,6 @@ import MelismaModel
 
 /// Serializes `MelismaModel.LyricsDocument` to absolute-time TTML.
 internal enum TTMLExporter {
-    private static let fallbackOpenLineDuration: Double = 4.0
-
     internal static func export(
         _ document: LyricsDocument,
         options: LyricsExportOptions
@@ -234,7 +232,8 @@ internal enum TTMLExporter {
         var autoClosedCount = 0
 
         let mediaDuration: Double? = {
-            guard let dur = document.mediaDuration, dur.isFinite, dur >= 0 else { return nil }
+            guard let dur = document.mediaDuration,
+                  (0...LyricsTimestamp.latestPlausibleTime).contains(dur) else { return nil }
             return dur
         }()
 
@@ -242,7 +241,7 @@ internal enum TTMLExporter {
             guard index + 1 < groups.count else { return nil }
             for j in (index + 1)..<groups.count where !groups[j].main.isBackground {
                 let s = groups[j].main.range.start
-                if s.isFinite && s > start { return s }
+                if s > start && s <= LyricsTimestamp.latestPlausibleTime { return s }
             }
             return nil
         }
@@ -265,7 +264,9 @@ internal enum TTMLExporter {
                     } else if let fallbackEnd, fallbackEnd >= ws {
                         line.words[idx].range.end = fallbackEnd
                     } else {
-                        line.words[idx].range.end = ws + fallbackOpenLineDuration
+                        line.words[idx].range.end = ws + (line.isWordTimed
+                            ? LyricsDurationEstimate.word(line.words[idx].text)
+                            : LyricsDurationEstimate.line(line.text))
                     }
                 } else if let we = line.words[idx].range.end, we < ws {
                     line.words[idx].range.end = ws
@@ -279,7 +280,7 @@ internal enum TTMLExporter {
                 } else if let fallbackEnd, fallbackEnd >= safeStart {
                     candidate = fallbackEnd
                 } else {
-                    candidate = safeStart + fallbackOpenLineDuration
+                    candidate = safeStart + LyricsDurationEstimate.line(line.text)
                 }
                 line.range.end = candidate
                 if line.words.count == 1, !line.isWordTimed {

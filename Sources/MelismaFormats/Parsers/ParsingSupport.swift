@@ -11,6 +11,12 @@ internal struct LyricsPattern: @unchecked Sendable {
 
     private let regex: NSRegularExpression
 
+    /// Initializes from a caller-supplied pattern; `nil` when it is not a valid ICU expression.
+    internal init?(untrusted pattern: String) {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        self.regex = regex
+    }
+
     /// Initializes from a compile-time constant pattern string.
     internal init(_ pattern: String, options: NSRegularExpression.Options = []) {
         self.regex = try! NSRegularExpression(pattern: pattern, options: options)
@@ -85,6 +91,10 @@ internal enum LyricsTimestamp {
         "offset": LyricsMetadataKey.offset,
         "tool": "tool",
     ]
+
+    /// Latest time (seconds, 100 hours) taken as a real lyric position. Later ones are corrupt tags
+    /// such as `[9000000000000000:00.00]`.
+    internal static let latestPlausibleTime = 360_000.0
 
     /// Parses `mm:ss(.fff)` or `hh:mm:ss(.fff)` (with `.` or `,` decimal separator) into seconds.
     internal static func seconds(from text: String) -> Double? {

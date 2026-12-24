@@ -697,18 +697,23 @@ internal enum RoleInference {
         var updatedMain = line
         updatedMain.words = cleanedMain
 
+        // Only the line's last word can have an estimated end; a clause before it ends at an authored tag.
+        let reachesLineEnd = (bgEnd ?? .infinity) >= (line.range.end ?? .infinity)
+        let isEndEstimated = line.isEndEstimated && reachesLineEnd
+        let hasAuthoredTiming = !isEndEstimated && flattenedBG.allSatisfy(\.range.isClosed)
+
         let background = LyricLine(
             sourceID: line.sourceID.map { "\($0)-bg" },
             range: LyricRange(start: bgStart, end: bgEnd),
             words: flattenedBG,
-            isWordTimed: line.isWordTimed && flattenedBG.count > 1,
+            isWordTimed: line.isWordTimed && (flattenedBG.count > 1 || hasAuthoredTiming),
             isBackground: true,
             isDuet: line.isDuet,
             agent: line.agent,
             language: line.language,
             songPart: line.songPart,
             blockIndex: line.blockIndex,
-            isEndEstimated: line.isEndEstimated
+            isEndEstimated: isEndEstimated
         )
         return (updatedMain, background)
     }

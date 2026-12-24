@@ -7,6 +7,23 @@
 ### 新增
 
 - **跨行括号转背景人声**：开启 `inferBracketBackground` 后，左右括号分处相邻两行的歌词会合并为一条背景行，挂到所伴随的主行下，并保留逐字时间与两行译文。该选项仍默认关闭。
+- **三行歌词合并**：同一时间戳的原文、音译、译文三行会合并为一句，后两行顺序不限。仅用于中文、日文、韩文原文，普通的多人同唱保持原样。`LyricsCleanReport.foldedRomanizationLineCount` 记录合并的音译行数。
+- **平台声明清理**：移除制作人员时，一并移除“本歌词由…AI生成”“歌词仅供参考”“10亿现金激励，千亿流量扶持！”“本歌曲来自〖网易音乐人〗”一类的声明，以及只写联系邮箱的行。
+- **自定义清理规则**：`LyricsCreditRules` 可增加或排除制作人员关键词，并添加自定义声明文字与正则。通过 `LyricsCleanOptions.creditRules` 与 `LyricsTrackMergeOptions.creditRules` 设置。
+- **`content` 结果枚举**：`LyricsPipelineResult` 与 `LyricsConversionResult` 新增 `content`，区分歌词、纯音乐占位和空结果，避免漏判占位歌词。原有的 `isInstrumentalPlaceholder` 保留。
+
+### 变更
+
+- **默认保留延长音**：`fixOverlaps` 不再截短格式自带、延续到下一行的词尾，只处理行内重叠和估算的结尾。需要旧行为时设置 `LyricsRepairOptions.clipAuthoredTails = true`。
+- **声部标签更少误删**：“主唱：…”“歌手甲：…”“和声：…”位于歌词之间时予以保留；位于片头、片尾，或与其他制作人员行相连时仍会移除。
+- **按文本长度估算结尾**：没有结束时间的末行由固定 4 秒改为 2.5–8 秒，末词由固定 0.5 秒改为按音节估算、最长 3 秒，`fallbackLastWordDuration` 成为最短时长。间奏前的行也改按字数估算含空格的中日韩歌词，不再过早结束。
+
+### 修复
+
+- **附加轨道不再影响主歌词**：译文或音译无法解析时略去该轨道，并记入 `LyricsPipelineResult.skippedSideTracks`，不再抛出错误。
+- **单词行保留逐字标记**：逐字 LRC 中只有一个词的行，以及括号拆出的单词伴唱，现在会逐字扫亮。没有明确结尾的行和逐行歌词不变。
+- **异常时间戳不再使整首不可读**：晚于 100 小时的时间视为损坏，只丢弃对应的行，并计入 `LyricsRepairReport.droppedImplausibleLineCount`。导出极大的时间时不再写成 0。
+- **同时开始的词不再丢失扫亮**：行内下一个词与当前词同时开始或更早开始时，`fixOverlaps` 不再把当前词截成零长度，而是保留原时长；部分重叠照旧裁剪。
 
 ## [1.2.0] - 2026-12-23
 

@@ -25,9 +25,17 @@ struct NowPlaying: View {
     }
 
     func install(_ lrc: String) async throws {
-        let document: MelismaModel.LyricsDocument = try await LyricsPipeline(.playback).processAsync(lrc).document
+        var configuration = LyricsPipelineConfiguration.playback
+        configuration.clean.creditRules = LyricsCreditRules(additionalKeywords: ["编舞"], excludedKeywords: ["和声"])
+        let result = try await LyricsPipeline(configuration).processAsync(lrc)
         try Task.checkCancellation()
-        controller.install(document: document, playing: isPlaying)
+        switch result.content {
+        case .lyrics(let document):
+            let document: MelismaModel.LyricsDocument = document
+            controller.install(document: document, playing: isPlaying)
+        case .instrumentalPlaceholder, .empty:
+            controller.install(document: MelismaModel.LyricsDocument(groups: []), playing: isPlaying)
+        }
     }
 
     func convertToTTML(_ lrc: String) async throws -> String {

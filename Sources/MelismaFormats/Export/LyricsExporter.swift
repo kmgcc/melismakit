@@ -133,13 +133,17 @@ internal enum ExportFormatting {
     static func isRepresentable(_ time: Double?, precision: LRCTimestampPrecision) -> Bool {
         guard let time else { return true }
         let scale = precision == .milliseconds ? 1000.0 : 100.0
-        guard time >= 0, let ticks = Int(exactly: (time * scale).rounded()) else { return false }
-        return abs(time - Double(ticks) / scale) < 1e-9
+        let ticks = (time * scale).rounded()
+        guard time >= 0, ticks <= maximumTicks else { return false }
+        return abs(time - ticks / scale) < 1e-9
     }
 
+    /// Largest tick count written out; every integer up to it is exact as a `Double`.
+    private static let maximumTicks = 9e15
+
+    /// Saturates instead of wrapping to zero, so a later time never prints before an earlier one.
     private static func ticks(_ time: Double, scale: Double) -> Int {
-        // A finite model timestamp can still overflow after scaling.
-        Int(exactly: (time * scale).rounded()) ?? 0
+        Int(min((time * scale).rounded(), maximumTicks))
     }
 
     /// Formats seconds as `mm:ss.xx` or `mm:ss.xxx` with exact integer rounding (no `00:60.000` rollover bug).

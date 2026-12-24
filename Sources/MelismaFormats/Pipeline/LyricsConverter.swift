@@ -31,6 +31,12 @@ public struct LyricsConversionResult: Equatable, Hashable, Sendable {
         pipelineResult.document
     }
 
+    /// Lyrics, instrumental placeholder, or nothing. Check it before storing `text`, which is a valid
+    /// but empty document when a placeholder was removed.
+    public var content: LyricsContent {
+        pipelineResult.content
+    }
+
     /// Structured diagnostics describing any information that could not be faithfully encoded in `format`.
     public var diagnostics: [LyricsExportDiagnostic] {
         exportResult.diagnostics
