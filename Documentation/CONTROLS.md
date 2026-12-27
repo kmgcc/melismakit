@@ -343,6 +343,14 @@ let lightBackdropConfig = ControlConfiguration(
 )
 ```
 
+控件不会画进 `MelismaStage` 的画布，混合由系统在图层之间完成。在 iOS 上把控件叠加到 Metal 动态背景时，`.plusLighter` 可能看不出效果，需要在真机上用肉眼确认：
+
+1. 使用 SwiftUI 包装视图。原生 UIKit 控件不会应用 `blendMode`。
+2. 在真机上换一张明亮的封面，给 `tintColor` 设置半透明白色（如 `.white(1, alpha: 0.5)`），来回切换 `.plusLighter` 与 `.normal`。纯白图标在两种模式下都接近白色，看不出区别。
+3. 切换前后没有变化时，改用 `.normal`，并通过 `tintColor` 的透明度调整层次。
+
+模拟器和 App 内截图不能代替真机屏幕，原因见 [在真机上验证 Plus Lighter](STAGE.md#在真机上验证-plus-lighter)。
+
 不同容器层的实现机制不同：
 
 1. SwiftUI 视图（`PlayPauseButton`、`SkipButton`、`TransportControls`）：全部 18 种模式直接通过公开的 `.blendMode(_:)` 修饰符施加在视图上，同时关闭底层原生 `CALayer.compositingFilter`，避免二次混合。

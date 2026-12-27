@@ -63,7 +63,7 @@ config.performance.fpsCap = 60
 | `inactiveRowOpacity` | `Double` | `0.8` | 播放期间非焦点行的不透明度倍率，钳位至 `0...1`；`compositing.isOpaqueSurface` 为 `true` 时行级透明保持 `1`，改由前景墨水层次区分焦点 |
 | `compositing.renderPass` | `LyricsRenderPass` | `.all` | 渲染通道选择：`.all` 为单表面完整输出；`.base` 用于分层底通道并关闭强调辉光；`.highlight` 用于分层高亮通道并隐藏间奏点 |
 | `compositing.isOpaqueSurface` | `Bool` | `false` | 声明歌词绘制在不透明宿主表面之上，关闭行级不透明度衰减并改用前景墨水颜色过渡 |
-| `compositing.surfaceBlendMode` | `LyricsBlendMode` | `.plusLighter` | 表面级混合模式。在 SwiftUI `LyricsPlayer` 中映射为外层 `.blendMode(...)`；在直连 `LyricsView` 且 `defersSurfaceBlendToHost == false` 时由 Metal 管线执行（`channelBlend` 任一通道非 `nil` 时该项回退为 `.normal`） |
+| `compositing.surfaceBlendMode` | `LyricsBlendMode` | `.plusLighter` | 表面级混合模式。在 SwiftUI `LyricsPlayer` 中映射为外层 `.blendMode(...)`；在 `MelismaStage` 中由 Metal 管线直接与背景像素混合。独立的 `LyricsView` 读不到下方视图的像素，`defersSurfaceBlendToHost == false` 时只在自身透明画布内绘制（`channelBlend` 任一通道非 `nil` 时该项回退为 `.normal`） |
 | `compositing.channelBlend.inactive` | `LyricsBlendMode?` | `nil` | 非激活墨水通道混合模式 |
 | `compositing.channelBlend.current` | `LyricsBlendMode?` | `nil` | 当前行基础墨水通道混合模式 |
 | `compositing.channelBlend.highlight` | `LyricsBlendMode?` | `nil` | 逐字高亮墨水通道混合模式 |
@@ -81,6 +81,24 @@ config.performance.fpsCap = 60
 | 纯色不透明卡片 / 常规窗口底色 | `.normal` | 按明暗选 `.dark` 或 `.light`；`isOpaqueSurface = true` | 关闭行级不透明度衰减，改由色板前景色透明度区分焦点层次，避免灰底叠灰 |
 
 > 默认保持 `surfaceBlendMode = .plusLighter` 是为歌词最常见的深色动态背景开箱即用；浅色或纯色场景由宿主按上表显式覆盖即可，无需改动默认配置。
+
+##### 让 Plus Lighter 生效
+
+除了设置 `surfaceBlendMode`，歌词还要能读到背景像素：
+
+- **iOS / iPadOS**：使用 `MelismaStage`，把背景和歌词画在同一张画布上。用 `ZStack` 叠加两个视图时，真机上可能与 `.normal` 看不出区别。
+- **独立的 `LyricsView`**：读不到下方视图的像素，无法与背景混合。
+- **设备**：完整效果需要 A14、M1 或更新的芯片；模拟器和更早的设备只有近似效果。
+
+##### 判断 Plus Lighter 是否生效
+
+需要在真机上用肉眼确认：
+
+1. 选一张明亮、饱和的封面。背景越暗，两种模式越接近，纯黑背景上完全相同。
+2. 在同一画面来回切换 `.plusLighter` 与 `.normal`，其他参数保持不变。
+3. 观察未唱到的半透明文字。生效时，文字会透出背景颜色并变亮；未生效时，切换前后没有变化。
+
+模拟器画面、App 内截图、`snapshotImage()` 和图层属性都不能代替这一步。定时切换的测试代码、已有页面的迁移方法和排查清单见 [iOS 上 Plus Lighter 看起来不生效](STAGE.md#ios-上-plus-lighter-看起来不生效)。
 
 ### `LyricsColor` 与 `LyricsPalette`
 
