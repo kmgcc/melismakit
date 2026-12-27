@@ -113,7 +113,7 @@ struct LyricsPage: View {
                                 state.selectSample(sample)
                             } label: {
                                 HStack {
-                                    Text("[\(sample.category)] \(sample.title)")
+                                    Text("[\(sample.localizedCategory)] \(sample.localizedTitle)")
                                     if state.selectedSongFolderID == nil && sample.id == state.selectedSampleID {
                                         Image(systemName: "checkmark")
                                     }
@@ -140,7 +140,7 @@ struct LyricsPage: View {
 
             Picker("视口", selection: $viewportPreset) {
                 ForEach(PlaygroundViewportPreset.allCases) { preset in
-                    Text(preset.rawValue).tag(preset)
+                    Text(preset.localizedTitle).tag(preset)
                 }
             }
             .labelsHidden()
@@ -150,7 +150,7 @@ struct LyricsPage: View {
             CapsuleSegmentedPicker(
                 options: Array(StageBackdropMode.allCases),
                 selection: $state.stageBackdrop
-            ) { $0.rawValue }
+            ) { $0.localizedTitle }
 
             Menu {
                 Button("导入测试歌曲文件夹…", systemImage: "folder.badge.plus") {
@@ -223,9 +223,9 @@ struct LyricsPage: View {
             let clampedY = min(Double(proxy.size.height) - 1, max(1, rawY))
             let anchorText: String = {
                 switch layout.focusAnchor {
-                case .top: return "顶部对齐"
-                case .center: return "居中对齐"
-                case .bottom: return "底部对齐"
+                case .top: return String(localized: "顶部对齐")
+                case .center: return String(localized: "居中对齐")
+                case .bottom: return String(localized: "底部对齐")
                 }
             }()
             let offsetLabel = abs(offset) >= 0.5
@@ -270,7 +270,7 @@ struct LyricsPage: View {
     /// Lyrics over a plain colour, exercising the standalone `LyricsView` path.
     private var lyricsCanvas: some View {
         state.lyricsPlayer(configuration: state.stageLyricsConfiguration(light: state.stageBackdrop == .light))
-            .rowVisibilityMenu(translationTitle: "翻译", romanizationTitle: "音译")
+            .rowVisibilityMenu(translationTitle: String(localized: "翻译"), romanizationTitle: String(localized: "音译"))
             .onRowVisibilityChange { visibility in
                 state.lyricsConfiguration.content.showsTranslation = visibility.showsTranslation
                 state.lyricsConfiguration.content.showsRomanization = visibility.showsRomanization

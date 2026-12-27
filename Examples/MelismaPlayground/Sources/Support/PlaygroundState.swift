@@ -19,6 +19,16 @@ enum PlaygroundPage: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .lyrics: return String(localized: "Lyrics")
+        case .formats: return String(localized: "Formats")
+        case .controls: return String(localized: "Controls")
+        case .background: return String(localized: "Background")
+        case .nowPlaying: return String(localized: "Now Playing")
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .lyrics: return "music.note.list"
@@ -37,6 +47,14 @@ enum PlaygroundWindowAppearance: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .system: return String(localized: "跟随系统")
+        case .dark: return String(localized: "深色")
+        case .light: return String(localized: "浅色")
+        }
+    }
+
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
@@ -52,6 +70,14 @@ enum StageBackdropMode: String, CaseIterable, Identifiable {
     case light = "浅色纯底"
 
     var id: String { rawValue }
+
+    var localizedTitle: String {
+        switch self {
+        case .fluid: return String(localized: "流体背景")
+        case .dark: return String(localized: "深色纯底")
+        case .light: return String(localized: "浅色纯底")
+        }
+    }
 }
 
 @MainActor
@@ -69,19 +95,19 @@ final class PlaygroundState {
     var backdropConfiguration: BackdropConfiguration = .standard
     var controlConfiguration = ControlConfiguration()
 
-    var selectedSampleID: String = PlaygroundLyricSample.all[0].id
+    var selectedSampleID: String = PlaygroundLyricSample.defaultSample.id
     var loadedSongFolderURL: URL?
     var loadedSongFolders: [PlaygroundSongFolderItem] = []
     var selectedSongFolderID: String?
-    var currentDocumentTitle: String = PlaygroundLyricSample.all[0].title
-    var currentDocumentSubtitle: String = PlaygroundLyricSample.all[0].subtitle
+    var currentDocumentTitle: String = PlaygroundLyricSample.defaultSample.localizedTitle
+    var currentDocumentSubtitle: String = PlaygroundLyricSample.defaultSample.localizedSubtitle
     var currentDocument: LyricsDocument?
     var activeOutroState = LyricsOutroState()
     var stageBackdrop: StageBackdropMode = .fluid
     /// Backdrop redraw stride on the shared stage: 1 = every frame, 2 = half rate.
     var stageBackdropStride: Int = 2
     var selectedArtworkPreset: PlaygroundArtworkPreset? = .sunsetNeon
-    var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.rawValue
+    var artworkSourceLabel: String = PlaygroundArtworkPreset.sunsetNeon.localizedTitle
     var artworkImage: CGImage?
     var savedPresets: [SavedLyricsPreset] = []
     var statusBanner: String?
@@ -154,8 +180,8 @@ final class PlaygroundState {
                   FileManager.default.fileExists(atPath: savedPath) {
             importSongFolder(from: URL(fileURLWithPath: savedPath), autoSelectFirst: true)
         }
-        if currentDocument == nil, let first = PlaygroundLyricSample.all.first {
-            selectSample(first)
+        if currentDocument == nil {
+            selectSample(PlaygroundLyricSample.defaultSample)
         }
     }
 
@@ -183,13 +209,13 @@ final class PlaygroundState {
     func selectSample(_ sample: PlaygroundLyricSample) {
         selectedSongFolderID = nil
         selectedSampleID = sample.id
-        currentDocumentTitle = sample.title
-        currentDocumentSubtitle = sample.subtitle
+        currentDocumentTitle = sample.localizedTitle
+        currentDocumentSubtitle = sample.localizedSubtitle
         audioEngine.clearAudio()
         let doc = sample.makeDocument()
         installDocument(
             doc,
-            title: sample.title,
+            title: sample.localizedTitle,
             mediaDuration: sample.defaultMediaDuration ?? doc.mediaDuration ?? ((doc.lastKnownLyricTime ?? 20) + 4),
             initialTime: sample.initialPreviewTime
         )
@@ -200,13 +226,13 @@ final class PlaygroundState {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         let items = PlaygroundSongFolderLoader.scan(rootURL: url)
         guard !items.isEmpty else {
-            statusBanner = "该文件夹内未找到包含音频、封面或歌词的子文件夹"
+            statusBanner = String(localized: "该文件夹内未找到包含音频、封面或歌词的子文件夹")
             return
         }
         loadedSongFolderURL = url
         loadedSongFolders = items
         UserDefaults.standard.set(url.path, forKey: lastSongFolderDefaultsKey)
-        statusBanner = "已载入测试文件夹「\(url.lastPathComponent)」（共 \(items.count) 首）"
+        statusBanner = String(localized: "已载入测试文件夹「\(url.lastPathComponent)」（共 \(items.count) 首）")
         if autoSelectFirst, let first = items.first {
             selectSongFolderItem(first, autoPlay: false)
         }
@@ -217,10 +243,8 @@ final class PlaygroundState {
         loadedSongFolders = []
         selectedSongFolderID = nil
         UserDefaults.standard.removeObject(forKey: lastSongFolderDefaultsKey)
-        if let first = PlaygroundLyricSample.all.first {
-            selectSample(first)
-        }
-        statusBanner = "已切回内置样例"
+        selectSample(PlaygroundLyricSample.defaultSample)
+        statusBanner = String(localized: "已切回内置样例")
     }
 
     func selectSongFolderItem(_ item: PlaygroundSongFolderItem, autoPlay: Bool = false) {
@@ -237,7 +261,7 @@ final class PlaygroundState {
         } else {
             let fallback = selectedArtworkPreset ?? .sunsetNeon
             selectedArtworkPreset = fallback
-            artworkSourceLabel = fallback.rawValue
+            artworkSourceLabel = fallback.localizedTitle
             artworkImage = fallback.makeImage()
         }
 
@@ -248,7 +272,7 @@ final class PlaygroundState {
                 authoritativeDuration = audioEngine.duration
             } catch {
                 audioEngine.clearAudio()
-                statusBanner = "载入音频失败（\(item.displayTitle)）：\(error.localizedDescription)"
+                statusBanner = String(localized: "载入音频失败（\(item.displayTitle)）：\(error.localizedDescription)")
             }
         } else {
             audioEngine.clearAudio()
@@ -264,7 +288,7 @@ final class PlaygroundState {
                     loadedDoc = try LyricsPipeline(.raw).process(data).document
                 }
             } catch {
-                statusBanner = "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)"
+                statusBanner = String(localized: "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)")
             }
         }
 
@@ -377,7 +401,7 @@ final class PlaygroundState {
 
     func selectArtworkPreset(_ preset: PlaygroundArtworkPreset) {
         selectedArtworkPreset = preset
-        artworkSourceLabel = preset.rawValue
+        artworkSourceLabel = preset.localizedTitle
         artworkImage = preset.makeImage()
     }
 
@@ -391,9 +415,9 @@ final class PlaygroundState {
             let duration = result.document.mediaDuration ?? ((result.document.lastKnownLyricTime ?? 30) + 5)
             installDocument(result.document, title: title, mediaDuration: duration, initialTime: 0)
             let formatLabel = result.detectedFormat?.rawValue.uppercased() ?? "LYRICS"
-            statusBanner = "已导入 \(url.lastPathComponent)（\(formatLabel)）"
+            statusBanner = String(localized: "已导入 \(url.lastPathComponent)（\(formatLabel)）")
         } catch {
-            statusBanner = "导入歌词失败：\(error.localizedDescription)"
+            statusBanner = String(localized: "导入歌词失败：\(error.localizedDescription)")
         }
     }
 
@@ -402,9 +426,9 @@ final class PlaygroundState {
             try audioEngine.loadAudio(from: url)
             lyricsController.setMediaDuration(audioEngine.duration)
             documentRevision &+= 1
-            statusBanner = "已载入音频 \(url.lastPathComponent)"
+            statusBanner = String(localized: "已载入音频 \(url.lastPathComponent)")
         } catch {
-            statusBanner = "导入音频失败：\(error.localizedDescription)"
+            statusBanner = String(localized: "导入音频失败：\(error.localizedDescription)")
         }
     }
 
@@ -415,9 +439,9 @@ final class PlaygroundState {
             selectedArtworkPreset = nil
             artworkSourceLabel = url.lastPathComponent
             artworkImage = img
-            statusBanner = "已载入封面 \(url.lastPathComponent)"
+            statusBanner = String(localized: "已载入封面 \(url.lastPathComponent)")
         } else {
-            statusBanner = "导入封面失败：无法解析图片文件"
+            statusBanner = String(localized: "导入封面失败：无法解析图片文件")
         }
     }
 
@@ -427,7 +451,7 @@ final class PlaygroundState {
 
     func applyComparisonPreset(_ preset: CandidateComparisonPreset) {
         lyricsConfiguration = preset.configuration
-        statusBanner = "已应用预设：\(preset.rawValue)"
+        statusBanner = String(localized: "已应用预设：\(preset.localizedTitle)")
     }
 
     func saveCurrentPreset(named name: String) {
@@ -436,7 +460,7 @@ final class PlaygroundState {
         savedPresets.removeAll { $0.name == trimmed }
         savedPresets.insert(SavedLyricsPreset(name: trimmed, configuration: lyricsConfiguration), at: 0)
         persistSavedPresets()
-        statusBanner = "已保存预设「\(trimmed)」"
+        statusBanner = String(localized: "已保存预设「\(trimmed)」")
     }
 
     func deletePreset(_ preset: SavedLyricsPreset) {
@@ -454,9 +478,9 @@ final class PlaygroundState {
         do {
             let data = try Data(contentsOf: url)
             lyricsConfiguration = try LyricsConfigurationCodeGenerator.decodeJSON(data)
-            statusBanner = "已导入配置 \(url.lastPathComponent)"
+            statusBanner = String(localized: "已导入配置 \(url.lastPathComponent)")
         } catch {
-            statusBanner = "导入配置失败：\(error.localizedDescription)"
+            statusBanner = String(localized: "导入配置失败：\(error.localizedDescription)")
         }
     }
 

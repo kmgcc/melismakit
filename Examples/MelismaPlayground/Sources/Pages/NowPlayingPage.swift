@@ -171,7 +171,7 @@ struct NowPlayingPage: View {
                     }
                     Section("内置样例") {
                         ForEach(PlaygroundLyricSample.all) { sample in
-                            Button("[\(sample.category)] \(sample.title)") {
+                            Button("[\(sample.localizedCategory)] \(sample.localizedTitle)") {
                                 state.selectSample(sample)
                             }
                         }

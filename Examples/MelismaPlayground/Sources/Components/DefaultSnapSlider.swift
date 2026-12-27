@@ -96,7 +96,7 @@ struct DefaultSnapSlider: View {
 
 /// Subtle info icon that presents a concise popover on hover (macOS) or tap.
 struct ParameterInfoBadge: View {
-    let text: String
+    let text: LocalizedStringKey
     @State private var isHovering = false
     @State private var showPopover = false
     @State private var hoverTask: Task<Void, Never>?
@@ -355,7 +355,7 @@ struct PlaygroundScrubbableNumberField: View {
 /// Unified 3-column parameter row:
 /// `[Title (left)]   [Native macOS/iOS DefaultSnapSlider (middle)]   [Scrubbable & Editable Number (right)]`
 struct SnapSliderRow: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var value: Double
     let range: ClosedRange<Double>
     let defaultValue: Double
@@ -363,7 +363,7 @@ struct SnapSliderRow: View {
     var fractionDigits: Int = 2
     var unit: String = ""
     var freeRange: ClosedRange<Double>? = nil
-    var info: String? = nil
+    var info: LocalizedStringKey? = nil
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     static let minimumSliderWidth: CGFloat = 114

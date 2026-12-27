@@ -27,7 +27,7 @@ struct PlaygroundSongFolderItem: Identifiable, Hashable {
             parts.append(lyricsURL.pathExtension.uppercased())
         }
         if artworkURL != nil {
-            parts.append("封面")
+            parts.append(String(localized: "封面"))
         }
         return parts.joined(separator: " · ")
     }

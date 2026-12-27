@@ -136,7 +136,7 @@ struct BackgroundInspectorView: View {
                             .foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             ForEach(PlaygroundArtworkPreset.allCases) { preset in
-                                Button(preset.rawValue) {
+                                Button(preset.localizedTitle) {
                                     state.selectArtworkPreset(preset)
                                 }
                                 .buttonStyle(.bordered)
@@ -157,7 +157,7 @@ struct BackgroundInspectorView: View {
                         options: [1, 2],
                         selection: $state.stageBackdropStride,
                         info: "同步时每帧更新背景，半速时每两帧更新一次，降低 GPU 开销。不会改变流动速度、歌词或音频播放速度。"
-                    ) { $0 == 1 ? "同步" : "半速" }
+                    ) { $0 == 1 ? String(localized: "同步") : String(localized: "半速") }
 
                     HStack {
                         HStack(spacing: 4) {
@@ -270,7 +270,7 @@ struct BackgroundInspectorView: View {
         }
     }
 
-    private func floatSnapSlider(_ title: String, value: Binding<Float>, defaultValue: Float, range: ClosedRange<Float>, info: String? = nil) -> some View {
+    private func floatSnapSlider(_ title: LocalizedStringKey, value: Binding<Float>, defaultValue: Float, range: ClosedRange<Float>, info: LocalizedStringKey? = nil) -> some View {
         SnapSliderRow(
             title: title,
             value: Binding(
