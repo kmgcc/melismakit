@@ -35,6 +35,7 @@ enum MetalBench {
         guard let target = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
         let view = LyricsView(frame: rect)
         view.automaticDisplayUpdates = false
+        view.lowPowerModeOverride = false
         view.configuration.effects.isBlurEnabled = mode != "plain"
         view.configuration.effects.bakesSettledBlur = mode != "uncached"
         view.configuration.effects.isGlowEnabled = mode != "noGlow"

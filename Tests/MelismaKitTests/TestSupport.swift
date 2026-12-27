@@ -75,5 +75,6 @@ func makeMotionTestView(frame: CGRect) -> LyricsView {
     let view = LyricsView(frame: frame)
     view.automaticDisplayUpdates = false
     view.reduceMotionOverride = false
+    view.lowPowerModeOverride = false
     return view
 }

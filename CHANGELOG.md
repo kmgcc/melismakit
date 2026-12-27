@@ -6,6 +6,9 @@
 
 ### 新增
 
+- **歌词低电量模式自动降级（全参数可配置）**：`LyricsView` 自动响应系统低电量模式（`ProcessInfo.processInfo.isLowPowerModeEnabled` / `.NSProcessInfoPowerStateDidChange`，支持 macOS 15+ 与 iOS / iPadOS 18+），并在渲染期按 `LyricsConfiguration.performance.lowPowerMode`（`LyricsLowPowerBehavior`，默认 `.automatic`）关闭非焦点行模糊、长音节辉光并将刷新率封顶至 `60` Hz，不修改原始配置、退出后自动恢复；支持逐项开关、自定义帧率上限、`.disabled` 及 `LyricsView.lowPowerModeOverride`。背景在低电量模式下保持原有行为不变。
+- **歌词「减少动态效果」切行淡入淡出**：开启「减少动态效果」时，自然切行、恢复跟随与 `.cascade` 跳转改用原地不透明度淡出再淡入，不再单帧硬切；总时长可通过 `LyricsConfiguration.motion.reduceMotionFadeDuration` 配置（默认 `0.30` 秒，设为 `0` 立即切换）。
+- **流体背景与舞台「减少动态效果」支持**：`MelismaBackground` 新增 `BackdropReduceMotionBehavior`（`BackdropConfiguration.reduceMotionBehavior`，默认 `.system`）、`FluidBackdropView.reduceMotionOverride` 与 `BackdropRenderPass.isReduceMotionEnabled`，`MelismaBackdropView`、`MelismaStage` 与 `MelismaStageView` 均同步响应系统设置。生效时背景暂停持续流动与音频脉冲并休眠停帧，仅保留封面切换的淡入淡出。
 - **跨行括号转背景人声**：开启 `inferBracketBackground` 后，左右括号分处相邻两行的歌词会合并为一条背景行，挂到所伴随的主行下，并保留逐字时间与两行译文。该选项仍默认关闭。
 - **三行歌词合并**：同一时间戳的原文、音译、译文三行会合并为一句，后两行顺序不限。仅用于中文、日文、韩文原文，普通的多人同唱保持原样。`LyricsCleanReport.foldedRomanizationLineCount` 记录合并的音译行数。
 - **平台声明清理**：移除制作人员时，一并移除“本歌词由…AI生成”“歌词仅供参考”“10亿现金激励，千亿流量扶持！”“本歌曲来自〖网易音乐人〗”一类的声明，以及只写联系邮箱的行。

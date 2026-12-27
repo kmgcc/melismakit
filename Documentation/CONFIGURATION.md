@@ -143,6 +143,7 @@ config.performance.fpsCap = 60
 | `outroExitDuration` | `Double` | `1.2` | 长尾奏期间整段歌词上移退场的弹簧时长，钳位至 `0.2...1.5` 秒 |
 | `catchUpMinimum` | `Double` | `0.12` | 行退场时未扫完字词的最小补齐时长，钳位至 `0.01...2.0` 秒 |
 | `catchUpMaximum` | `Double` | `0.28` | 行退场补齐的最大时长，钳位至 `catchUpMinimum...2.0` 秒 |
+| `reduceMotionFadeDuration` | `Double` | `0.30` | 「减少动态效果」下切换歌词行时的不透明度淡出再淡入总时长，钳位至 `0...1.5` 秒；设为 `0` 立即切换不淡入淡出 |
 
 ### 间奏布局
 
@@ -261,6 +262,18 @@ macOS、iOS 和 iPadOS 均支持此开关。可在任意线程准备配置，在
 | `overscan` | `Double` | `100` | 视口上下额外预准备区域（pt），钳位至 `0...1200` |
 | `renderScale` | `Double` | `1.0` | 相对屏幕缩放因子的光栅化倍率，钳位至 `0.35...1.0`；修改此项会重置字形图集 |
 | `fpsCap` | `Int` | `0` | 帧率上限（Hz）；`0` 跟随屏幕原生刷新率（含 120 Hz ProMotion），正值在显示链路中钳位至 `1...120` |
+| `lowPowerMode` | `LyricsLowPowerBehavior` | `.automatic` | 系统低电量模式开启时的渲染期自动降级策略（不修改原始配置，退出后自动恢复），见下表 |
+
+### 低电量模式策略 `LyricsLowPowerBehavior`
+
+`LyricsLowPowerBehavior` 为 `Equatable`、`Hashable`、`Codable`、`Sendable` 值类型，支持 macOS 15+ 与 iOS / iPadOS 18+（在任意线程构建，通过 `LyricsConfiguration.performance.lowPowerMode` 传入视图，由主执行器应用）。内置 `.automatic` 与 `.disabled` 预设：
+
+| 字段 | 类型 | 默认值 | 有效范围与解析规则 |
+|---|---|---|---|
+| `isEnabled` | `Bool` | `true` | 是否自动响应系统低电量模式（`ProcessInfo.processInfo.isLowPowerModeEnabled` 与 `.NSProcessInfoPowerStateDidChange`） |
+| `disablesBlur` | `Bool` | `true` | 低电量模式下关闭非焦点行景深模糊，并允许释放行模糊纹理池 |
+| `disablesGlow` | `Bool` | `true` | 低电量模式下关闭长音节强调辉光 |
+| `fpsCap` | `Int?` | `60` | 低电量模式下的帧率上限（Hz，正值钳位至 `1...120`）；`nil` 保持 `performance.fpsCap` 不变。若宿主 `performance.fpsCap` 已为更低的非零值，取更严格者 |
 
 ## 批量更新与增量刷新
 

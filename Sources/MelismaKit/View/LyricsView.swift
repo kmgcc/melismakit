@@ -32,6 +32,14 @@ private enum LyricsEntryAnimation: Equatable {
     case wake
 }
 
+private struct ReduceMotionTransition {
+    var startTime: Double
+    var duration: Double
+    var heldOrigin: Double
+    var heldFocus: Int
+    var snapped: Bool
+}
+
 /// Only lines with real word/ruby boundaries — or isolated single-word lines
 /// inside an already word-timed document — use word-level sweep timing.
 /// Line-timed documents and multi-word single-span lines stay on whole-line
@@ -186,6 +194,21 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         return UIAccessibility.isReduceMotionEnabled
         #endif
     }
+    /// Overrides the system Low Power Mode state (`ProcessInfo.processInfo.isLowPowerModeEnabled`).
+    /// Leave `nil` (default) to follow the system setting automatically.
+    public var lowPowerModeOverride: Bool? {
+        didSet {
+            guard lowPowerModeOverride != oldValue else { return }
+            wake()
+        }
+    }
+    var effectiveLowPowerMode: Bool {
+        if let lowPowerModeOverride { return lowPowerModeOverride }
+        return ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+    var effectiveFPSCap: Int {
+        configuration.effectiveFPSCap(lowPowerMode: effectiveLowPowerMode)
+    }
 
     var resolvedIsDarkAppearance: Bool {
         #if os(macOS)
@@ -300,6 +323,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private let displayTarget = DisplayTarget()
     private var observations: [NSObjectProtocol] = []
     private var accessibilityObservations: [NSObjectProtocol] = []
+    private var powerStateObserver: NSObjectProtocol?
     private var layoutDirty = true
     private var updatingTypography = false
     private var waitingForVisibleGlyphs = false
@@ -347,6 +371,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var pendingEntryAnimation: LyricsEntryAnimation?
     private var runningEntryAnimation: LyricsEntryAnimation?
     private var entryAnimationHandoffUntil = 0.0
+    private var reduceMotionTransition: ReduceMotionTransition?
+    private var reduceMotionLastOrigin: Double?
+    private var reduceMotionLastFocus: Int?
     private var rendering = false
     private var scrollBoundary = (min: 0.0, max: 0.0)
     private var currentExitOffset: Double = 0
@@ -422,6 +449,13 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             self.wake()
         }
         #endif
+        powerStateObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wake() }
+        }
     }
 
     /// Builds the Metal surface, shader pipelines, glyph atlas and render queue.
@@ -446,6 +480,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     deinit {
         displayLink?.invalidate()
         observations.forEach(NotificationCenter.default.removeObserver)
+        if let powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
+        }
         #if os(macOS)
         accessibilityObservations.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         #else
@@ -498,6 +535,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         pendingEntryAnimation = effectiveReduceMotion ? nil : .load
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
+        reduceMotionTransition = nil
+        reduceMotionLastOrigin = nil
+        reduceMotionLastFocus = nil
         let sample = LyricsClock.initialSample(time: time, playing: playing, host: hostTime)
         clock.synchronize(time: sample.time, playing: sample.playing, host: sample.host, force: true)
         previousHost = nil; layoutDirty = true; seekPending = true; lastFrame = nil
@@ -536,6 +576,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         pendingEntryAnimation = nil
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
+        reduceMotionTransition = nil
+        reduceMotionLastOrigin = nil
+        reduceMotionLastFocus = nil
         previousHost = nil; layoutDirty = true; seekPending = true; lastFrame = nil
         pendingReflowIndices.removeAll(); pendingReflowCursor = 0; reflowInProgress = false
         submitEmptySnapshot()
@@ -683,6 +726,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         pendingEntryAnimation = nil
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
+        reduceMotionTransition = nil
+        reduceMotionLastOrigin = nil
+        reduceMotionLastFocus = nil
         pendingReflowIndices.removeAll(); pendingReflowCursor = 0; reflowInProgress = false
         layoutEngine.clear()
     }
@@ -779,7 +825,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         link.add(to: .main, forMode: .common); displayLink = link
     }
     private func configureDisplayLink(_ link: CADisplayLink) {
-        let cap = configuration.performance.fpsCap
+        let cap = effectiveFPSCap
         if cap > 0 {
             let rate = Float(min(120, max(1, cap)))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 1, maximum: rate, preferred: rate)
@@ -887,7 +933,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         link.add(to: .main, forMode: .common); displayLink = link
     }
     private func configureDisplayLink(_ link: CADisplayLink) {
-        let cap = configuration.performance.fpsCap
+        let cap = effectiveFPSCap
         if cap > 0 {
             let rate = Float(min(120, max(1, cap)))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 1, maximum: rate, preferred: rate)
@@ -942,6 +988,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             && !reflowInProgress
             && !outroController.isAnimating
             && runningEntryAnimation == nil
+            && reduceMotionTransition == nil
             && now >= entryAnimationHandoffUntil
             && now >= pointerExitClearUntil
             && !wasSeeking
@@ -998,6 +1045,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let media = clock.time(at: now)
         let seekPreview = seek && seekMotion == .preview
         let reduceMotion = effectiveReduceMotion
+        let lowPowerMode = effectiveLowPowerMode
+        let blurEnabled = configuration.effectiveBlurEnabled(lowPowerMode: lowPowerMode)
+        let glowEnabled = configuration.effectiveGlowEnabled(lowPowerMode: lowPowerMode)
         let springEnabled = configuration.motion.isSpringEnabled && !reduceMotion
         let scaleEnabled = configuration.effects.isInactiveRowScaleEnabled && !reduceMotion
         let pointerClearsBlur = hoverInside || now < pointerExitClearUntil
@@ -1099,7 +1149,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let outroOpacity = reduceMotion
             ? outroController.opacity
             : Self.exitOpacityFactor(exitProgress)
-        let effectiveContentOpacity = configuration.resolvedContentOpacity * outroOpacity
         var focus = snapshot.focus
         if interaction.suspended { focus = interaction.frozenFocus }
         let focusChanged = focus != lastFocus
@@ -1214,6 +1263,86 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         if configuration.layout.focusAnchor == .bottom { origin -= anchorHeight }
         origin -= interaction.offset + focusOffset
         let startingEntry = pendingEntryAnimation != nil
+        // Under Reduce Motion, cross-dissolve line transitions (fade out -> snap -> fade in)
+        // instead of hard-cutting the vertical layout in a single frame.
+        let reduceMotionFadeDuration = configuration.resolvedReduceMotionFadeDuration
+        if !reduceMotion
+            || reduceMotionFadeDuration <= 0.001
+            || startingEntry
+            || interaction.suspended
+            || reflowed
+            || (seek && seekMotion != .cascade)
+        {
+            reduceMotionTransition = nil
+        } else if (focusTransition || returning || (seek && seekMotion == .cascade)),
+                  let previousOrigin = reduceMotionLastOrigin,
+                  let previousFocus = reduceMotionLastFocus,
+                  abs(origin - previousOrigin) > 0.5
+        {
+            if let current = reduceMotionTransition {
+                if current.snapped {
+                    // Interrupted mid fade-in: reverse smoothly from current alpha back toward 0.
+                    let oldHalf = max(0.0001, current.duration * 0.5)
+                    let inProgress = Curves.clamp((now - current.startTime - oldHalf) / oldHalf)
+                    let currentAlpha = Curves.ease.value(at: inProgress)
+                    let newHalf = max(0.0001, reduceMotionFadeDuration * 0.5)
+                    let outElapsed = (1 - currentAlpha) * newHalf
+                    reduceMotionTransition = ReduceMotionTransition(
+                        startTime: now - outElapsed,
+                        duration: reduceMotionFadeDuration,
+                        heldOrigin: previousOrigin,
+                        heldFocus: previousFocus,
+                        snapped: false
+                    )
+                }
+                // Still fading out: keep holding the original layout until midpoint snap.
+            } else {
+                reduceMotionTransition = ReduceMotionTransition(
+                    startTime: now,
+                    duration: reduceMotionFadeDuration,
+                    heldOrigin: previousOrigin,
+                    heldFocus: previousFocus,
+                    snapped: false
+                )
+            }
+        }
+        var effectiveOrigin = origin
+        var effectiveBlurFocus = focus
+        var reduceMotionFadeOpacity = 1.0
+        var holdingReduceMotionFadeOut = false
+        if var transition = reduceMotionTransition {
+            let half = max(0.0001, transition.duration * 0.5)
+            let elapsed = max(0, now - transition.startTime)
+            let epsilon = 1e-9
+            if elapsed + epsilon < half {
+                let progress = Curves.clamp(elapsed / half)
+                reduceMotionFadeOpacity = 1 - Curves.ease.value(at: progress)
+                effectiveOrigin = transition.heldOrigin
+                effectiveBlurFocus = transition.heldFocus
+                holdingReduceMotionFadeOut = true
+                reduceMotionTransition = transition
+            } else if elapsed + epsilon < transition.duration {
+                transition.snapped = true
+                let progress = Curves.clamp((elapsed - half) / half)
+                reduceMotionFadeOpacity = Curves.ease.value(at: progress)
+                effectiveOrigin = origin
+                effectiveBlurFocus = focus
+                reduceMotionTransition = transition
+            } else {
+                reduceMotionTransition = nil
+                effectiveOrigin = origin
+                effectiveBlurFocus = focus
+                reduceMotionFadeOpacity = 1.0
+            }
+        }
+        if reduceMotion {
+            reduceMotionLastOrigin = effectiveOrigin
+            reduceMotionLastFocus = effectiveBlurFocus
+        } else {
+            reduceMotionLastOrigin = nil
+            reduceMotionLastFocus = nil
+        }
+        let effectiveContentOpacity = configuration.resolvedContentOpacity * outroOpacity * reduceMotionFadeOpacity
         // The first natural line change owns the position spring, even if
         // entry is still settling. Never cancel a load-time clock rebase.
         let naturalTransition = focusTransition && !startingEntry && !seek && !returning
@@ -1299,7 +1428,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         leadingXs.reserveCapacity(groups.count)
         let visibleFocus = min(max(0, focus), max(0, groups.count - 1))
         for (i, group) in groups.enumerated() {
-            let target = origin + offsets[i]
+            let target = effectiveOrigin + offsets[i]
             let resizeTargetChanged = group.reflowTarget.map { abs($0 - target) > 0.5 } ?? false
             let entryMotionActive = runningEntryAnimation != nil || now < entryAnimationHandoffUntil
             if startingEntry || seek || returning || interaction.suspended || !springEnabled {
@@ -1395,12 +1524,15 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 }
             }
             let blurTarget: Double
-            if configuration.effects.isBlurEnabled && !clear && !pointerClearsBlur && !group.presentationActive {
-                blurTarget = i < focus ? maxBlur : min(maxBlur, baseBlurRadius + Double(i - focus) * blurRowStep)
+            if blurEnabled && !clear && !pointerClearsBlur && !group.presentationActive {
+                blurTarget = i < effectiveBlurFocus ? maxBlur : min(maxBlur, baseBlurRadius + Double(i - effectiveBlurFocus) * blurRowStep)
             } else {
                 blurTarget = 0
             }
-            if seekPreview || reduceMotion {
+            if holdingReduceMotionFadeOut {
+                // Keep blur steady while fading out the previous line layout.
+                group.blur.snap(blurEnabled ? group.blur.value(now) : 0)
+            } else if seekPreview || reduceMotion {
                 group.blur.snap(reduceMotion ? blurTarget : 0)
             } else {
                 let isBlurring = blurTarget > group.blur.value(now)
@@ -1508,7 +1640,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                     seek: seek,
                     highlightHold: highlightHold,
                     preserveHighlight: parallelHighlight,
-                    presentationExitTime: group.presentationExitTime
+                    presentationExitTime: group.presentationExitTime,
+                    glowEnabled: glowEnabled
                 )
                 if let background = group.background {
                     let mainHeight = group.layout.main.height
@@ -1541,7 +1674,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                         seek: seek,
                         highlightHold: false,
                         preserveHighlight: false,
-                        presentationExitTime: group.exitTime
+                        presentationExitTime: group.exitTime,
+                        glowEnabled: glowEnabled
                     )
                 }
             } else {
@@ -1619,7 +1753,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 let inkX = 20 + max(0, (bounds.width - 40 - inkWidth) / 2)
                 footerDescription = .init(
                     placement: placement,
-                    frame: CGRect(x: inkX, y: origin + (offsets.last ?? 0) + fontSize, width: inkWidth, height: footerFontSize * 2),
+                    frame: CGRect(x: inkX, y: effectiveOrigin + (offsets.last ?? 0) + fontSize, width: inkWidth, height: footerFontSize * 2),
                     color: palette.footer
                 )
             }

@@ -13,6 +13,7 @@ struct MelismaKitParity {
     static func makeView(data: Data) throws -> LyricsView {
         let view = LyricsView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
         view.automaticDisplayUpdates = false
+        view.lowPowerModeOverride = false
         view.configuration.appearance.palette = .dark
         view.configuration.performance.renderScale = 0.75
         view.configuration.effects.wordFadeWidth = 0.7

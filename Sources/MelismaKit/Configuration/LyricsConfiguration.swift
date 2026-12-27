@@ -175,6 +175,74 @@ public enum LyricsSeekMotion: String, CaseIterable, Hashable, Codable, Sendable 
     case immediate, cascade, preview
 }
 
+/// Automatic power-saving adjustments applied at render time while the system
+/// is in Low Power Mode (`ProcessInfo.processInfo.isLowPowerModeEnabled`).
+///
+/// The authored `LyricsConfiguration` values are never mutated; adjustments are
+/// overlaid only while Low Power Mode is active and lift automatically when the
+/// system exits Low Power Mode.
+public struct LyricsLowPowerBehavior: Equatable, Hashable, Codable, Sendable {
+    /// Enables automatic Low Power Mode adaptation (default: `true`).
+    public var isEnabled: Bool = true
+    /// Disables depth-of-field blur on non-focused rows while in Low Power Mode (default: `true`).
+    public var disablesBlur: Bool = true
+    /// Disables long-syllable emphasis glow while in Low Power Mode (default: `true`).
+    public var disablesGlow: Bool = true
+    /// Frame rate cap in Hz applied while in Low Power Mode (`1...120`, default: `60`).
+    /// Set to `nil` to keep `performance.fpsCap` unchanged. When `performance.fpsCap`
+    /// is already a lower non-zero rate, the stricter cap wins.
+    public var fpsCap: Int? = 60
+
+    /// Default automatic Low Power Mode policy: disables blur and glow and caps refresh at 60 Hz.
+    public static let automatic = LyricsLowPowerBehavior()
+    /// Disables automatic Low Power Mode adaptation; the host controls all settings manually.
+    public static let disabled = LyricsLowPowerBehavior(isEnabled: false)
+
+    public init(
+        isEnabled: Bool = true,
+        disablesBlur: Bool = true,
+        disablesGlow: Bool = true,
+        fpsCap: Int? = 60
+    ) {
+        self.isEnabled = isEnabled
+        self.disablesBlur = disablesBlur
+        self.disablesGlow = disablesGlow
+        self.fpsCap = fpsCap
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, disablesBlur, disablesGlow, fpsCap
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = Self()
+        self.init(
+            isEnabled: try values.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? defaults.isEnabled,
+            disablesBlur: try values.decodeIfPresent(Bool.self, forKey: .disablesBlur) ?? defaults.disablesBlur,
+            disablesGlow: try values.decodeIfPresent(Bool.self, forKey: .disablesGlow) ?? defaults.disablesGlow,
+            fpsCap: values.contains(.fpsCap)
+                ? try values.decodeIfPresent(Int.self, forKey: .fpsCap)
+                : defaults.fpsCap
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(isEnabled, forKey: .isEnabled)
+        try values.encode(disablesBlur, forKey: .disablesBlur)
+        try values.encode(disablesGlow, forKey: .disablesGlow)
+        // Encode `nil` explicitly as null so round-tripping distinguishes `fpsCap == nil`
+        // from older payloads that omitted the key altogether.
+        try values.encode(fpsCap, forKey: .fpsCap)
+    }
+
+    var resolvedFPSCap: Int? {
+        guard let fpsCap, fpsCap > 0 else { return nil }
+        return min(120, max(1, fpsCap))
+    }
+}
+
 /// Complete, orthogonal 8-group configuration for `LyricsView` and `LyricsPlayer`.
 ///
 /// Default values are immediately usable out of the box across macOS, iPadOS, and iOS,
@@ -329,6 +397,10 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         /// Minimum/maximum catch-up duration for word highlight completion at line exit.
         public var catchUpMinimum: Double = 0.12
         public var catchUpMaximum: Double = 0.28
+        /// Cross-dissolve duration (fade-out + fade-in) in seconds when switching
+        /// lyric lines under Reduce Motion (`0...1.5` s; default `0.30`).
+        /// Set to `0` to switch immediately without fading.
+        public var reduceMotionFadeDuration: Double = 0.30
 
         public init(
             isSpringEnabled: Bool = true,
@@ -386,6 +458,8 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             )
             compactsInterludeSlot = try values.decodeIfPresent(Bool.self, forKey: .compactsInterludeSlot)
                 ?? defaults.compactsInterludeSlot
+            reduceMotionFadeDuration = try values.decodeIfPresent(Double.self, forKey: .reduceMotionFadeDuration)
+                ?? defaults.reduceMotionFadeDuration
         }
     }
 
@@ -722,6 +796,8 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var renderScale: Double = 1.0
         /// Frame rate cap in Hz; `0` follows native display refresh rate (including 120 Hz ProMotion).
         public var fpsCap: Int = 0
+        /// Automatic power-saving adjustments applied while system Low Power Mode is active.
+        public var lowPowerMode: LyricsLowPowerBehavior = .automatic
 
         public init(
             cacheBudgetBytes: Int = 6 * 1024 * 1024,
@@ -733,6 +809,33 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.overscan = overscan
             self.renderScale = renderScale
             self.fpsCap = fpsCap
+        }
+
+        public init(
+            cacheBudgetBytes: Int = 6 * 1024 * 1024,
+            overscan: Double = 100,
+            renderScale: Double = 1.0,
+            fpsCap: Int = 0,
+            lowPowerMode: LyricsLowPowerBehavior
+        ) {
+            self.cacheBudgetBytes = cacheBudgetBytes
+            self.overscan = overscan
+            self.renderScale = renderScale
+            self.fpsCap = fpsCap
+            self.lowPowerMode = lowPowerMode
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let defaults = Self()
+            self.init(
+                cacheBudgetBytes: try values.decode(Int.self, forKey: .cacheBudgetBytes),
+                overscan: try values.decode(Double.self, forKey: .overscan),
+                renderScale: try values.decode(Double.self, forKey: .renderScale),
+                fpsCap: try values.decode(Int.self, forKey: .fpsCap),
+                lowPowerMode: try values.decodeIfPresent(LyricsLowPowerBehavior.self, forKey: .lowPowerMode)
+                    ?? defaults.lowPowerMode
+            )
         }
     }
 
@@ -909,6 +1012,32 @@ extension LyricsConfiguration {
         effects.isGlowEnabled && appearance.compositing.renderPass != .base
     }
 
+    func effectiveBlurEnabled(lowPowerMode: Bool) -> Bool {
+        guard effects.isBlurEnabled else { return false }
+        if lowPowerMode && performance.lowPowerMode.isEnabled && performance.lowPowerMode.disablesBlur {
+            return false
+        }
+        return true
+    }
+
+    func effectiveGlowEnabled(lowPowerMode: Bool) -> Bool {
+        guard effectiveGlowEnabled else { return false }
+        if lowPowerMode && performance.lowPowerMode.isEnabled && performance.lowPowerMode.disablesGlow {
+            return false
+        }
+        return true
+    }
+
+    func effectiveFPSCap(lowPowerMode: Bool) -> Int {
+        let base = performance.fpsCap > 0 ? min(120, max(1, performance.fpsCap)) : 0
+        guard lowPowerMode,
+              performance.lowPowerMode.isEnabled,
+              let lp = performance.lowPowerMode.resolvedFPSCap else {
+            return base
+        }
+        return base > 0 ? min(base, lp) : lp
+    }
+
     // MARK: Motion & Effects Resolution
 
     var resolvedSpringDuration: Double {
@@ -983,6 +1112,12 @@ extension LyricsConfiguration {
         let minVal = resolvedCatchUpMinimum
         let raw = motion.catchUpMaximum.isFinite ? motion.catchUpMaximum : 0.28
         return max(minVal, min(2.0, raw))
+    }
+
+    var resolvedReduceMotionFadeDuration: Double {
+        motion.reduceMotionFadeDuration.isFinite
+            ? min(1.5, max(0, motion.reduceMotionFadeDuration))
+            : Motion().reduceMotionFadeDuration
     }
 
     var resolvedWordFadeWidth: Double {

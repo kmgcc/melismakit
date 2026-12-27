@@ -30,6 +30,32 @@ public final class MelismaStageView: NSView {
 
     private var backdropPass: BackdropRenderPass?
     private var configurationState = MelismaStageConfiguration()
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting for both the lyrics and backdrop passes.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            lyricsView.reduceMotionOverride = reduceMotionOverride
+            syncReduceMotion()
+        }
+    }
+
+    private var effectiveReduceMotion: Bool {
+        if let reduceMotionOverride { return reduceMotionOverride }
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func syncReduceMotion() {
+        backdropPass?.isReduceMotionEnabled = effectiveReduceMotion
+        lyricsView.requestCompositeFrame()
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         didSet {
@@ -116,7 +142,15 @@ public final class MelismaStageView: NSView {
         )
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         backdropPass = pass
+        reduceMotionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncReduceMotion() }
+        }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
@@ -161,6 +195,32 @@ public final class MelismaStageView: UIView {
 
     private var backdropPass: BackdropRenderPass?
     private var configurationState = MelismaStageConfiguration()
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting for both the lyrics and backdrop passes.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            lyricsView.reduceMotionOverride = reduceMotionOverride
+            syncReduceMotion()
+        }
+    }
+
+    private var effectiveReduceMotion: Bool {
+        if let reduceMotionOverride { return reduceMotionOverride }
+        return UIAccessibility.isReduceMotionEnabled
+    }
+
+    private func syncReduceMotion() {
+        backdropPass?.isReduceMotionEnabled = effectiveReduceMotion
+        lyricsView.requestCompositeFrame()
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NotificationCenter.default.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         didSet {
@@ -248,7 +308,15 @@ public final class MelismaStageView: UIView {
         )
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         backdropPass = pass
+        reduceMotionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncReduceMotion() }
+        }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }

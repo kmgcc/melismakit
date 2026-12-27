@@ -117,6 +117,7 @@ private func parseArgs() -> Options {
     _ = NSApplication.shared
     let view = LyricsView(frame: NSRect(x: 0, y: 0, width: o.width, height: o.height))
     view.automaticDisplayUpdates = false
+    view.lowPowerModeOverride = false
     if o.core { view.configuration.appearance.compositing.isOpaqueSurface = false }
     if o.upstream { view.configuration.behavior.timing.advanceStrategy = .conservative }
 

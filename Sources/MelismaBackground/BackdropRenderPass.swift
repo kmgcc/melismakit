@@ -41,6 +41,7 @@ public final class BackdropRenderPass: @unchecked Sendable {
         var artwork: CGImage?
         var playing = false
         var audio = BackdropAudioEnergy.zero
+        var reduceMotion = false
     }
 
     private let inputLock = NSLock()
@@ -94,6 +95,18 @@ public final class BackdropRenderPass: @unchecked Sendable {
         set { inputLock.withLock { inputs.audio = newValue } }
     }
 
+    /// Indicates whether system Reduce Motion is currently active for `.system` behavior.
+    public var isReduceMotionEnabled: Bool {
+        get { inputLock.withLock { inputs.reduceMotion } }
+        set {
+            inputLock.withLock {
+                if inputs.reduceMotion == newValue { return }
+                inputs.reduceMotion = newValue
+                inputsDirty = true
+            }
+        }
+    }
+
     public var frameStride: Int {
         get { configuration.frameStride }
         set {
@@ -113,7 +126,7 @@ public final class BackdropRenderPass: @unchecked Sendable {
             inputsDirty = false
             return inputs
         }
-        if next.configuration != applied.configuration { forceRedraw = true }
+        if next.configuration != applied.configuration || next.reduceMotion != applied.reduceMotion { forceRedraw = true }
         if next.artwork !== applied.artwork {
             renderer.updateArtwork(next.artwork, animated: artworkInstalled)
             state.beginArtworkTransition(animated: artworkInstalled, duration: next.configuration.backdrop.crossfadeDuration)
@@ -156,7 +169,16 @@ public final class BackdropRenderPass: @unchecked Sendable {
         lastHostTime = hostTime
 
         let wasSettled = state.hasRenderedSettledFrame
-        let keepRunning = state.step(deltaTime: dt, configuration: configuration.backdrop)
+        let effectiveReduceMotion: Bool
+        switch configuration.backdrop.reduceMotionBehavior {
+        case .system:
+            effectiveReduceMotion = applied.reduceMotion
+        case .forceReduced:
+            effectiveReduceMotion = true
+        case .ignore:
+            effectiveReduceMotion = false
+        }
+        let keepRunning = state.step(deltaTime: dt, configuration: configuration.backdrop, reduceMotion: effectiveReduceMotion)
         defer { inputLock.withLock { animating = keepRunning } }
         let size = CGSize(width: target.width, height: target.height)
 
