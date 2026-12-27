@@ -238,6 +238,7 @@ struct MinimalNowPlayingStage: View {
 | 现象 | 原因 | 解决方法 |
 |---|---|---|
 | 歌词或背景视图在无 GPU 虚拟机 / CI 中显示空白 | `LyricsView` 与 `FluidBackdropView` 初始化时调用 `MTLCreateSystemDefaultDevice()`，返回 `nil` 时不创建 Metal 管线 | 在具备 Metal 设备的真机或支持的模拟器上验证渲染；需要做无头检查时使用 `MTLCreateSystemDefaultDevice() != nil` 提前判断，纯解析任务只链接 `MelismaFormats` 或 `MelismaModel` |
+| iOS 真机上 Plus Lighter 看起来和普通混合一样 | 背景与歌词是两个独立图层，混合依赖系统合成 | 改用 `MelismaStage` 在同一画布内混合，见 [iOS 上 Plus Lighter 看起来不生效](STAGE.md#ios-上-plus-lighter-看起来不生效) |
 | 编译报错找不到模块 `MelismaTTML` | `MelismaTTML` 是包内部目标，未列入 `Package.swift` 的 `products` | 删除对 `MelismaTTML` 的链接与 `import`，改为导入 `MelismaKit` 或 `MelismaFormats` 后直接使用 `TTMLDecoder` |
 | 导入 `MelismaStage` 后提示找不到 `LyricsDocument`、`LyricsController` 或 `BackdropConfiguration` | `MelismaStage` 不对外重新导出 `MelismaKit` 与 `MelismaBackground` | 在目标依赖与源码中显式链接并导入 `MelismaKit`（及定制背景时的 `MelismaBackground`） |
 | 歌词在两个视图间切换时原视图突然清空 | 同一个 `LyricsController` 实例同时只能绑定一个可见表面，绑定到新视图时会主动解除并清空旧视图 | 为每个同时可见的歌词视图分配独立的 `LyricsController` 实例 |

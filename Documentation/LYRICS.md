@@ -373,7 +373,7 @@ final class IOSLyricsViewController: UIViewController {
 
 原生接入常用的额外属性与方法：
 
-- `defersSurfaceBlendToHost`：默认为 `false`，由 `LyricsView` 内部处理 `surfaceBlendMode`（SwiftUI `LyricsPlayer` 会自动将其设为 `true` 并改用外层 `.blendMode(...)`）。如果在 AppKit / UIKit 中由宿主图层自行施加混合模式，设为 `true` 以避免双重混合。
+- `defersSurfaceBlendToHost`：默认为 `false`，由 `LyricsView` 内部处理 `surfaceBlendMode`；只有嵌入 `MelismaStage` 时才能读取背景像素，独立使用时不会与下方视图混合（SwiftUI `LyricsPlayer` 会自动将其设为 `true` 并改用外层 `.blendMode(...)`）。如果在 AppKit / UIKit 中由宿主图层自行施加混合模式，设为 `true` 以避免双重混合。
 - `visibleCanvasRect`：默认为 `nil`，按完整 `bounds` 分配画布；视图比可见区大时用它缩小 drawable，见[可见画布](#visible-canvas)。
 - `prefersCompactDrawable`：默认为 `true`，使用占用减半的 8 位 drawable；设为 `false` 切回 16 位浮点 drawable，见[紧凑 drawable](#compact-drawable)。
 - `reduceMotionOverride`：默认为 `nil`，跟随系统「减少动态效果」设置；仅在宿主自行管理无障碍偏好时覆盖。
@@ -388,7 +388,7 @@ final class IOSLyricsViewController: UIViewController {
 
 主行、副行与伴唱的字体、字号和字重均在 `configuration.typography` 中独立配置，未设置时按视口宽度自适应。
 
-在深色动态封面或毛玻璃背景上，默认 `isOpaqueSurface = false` 会叠加行级不透明度（`inactiveRowOpacity`）与加色表面混合（`surfaceBlendMode = .plusLighter`），与亮色墨水配合更贴近 Apple Music 的通透观感。
+在深色动态封面或毛玻璃背景上，默认 `isOpaqueSurface = false` 会叠加行级不透明度（`inactiveRowOpacity`）与加色表面混合（`surfaceBlendMode = .plusLighter`），与亮色墨水配合更贴近 Apple Music 的通透观感。在 iOS 上，这种叠色应使用 `MelismaStage` 实现；`ZStack` 叠加两个视图时，真机上可能看不出效果，见 [iOS 上 Plus Lighter 看起来不生效](STAGE.md#ios-上-plus-lighter-看起来不生效)。
 
 在浅色动态封面或明亮半透明背景上，建议改用 `.plusDarker` 并显式搭配深色墨水（`palette = .light`），避免加色模式泛白、或亮色墨水在压暗模式下失去可读性：
 
