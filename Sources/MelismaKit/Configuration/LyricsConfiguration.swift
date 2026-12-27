@@ -187,13 +187,13 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var cjkFontFamily: String? = nil
         /// Main lyric font size in points (`10...160`); `nil` adapts responsively to viewport width.
         public var fontSize: Double? = nil
-        /// Main lyric font weight; `nil` uses `.semibold`.
+        /// Main lyric font weight; `nil` uses `.bold` on iOS and `.semibold` on macOS.
         public var fontWeight: LyricsFontWeight? = nil
         /// Translation / romanization font family; `nil` follows the primary lyric font.
         public var secondaryFontFamily: String? = nil
         /// Translation / romanization font size in points (`8...120`); `nil` derives `0.55 × resolvedFontSize`.
         public var secondaryFontSize: Double? = nil
-        /// Translation / romanization font weight; `nil` uses `.regular`.
+        /// Translation / romanization font weight; `nil` uses `.semibold` on iOS and `.regular` on macOS.
         public var secondaryFontWeight: LyricsFontWeight? = nil
         /// Background vocal font family; `nil` follows the primary lyric font.
         public var backgroundFontFamily: String? = nil
@@ -821,7 +821,11 @@ extension LyricsConfiguration {
     }
 
     public var resolvedFontWeight: LyricsFontWeight {
+        #if os(iOS)
+        typography.fontWeight ?? .bold
+        #else
         typography.fontWeight ?? .semibold
+        #endif
     }
 
     func resolvedSecondaryFontSize(for viewportWidth: Double) -> Double {
@@ -832,7 +836,11 @@ extension LyricsConfiguration {
     }
 
     public var resolvedSecondaryFontWeight: LyricsFontWeight {
+        #if os(iOS)
+        typography.secondaryFontWeight ?? .semibold
+        #else
         typography.secondaryFontWeight ?? .regular
+        #endif
     }
 
     func resolvedBackgroundFontSize(for viewportWidth: Double) -> Double {

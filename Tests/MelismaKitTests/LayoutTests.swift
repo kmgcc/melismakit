@@ -87,9 +87,15 @@ final class LayoutTests: XCTestCase {
 
     func testTypographyDefaultsAndNumericPresetRoundTrip() throws {
         var config = LyricsConfiguration()
+        #if os(iOS)
+        XCTAssertEqual(config.resolvedFontWeight, .bold)
+        XCTAssertEqual(config.resolvedSecondaryFontWeight, .semibold)
+        XCTAssertEqual(config.resolvedBackgroundFontWeight, .bold)
+        #else
         XCTAssertEqual(config.resolvedFontWeight, .semibold)
         XCTAssertEqual(config.resolvedSecondaryFontWeight, .regular)
         XCTAssertEqual(config.resolvedBackgroundFontWeight, .semibold)
+        #endif
         config.typography.fontWeight = .css(521)
         XCTAssertEqual(config.resolvedBackgroundFontWeight, .css(521))
         config.typography.secondaryFontWeight = .css(200)
@@ -226,10 +232,12 @@ final class LayoutTests: XCTestCase {
         let latinName = String(CTFontCopyPostScriptName(latinFont))
         XCTAssertEqual(String(CTFontCopyFamilyName(latinFont)), String(CTFontCopyFamilyName(UIFont.systemFont(ofSize: 10) as CTFont)), latinName)
         let weight = (CTFontCopyTraits(latinFont) as NSDictionary)[kCTFontWeightTrait as String] as? Double ?? 0
-        XCTAssertEqual(weight, Double(UIFont.Weight.semibold.rawValue), accuracy: 0.01, latinName)
+        XCTAssertEqual(weight, Double(UIFont.Weight.bold.rawValue), accuracy: 0.01, latinName)
         XCTAssertNil(config.typography.cjkFontFamily)
         let translation = try XCTUnwrap(layout.main.sublines.first)
         XCTAssertEqual(CTFontGetSize(translation.font), CGFloat(config.resolvedFontSize(for: 390) * 0.55), accuracy: 0.01)
+        let translationWeight = (CTFontCopyTraits(translation.font) as NSDictionary)[kCTFontWeightTrait as String] as? Double ?? 0
+        XCTAssertEqual(translationWeight, Double(UIFont.Weight.semibold.rawValue), accuracy: 0.01)
     }
 #endif
 
