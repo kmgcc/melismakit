@@ -5,7 +5,13 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%2015%2B%20%7C%20iOS%2018%2B-blue?style=flat-square)](#平台支持与-api-稳定性)
 
-# MelismaKit
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Documentation/images/brand/melismakit-wordmark-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="Documentation/images/brand/melismakit-wordmark-light.png">
+    <img src="Documentation/images/brand/melismakit-wordmark-light.png" width="380" alt="MelismaKit">
+  </picture>
+</h1>
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
