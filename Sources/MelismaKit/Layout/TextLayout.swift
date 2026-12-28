@@ -97,14 +97,14 @@ final class TextLayoutEngine {
     private var runCache: [MeasureKey: [(text: String, font: CTFont)]] = [:]
     private var widthCache: [MeasureKey: Double] = [:]
 
-    /// 新文档装载前调用：清空文本级缓存（key 随歌词内容变化，旧歌的文本不再命中），
-    /// 保留字体级缓存（key 空间小，跨歌可复用）。
+    /// Called before installing a new document: clears text-level caches (whose keys vary
+    /// per song) while retaining font-level caches for reuse across track switches.
     func beginInstall() {
         runCache.removeAll(keepingCapacity: false)
         widthCache.removeAll(keepingCapacity: false)
     }
 
-    /// 清空文本级缓存并释放底层哈希桶空间
+    /// Clears text-level measurement caches and releases backing hash storage.
     func clear() {
         runCache.removeAll(keepingCapacity: false)
         widthCache.removeAll(keepingCapacity: false)

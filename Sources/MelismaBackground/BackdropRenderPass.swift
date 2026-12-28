@@ -11,6 +11,7 @@ import Metal
 /// what lets `MelismaStage` run lyrics at the display rate while the backdrop
 /// follows at half rate (60 → 30 fps, 120 → 60 fps).
 public final class BackdropRenderPass: @unchecked Sendable {
+    /// Rendering stride and visual grading options for `BackdropRenderPass`.
     public struct Configuration: Equatable, Sendable {
         /// Re-render the backdrop every `n`-th encoded frame. `1` disables the cache.
         public var frameStride: Int

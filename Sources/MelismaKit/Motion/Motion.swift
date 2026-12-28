@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 
+/// Second-order spring physics parameters driving scroll, scale, and reflow transitions.
 public struct SpringParameters: Equatable, Hashable, Codable, Sendable {
     public var mass: Double
     public var damping: Double
@@ -268,6 +269,7 @@ struct HighlightSmoother {
     }
 }
 
+/// Instantaneous emphasis transform and glow sample evaluated for a single character.
 public struct EmphasisSample: Codable, Sendable {
     public var scale: Double = 1
     public var x: Double = 0
@@ -381,6 +383,7 @@ struct EmphasisEnvelope {
     }
 }
 
+/// Instantaneous breathing scale, opacity, and per-dot progress for the three-dot interlude indicator.
 public struct InterludeSample: Codable, Sendable {
     public var scale: Double
     public var opacity: Double
