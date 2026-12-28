@@ -69,7 +69,7 @@ While `.lrc` reports `supportsWordTiming == false` (standard LRC does not guaran
 
 ## One-Step Format Conversion (`LyricsConverter`)
 
-`LyricsConverter` composes `LyricsPipeline` and `LyricsExporter` cleanly in one call:
+`LyricsConverter` runs `LyricsPipeline` followed by `LyricsExporter` in a single call:
 
 ```swift
 import Foundation

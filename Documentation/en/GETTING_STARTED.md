@@ -251,7 +251,7 @@ In declarative mode, `isPlaying` drives both the lyric timeline and `stageConfig
 - Run the interactive app: open `Examples/MelismaPlayground/MelismaPlayground.xcodeproj` on macOS or an iOS / iPadOS 18+ Simulator to tune all modules live and export configuration diffs ([MelismaPlayground Guide](../../Examples/MelismaPlayground/README.en.md)).
 - Inspect external public API usage: see [Examples/ConsumerSmoke](../../Examples/ConsumerSmoke).
 - Review the public API boundary, versioning, and release policy: [API Stability and Release Policy](API_STABILITY.md).
-- Dive into module guides:
+- Module guides:
   - [Lyrics Guide](LYRICS.md) and [Configuration Reference](CONFIGURATION.md)
   - [Background Guide](BACKGROUND.md)
   - [Controls Guide](CONTROLS.md)

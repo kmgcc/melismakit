@@ -138,7 +138,7 @@ dependencies: [
 | [API 稳定性与发布规范](Documentation/API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 SPI 收录条件 |
 | [公开路线图](Documentation/ROADMAP.md) / [English](Documentation/en/ROADMAP.md) | 近期维护重点、中期探索方向与非目标范围（不含未确定的发布日期） |
 
-- **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)（[English](Examples/MelismaPlayground/README.en.md)）中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置，界面支持简体中文与英文并默认跟随系统语言。
+- **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)（[English](Examples/MelismaPlayground/README.en.md)）中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上预览各模块并实时调参，界面提供简体中文与英文并随系统语言切换。
 
 ## 使用 MelismaKit 的项目
 

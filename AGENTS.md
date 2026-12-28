@@ -35,15 +35,15 @@ python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
-- 兼容范围、废弃流程、双语 Release Notes 发布步骤、发布预演（`--dry-run`）、签名标签（`git tag -s`）与 Swift Package Index / DocC 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md`、`Documentation/en/CHANGELOG.md`、`.spi.yml` 与六个 `PrivacyInfo.xcprivacy` 隐私清单。
-- 六个公开模块的 `.docc` 文档目录和根目录 `.spi.yml` 随公开 API 同步维护；新增或重命名顶层公开类型时更新对应模块 `.docc` 的 `Topics` 索引。
+- 兼容范围、废弃流程、发布预演（`--dry-run`）、签名标签（`git tag -s`）与 SPI / DocC 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准；正式发布只通过新版本或 RC 标签完成，并由 `script/check_release.py` 校验中英文变更记录、`.spi.yml` 与六个隐私清单。
+- 六个公开模块的 `.docc` 文档目录与根目录 `.spi.yml` 随公开 API 同步维护；新增或重命名顶层公开类型时同步更新对应 `.docc` 的 `Topics` 索引。
 
 ### 双语文档与英文开发者体验
 
-- 项目保留简体中文作为主要维护语言与 GitHub 默认入口（不改变现有中文文档路径），同时保持仓库根目录整洁：根目录仅 `README.md` / `README.en.md` 分文件维护，`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md` 为单文件双语合编；其余全部英文文档与英文变更记录统一置于 `Documentation/en/*.md`（含 `Documentation/en/CHANGELOG.md`），示例工程文档配对维护 `Examples/MelismaPlayground/README.en.md`。
-- 新增或修改公开功能、公共 API、配置项、行为默认值或公开专题指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md`，并确保公开 API 的英文 DocC 注释准确、易懂，使英文开发者可直接通过 Xcode Quick Help 理解接口语义（内部实现注释不强制全部翻译）。
-- 新增或修改 `Examples/MelismaPlayground` 界面文案时，必须同步维护 `Resources/Localizable.xcstrings` 的简体中文与英文词条（默认跟随系统语言）。
-- `python3 script/check_docs.py`（已集成在 `script/verify.sh macos` 与 CI）负责校验本地 Markdown 链接与锚点、中英文文档配对、根目录单文件双语章节完整性、跨语言切换入口、文档索引完整覆盖，以及 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 版本标题一致性；不得通过删减文档或跳过检查绕过。
+- 简体中文为主要维护语言和 GitHub 默认入口（不改动中文路径）。根目录仅 `README.md` / `README.en.md` 分文件维护，`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md` 为单文件双语合编；其余英文文档与英文变更记录统一置于 `Documentation/en/*.md`，Playground 配对维护 `Examples/MelismaPlayground/README.en.md`。
+- 新增或修改公开功能、API、配置项或指南时，同步更新中英文文档、`CHANGELOG.md` / `Documentation/en/CHANGELOG.md` 与公开 API 的英文 DocC 注释（内部注释不强制翻译）。
+- 修改 `Examples/MelismaPlayground` 文案时，同步维护 `Resources/Localizable.xcstrings` 的简体中文与英文词条。
+- `python3 script/check_docs.py`（已接入 `script/verify.sh macos` 与 CI）负责校验链接、锚点、双语配对、单文件双语章节、语言切换入口、索引覆盖与双语变更记录版本一致性，不得绕过。
 
 ### 公开仓库、供应链安全与隐私边界
 

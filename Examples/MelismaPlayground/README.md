@@ -6,24 +6,24 @@
 
 ## 界面本地化
 
-应用采用 Apple 原生 String Catalog（`Resources/Localizable.xcstrings`）提供完整的**简体中文**与**英文**界面本地化，默认跟随系统语言自动切换，内置默认演示曲目也会随系统语言选择对应样本。
+界面使用 Apple 原生 String Catalog（`Resources/Localizable.xcstrings`），内置简体中文与英文词条，随系统语言切换；默认演示曲目也会按系统语言选择。
 
-如需在调试时临时切换语言预览，可在 Xcode Scheme 的 **Run → Arguments → Arguments Passed On Launch** 中加入：
+调试时可在 Xcode Scheme 的 **Run → Arguments → Arguments Passed On Launch** 中加入参数强制指定语言：
 
-- 英文预览：`-AppleLanguages (en)`
-- 简体中文预览：`-AppleLanguages (zh-Hans)`
+- 英文：`-AppleLanguages (en)`
+- 简体中文：`-AppleLanguages (zh-Hans)`
 
 ## 五个功能页面
 
-1. **歌词（Lyrics）** — 实时调节 `LyricsConfiguration` 全部 8 组公开参数，支持候选预设对比、JSON 配置保存/导入/导出、仅含差异项的 Swift 代码生成、视口尺寸模拟器、表面混合模式切换（`Normal` / `Plus Lighter` / `Plus Darker` / 透明）、右键或长按行菜单（含内置译文/罗马音开关）、本地歌词/音频/封面导入，以及长尾奏验证区（快速跳转、动态 `mediaDuration` 与实时尾奏状态）。
-2. **格式（Formats）** — 支持 8 种格式自动检测（`TTML`、`LRC`、`LRC-A2`、`YRC`、`QRC`、`LYS`、`LYL`、`LQE`）、交互式修复/清洗管线开关、`isOpen` / `isEndEstimated` 审计检查器、无损/有损导出诊断，以及一键发送至歌词页实时播放。
-3. **播控（Controls）** — `TransportControls`、`PlayPauseButton` 与 `SkipButton` 交互舞台，支持 `ControlMetrics`、`ControlBlendMode`、着色与外部媒体反馈测试、减弱动态效果覆写、100 ms 快速反转压力测试与 80 ms 主线程卡顿模拟器。
-4. **背景（Background）** — `MelismaBackdropView` 实时调色分级、4 组对比度/可读性封面预设（含纯白封面）、本地封面导入，以及四频段 `BackdropAudioEnergy` 测试（通过 `audioEnergyProvider` 在每帧渲染时直接采样）。
-5. **正在播放（Now Playing）** — 完整播放器界面，组合 `MelismaStage` 单画布背景与歌词（或独立 `LyricsPlayer(controller:)`）、`TransportControls`、实时歌词参数面板、长按歌词预览卡片与 `onOutroStateChange` 尾奏呈现。
+1. **歌词（Lyrics）** — 实时调节 `LyricsConfiguration` 全部 8 组公开参数，包含候选预设对比、JSON 存取、仅输出差异项的 Swift 代码生成、视口尺寸模拟、表面混合模式（`Normal` / `Plus Lighter` / `Plus Darker` / 透明）、右键或长按行菜单（含译文/罗马音开关）、本地歌词/音频/封面导入，以及尾奏验证区（快速跳转、动态 `mediaDuration` 与实时尾奏状态）。
+2. **格式（Formats）** — 8 种格式自动检测（`TTML`、`LRC`、`LRC-A2`、`YRC`、`QRC`、`LYS`、`LYL`、`LQE`）、交互式修复/清洗开关、`isOpen` / `isEndEstimated` 审计检查器、无损/有损导出诊断，并可直接把转换结果送入歌词页播放。
+3. **播控（Controls）** — `TransportControls`、`PlayPauseButton` 与 `SkipButton` 交互舞台，支持 `ControlMetrics`、`ControlBlendMode`、着色与外部媒体反馈测试、减弱动态效果覆写、100 ms 快速反转压力测试与 80 ms 主线程卡顿模拟。
+4. **背景（Background）** — `MelismaBackdropView` 实时调色分级、4 组对比度封面预设（含纯白封面）、本地封面导入，以及四频段 `BackdropAudioEnergy` 测试（经 `audioEnergyProvider` 每帧采样）。
+5. **正在播放（Now Playing）** — 组合 `MelismaStage` 单画布背景与歌词（或独立 `LyricsPlayer(controller:)`）、`TransportControls`、实时歌词参数面板、长按歌词预览卡片与 `onOutroStateChange` 尾奏呈现。
 
 ## 间奏布局
 
-在歌词参数面板中展开 **动效与弹簧 → 间奏布局**，通过三段胶囊选择器切换：在一段带译文的换行歌词后重播较长的纯音乐间奏，即可直观对比三种布局效果：
+在歌词参数面板展开 **动效与弹簧 → 间奏布局**，通过三段胶囊选择器切换。在带译文的换行歌词后重播较长的纯音乐间奏，可以对比三种布局：
 
 - **下推后句**：前句留在原位，间奏三点将后续歌词向下推开。
 - **上移前句**：前句上移离开焦点槽位，后续歌词停在原位。
@@ -33,7 +33,9 @@
 
 ## 性能 HUD
 
-点击左侧栏（页面列表下方）的 **Performance HUD** 开关，可在歌词舞台右下角叠加毛玻璃性能面板。面板直接读取公开的 `LyricsFrame` 遥测流：帧率、CPU 耗时（末帧 / 均值 / P95 / 峰值）、GPU 整帧耗时、歌词绘制调用、字形图集与缓存占用/未命中、排版次数、可见与活跃行数、时间轴阶段、跟随状态与内容不透明度。仅在开启对应功能时有意义的指标（景深模糊、稳定行复用、强调辉光、非焦点缩放、表面混合、渲染倍率、帧率上限、overscan、尾奏自动隐藏）会按需动态显示。
+点击左侧栏（页面列表下方）的 **Performance HUD** 开关，可在歌词舞台右下角叠加毛玻璃面板。
+
+面板直接读取公开的 `LyricsFrame` 遥测流，展示帧率、CPU 耗时（末帧 / 均值 / P95 / 峰值）、GPU 整帧耗时、歌词绘制调用、字形图集与缓存占用/未命中、排版次数、可见与活跃行数、时间轴阶段、跟随状态与内容不透明度。景深模糊、稳定行复用、强调辉光、非焦点缩放、表面混合、渲染倍率、帧率上限、overscan 与尾奏自动隐藏等指标只在对应开关开启时显示。
 
 ## 测试歌曲文件夹格式
 
