@@ -45,8 +45,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [变更记录](../CHANGELOG.md) / [English](../CHANGELOG.en.md) | 各版本功能新增、修复与行为变更 |
+| [变更记录](../CHANGELOG.md) / [English](en/CHANGELOG.md) | 各版本功能新增、修复与行为变更 |
 | [许可证 (LICENSE)](../LICENSE) | GNU Affero General Public License v3.0 完整条款 |
 | [版权与归属声明 (NOTICE)](../NOTICE) | AMLL 上游来源、修改说明与第三方声明 |
-| [安全策略](../SECURITY.md) / [English](../SECURITY.en.md) | 支持版本、私密漏洞报告与处理范围 |
-| [行为准则](../CODE_OF_CONDUCT.md) / [English](../CODE_OF_CONDUCT.en.md) | 社区协作标准与举报方式 |
+| [安全策略](../SECURITY.md) | 支持版本、私密漏洞报告与处理范围（中英双语） |
+| [行为准则](../CODE_OF_CONDUCT.md) | 社区协作标准与举报方式（中英双语） |

@@ -118,10 +118,10 @@ dependencies: [
 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线与缓存设计 |
 | [性能与基准](Documentation/PERFORMANCE.md) | 帧耗时指标、基准工具与回归验证 |
 | [测试指南](Documentation/TESTING.md) | 单元测试、离线渲染探针与一致性校验 |
-| [变更记录](CHANGELOG.md) / [English](CHANGELOG.en.md) | 各版本功能更新与修复历史 |
-| [贡献指南](CONTRIBUTING.md) / [English](CONTRIBUTING.en.md) | 开发环境、分支与 PR、测试、文档与许可证约定（欢迎中英文参与） |
-| [安全策略](SECURITY.md) / [English](SECURITY.en.md) | 支持版本与私密漏洞报告 |
-| [行为准则](CODE_OF_CONDUCT.md) / [English](CODE_OF_CONDUCT.en.md) | 社区协作与举报方式 |
+| [变更记录](CHANGELOG.md) / [English](Documentation/en/CHANGELOG.md) | 各版本功能更新与修复历史 |
+| [贡献指南](CONTRIBUTING.md) | 开发环境、分支与 PR、测试、文档与许可证约定（中英双语，欢迎中英文参与） |
+| [安全策略](SECURITY.md) | 支持版本与私密漏洞报告（中英双语） |
+| [行为准则](CODE_OF_CONDUCT.md) | 社区协作与举报方式（中英双语） |
 | [API 稳定性与发布规范](Documentation/API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 SPI 收录条件 |
 
 - **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)（[English](Examples/MelismaPlayground/README.en.md)）中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置，界面支持简体中文与英文并默认跟随系统语言。

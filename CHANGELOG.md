@@ -1,4 +1,4 @@
-[简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
+[简体中文](CHANGELOG.md) | [English](Documentation/en/CHANGELOG.md)
 
 # 变更记录
 

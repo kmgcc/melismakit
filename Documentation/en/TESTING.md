@@ -119,7 +119,7 @@ CI proves only what ran on virtualized runners and simulators. **Simulators, man
 
 - **`macOS`** (`script/verify.sh macos`): manifest, strict debug build/tests, fixtures, architecture, bilingual docs/links check, API compatibility check, and macOS consumer build & tests.
 - **`iOS`** (`script/verify.sh ios`): manifest, generic iOS builds for all six public products, iOS 18+ Simulator test suite, and iOS consumer build & tests.
-- **`Release candidate`** (`script/verify.sh release`): runs on `v*` tags and manual dispatch; validates both `CHANGELOG.md` and `CHANGELOG.en.md` via `script/check_release.py`, verifies Metal availability, runs Release strict build, benchmark gate, and deterministic render probe without creating or moving tags.
+- **`Release candidate`** (`script/verify.sh release`): runs on `v*` tags and manual dispatch; validates both `CHANGELOG.md` and `Documentation/en/CHANGELOG.md` via `script/check_release.py`, verifies Metal availability, runs Release strict build, benchmark gate, and deterministic render probe without creating or moving tags.
 
 ## 8. Principles for Writing Tests
 

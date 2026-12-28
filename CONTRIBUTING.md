@@ -1,4 +1,4 @@
-[简体中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
+[简体中文](#贡献指南) | [English](#contributing)
 
 # 贡献指南
 
@@ -58,7 +58,7 @@ iOS 构建、模拟器测试、Probe、Bench 和性能门禁的完整命令见 [
 - 六个公开产物是否都通过构建与测试；
 - `Examples/ConsumerSmoke` 这类独立消费者工程是否仍能编译；
 - Muci、MeloX 等已知接入项目是否可能受影响；
-- 文档、示例、`CHANGELOG.md` / `CHANGELOG.en.md`、公开 API DocC 注释与行为是否同步。
+- 文档、示例、`CHANGELOG.md` / `Documentation/en/CHANGELOG.md`、公开 API DocC 注释与行为是否同步。
 
 新增公开 API 写清单位、默认值、线程约束和平台可用性。内部目标、诊断字段与 Bench/Probe 输出不属于第三方接入契约。
 
@@ -73,48 +73,110 @@ bash script/verify.sh release # Release 严格构建、性能门禁与确定性�
 bash script/verify.sh all     # 完整本地验证
 ```
 
-也可按需单独运行：
+不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附同环境前后基准数据与复现命令；视觉改动附同输入的前后截图或录屏，并写明是否完成真机验收。
+
+## 文档与文案
+
+- 项目以中文为主要维护语言和默认入口，并长期同步维护英文文档（`README.en.md`、`Documentation/en/*.md`（含 `Documentation/en/CHANGELOG.md`）、`Examples/MelismaPlayground/README.en.md`，以及双语合编的 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`）。
+- 新增或修改公开功能、API、配置项或指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md`，并确保公开 API 的英文 DocC 注释准确、易读。
+- 先改现有专题，再考虑新增文件；内部计划、审计流水和临时验证记录不要放进 `Documentation/`。
+- 对外描述只写已经实现并有验证依据的能力，不写未经验证的加速倍数或“始终 120 Hz”一类承诺。
+- 文档链接使用相对路径；改动后运行 `python3 script/check_docs.py`。Issue 表单和 PR 模板保持双语并覆盖六个公开模块。
+
+## 许可证与归属
+
+本项目以 **AGPL-3.0-only** 分发，完整条款见 [LICENSE](LICENSE)。不要擅自修改许可证或删除 `LICENSE`、`NOTICE`、README 与文档中的版权、上游归属和修改声明。AMLL 的归属与修改说明集中在 [NOTICE](NOTICE)、README 和文档中，源码不重复添加逐文件头注释。涉及安全问题的报告请按 [SECURITY.md](SECURITY.md) 私下提交。
+
+## 发布
+
+发布由维护者执行，步骤包括双语 CHANGELOG 元数据检查（`script/check_release.py`）、候选版本验证、annotated tag 与双语 GitHub Release。已发布标签不可移动；完整流程与 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
+
+---
+
+# Contributing
+
+MelismaKit is a **Native Music UI Toolkit for Apple Platforms** targeting macOS 15+, iOS 18+, and iPadOS 18+, organized into six public library products.
+
+Issues, discussions, and pull requests are welcome in **English or Chinese**. Bug fixes, tests, documentation improvements, performance work, and refinements to layout, rendering, and motion are all appreciated. Before you begin, please review [AGENTS.md](AGENTS.md), the [API Stability and Release Policy](Documentation/en/API_STABILITY.md), and the [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct).
+
+## Scope and Products
+
+| Product | Responsibilities |
+|---|---|
+| `MelismaModel` | Format-agnostic lyric value types and timing semantics |
+| `MelismaKit` | Lyric timing, Core Text layout, Metal rendering, interaction, and SwiftUI / AppKit / UIKit entry points |
+| `MelismaFormats` | Auto-detection, parsing, repair, cleaning, side-track merging, export, and `LyricsConverter` across 8 formats |
+| `MelismaBackground` | Artwork-driven fluid backdrop and reusable `BackdropRenderPass` |
+| `MelismaControls` | Morphing play/pause button, skip relay controls, and `TransportControls` |
+| `MelismaStage` | Single-canvas stage sharing one Metal layer between backdrop and lyrics |
+
+Audio playback, music libraries and metadata, lyric scraping/fetching, artwork extraction, user accounts, host app preferences, and network protocols are out of scope. `MelismaTTML` is an internal target; Demo, Probe, Bench, Parity, Playground, and `specs/` are development and verification tools. Changes to supported formats (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`) belong in `MelismaFormats`.
+
+## Development Environment
+
+- macOS 15+ and Xcode 16.3+ (Swift 6.1+ toolchain with an iOS 18+ Simulator)
+- Apple system frameworks only; do not add third-party package dependencies
 
 ```sh
-swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
+git clone https://github.com/kmgcc/melismakit.git
+cd melismakit
+swift package dump-package
+swift build --configuration debug -Xswiftc -warnings-as-errors
 swift test --configuration debug
 bash script/check-architecture.sh --strict
 python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
-日常开发可以按任务内容选择本地、远程或组合验证；正式发布、重大架构重构及公共 API 变更优先考虑双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付，无法覆盖的验证范围必须如实写明。
+See the [Testing Guide](Documentation/en/TESTING.md) for iOS builds, simulator tests, Probe, Bench, and performance gates.
 
-触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附同环境前后基准数据与复现命令（`script/bench_gate.py` 由 `verify.sh release` 与 Release candidate 运行）；视觉改动附同输入的截图或录屏，并说明是否完成真机验收。不能验证的真机、120 Hz、特定 GPU 或字体路径要明确写出，不能把编译通过或模拟器结果写成真机验收。
+## Branches, Commits, and Pull Requests
 
-不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触发远程 CI 后遇到真实失败要修复；基础设施故障先保存日志与分析，再做有限次重试，必要时以等价本地验证完成并记录阻塞。
+- Do not develop directly on `main`. Branch from the latest `main` using `feat/`, `fix/`, `refactor/`, `docs/`, `perf/`, `ci/`, or `chore/` prefixes; use separate Git worktrees for parallel work.
+- Iterative commits on a feature branch are fine—maintainers squash-merge PRs so `main` keeps one meaningful commit per logical task.
+- Follow Conventional Commits for commit messages and PR titles (for example, `fix(formats): ...` or `docs: ...`). Mark breaking changes with `!` or `BREAKING CHANGE:`.
+- Check `git status`, your current branch, and remote state before pushing. Never overwrite others' uncommitted edits, force-push shared branches, rewrite published history, or move/delete release tags.
+- Local verification and GitHub Actions CI are composable paths: complete scope-appropriate verification and record the Commit SHA, environment, commands, test counts/failures/skips, and uncovered boundaries in the PR. Attach same-input before/after screenshots or recordings for visual changes, and same-environment before/after benchmark numbers for performance changes.
 
-## 文档与文案
+## Public API and Versioning
 
-- 项目以中文为主要维护语言和默认入口，并长期同步维护英文文档（`README.en.md`、`CHANGELOG.en.md`、`CONTRIBUTING.en.md`、`SECURITY.en.md`、`CODE_OF_CONDUCT.en.md`、`Documentation/en/*.md` 与 `Examples/MelismaPlayground/README.en.md`）。
-- 新增或修改公开功能、API、配置项或指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `CHANGELOG.en.md`，并确保公开 API 的英文 DocC 注释准确、易读。
-- 先改现有专题，再考虑新增文件；每篇公开文档要有明确读者和长期用途，内部计划、审计流水和临时验证记录不要放进 `Documentation/`。
-- 对外描述只写已经实现并有验证依据的能力。性能结论注明硬件、系统、构建模式与测量口径；没有实测数据时写清限制，不用未经验证的加速倍数或“始终 120 Hz”一类承诺。
-- 保留 README 现有预览素材与项目介绍，除非素材本身需要修正、已失效或维护者明确决定替换。
-- 文档链接使用相对路径；改动后运行 `python3 script/check_docs.py`（检查本地链接、锚点与中英文文档配对完整性）。Issue 表单和 PR 模板保持双语并覆盖六个公开模块，不引用已移除的 API。
-- 中文文档使用简洁书面中文，英文文档使用自然、专业的开源技术表达，避免机械直译；提交说明写实际行为和取舍，避免模板化套话。
+1.x targets Swift source compatibility: do not remove or rename public symbols, or change parameter labels, types, or documented defaults. Full SemVer, deprecation, and release rules live in the [API Stability and Release Policy](Documentation/en/API_STABILITY.md).
 
-## 许可证与归属
+Before changing any public API, check:
 
-本项目以 **AGPL-3.0-only** 分发，完整条款见 [LICENSE](LICENSE)。不要擅自修改许可证或删除 `LICENSE`、`NOTICE`、README 与文档中的版权、上游归属和修改声明。
+- macOS, iOS, iPadOS, and Swift toolchain / OS version requirements;
+- default configuration values and observable behavior;
+- builds and tests across all six public products and `Examples/ConsumerSmoke`;
+- potential impact on known adopters such as Muci and MeloX;
+- synchronization across Chinese and English docs, `CHANGELOG.md` / `Documentation/en/CHANGELOG.md`, examples, and public English DocC comments.
 
-AMLL 的归属与修改说明集中在 [NOTICE](NOTICE)、README 和文档中；源码不重复添加逐文件 AMLL 头注释。
+## Testing and Verification
 
-新增从其他项目移植的代码时，说明具体来源、许可证和改动范围，并同步到 `NOTICE` 或对应文档。Fixture、示例、截图、录屏、音频和字体等素材必须记录来源与许可；没有明确授权的商业歌词、封面、音频或图片不要提交到仓库或 README。涉及安全问题的报告请按 [SECURITY.md](SECURITY.md) 私下提交。
+Local verification and CI share `script/verify.sh`:
 
-## 发布
+```sh
+bash script/verify.sh macos   # Debug strict build & tests, fixtures, architecture, docs, API compat, macOS consumer
+bash script/verify.sh ios     # iOS builds for all 6 products, iOS Simulator tests, iOS consumer
+bash script/verify.sh release # Release strict build, benchmark gate, deterministic render probe (requires Metal)
+bash script/verify.sh all     # Complete local verification
+```
 
-发布由维护者执行，步骤包括版本元数据检查、候选版本验证（本地或 CI，正式版本优先双环境）、annotated tag、标签触发的 CI 或等价本地完整验证，以及 GitHub Release。已发布标签不可移动；正式版本发布后的问题必须通过新版本修复。完整流程和 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
+Never delete tests, weaken assertions, suppress warnings, or skip checks to make verification pass.
 
-## 文档入口
+## Documentation and Copy
 
-- [README](README.md) 与 [English README](README.en.md)
+- Simplified Chinese is the primary maintenance language and default GitHub entry point, while English documentation (`README.en.md`, `Documentation/en/*.md` including `Documentation/en/CHANGELOG.md`, `Examples/MelismaPlayground/README.en.md`, and the bilingual root community files `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`) is maintained in parallel.
+- Whenever you add or change a public feature, API, configuration option, or guide, update both Chinese and English docs, both changelogs, and public English DocC comments.
+- Use relative links inside Markdown files and run `python3 script/check_docs.py` to verify links, anchors, and bilingual parity.
+
+## License, Security, and Releases
+
+Distributed under **AGPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Report security issues privately per [SECURITY.md](SECURITY.md#security-policy). Releases validate both changelogs via `script/check_release.py` and publish bilingual GitHub Release Notes; see [API Stability and Release Policy](Documentation/en/API_STABILITY.md).
+
+## Documentation Entry Points
+
+- [README (ZH)](README.md) / [README (EN)](README.en.md)
 - [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started](Documentation/en/GETTING_STARTED.md)
-- [文档索引](Documentation/README.md) / [English Documentation](Documentation/en/README.md)
-- [测试指南](Documentation/TESTING.md)
-- [许可证](LICENSE) 与 [版权归属](NOTICE)
+- [文档索引](Documentation/README.md) / [Documentation Index](Documentation/en/README.md)
+- [测试指南](Documentation/TESTING.md) / [Testing Guide](Documentation/en/TESTING.md)
+- [LICENSE](LICENSE) / [NOTICE](NOTICE)

@@ -11,7 +11,7 @@
 ## 公开 API 与双语文档 / Public API & Bilingual Docs
 
 - [ ] 未改变公开 API 或已文档化的默认行为 / No public API or documented default behavior changes
-- [ ] 新增或修改了公开 API，已同步中英文文档、`CHANGELOG.md` / `CHANGELOG.en.md`、公开英文 DocC 注释与示例 / Public API changes are reflected in both ZH & EN docs, both changelogs, English DocC comments, and examples
+- [ ] 新增或修改了公开 API，已同步中英文文档、`CHANGELOG.md` / `Documentation/en/CHANGELOG.md`、公开英文 DocC 注释与示例 / Public API changes are reflected in both ZH & EN docs, both changelogs, English DocC comments, and examples
 - [ ] 包含破坏性变更，已注明目标主版本与迁移方式（1.x PR 不得破坏公开 API） / Breaking change targeting the next major version with migration notes (1.x PRs must remain source-compatible)
 
 <!-- 说明受影响的产品：MelismaModel / MelismaKit / MelismaFormats / MelismaBackground / MelismaControls / MelismaStage，以及默认值、系统版本、Swift 版本或已知接入方影响。 -->

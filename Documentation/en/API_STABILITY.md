@@ -54,10 +54,10 @@ bash script/check_api_compatibility.sh
 
 Maintainers cut releases from reviewed, verified commits on `main`:
 
-1. Land feature and fix PRs with scope-appropriate local and/or CI verification evidence (formal releases prioritize both environments), keeping `CHANGELOG.md`, `CHANGELOG.en.md`, Chinese and English documentation, and examples in sync.
-2. Add the target version to **both** `CHANGELOG.md` and `CHANGELOG.en.md` (each with a `## [x.y.z] - YYYY-MM-DD` heading and bottom compare link). Trigger **Actions -> CI -> Run workflow** with the candidate version (or run `python3 script/check_release.py --version <version>` and `bash script/verify.sh release` locally). Manual dispatch runs the `macOS`, `iOS`, and `Release candidate` jobs: validating both changelogs and release metadata, then running Release builds, the benchmark gate, and deterministic render probes without creating or moving tags.
+1. Land feature and fix PRs with scope-appropriate local and/or CI verification evidence (formal releases prioritize both environments), keeping `CHANGELOG.md`, `Documentation/en/CHANGELOG.md`, Chinese and English documentation, and examples in sync.
+2. Add the target version to **both** `CHANGELOG.md` and `Documentation/en/CHANGELOG.md` (each with a `## [x.y.z] - YYYY-MM-DD` heading and bottom compare link). Trigger **Actions -> CI -> Run workflow** with the candidate version (or run `python3 script/check_release.py --version <version>` and `bash script/verify.sh release` locally). Manual dispatch runs the `macOS`, `iOS`, and `Release candidate` jobs: validating both changelogs and release metadata, then running Release builds, the benchmark gate, and deterministic render probes without creating or moving tags.
 3. Once verified, create an annotated tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for release candidates) on that exact commit on `main`. Tags are immutable—never move or delete them. Pushing the tag triggers full CI and the `Release candidate` job again.
-4. Publish the GitHub Release only after the tag's verification passes (if remote CI runners are unavailable due to infrastructure issues, document the blocker and complete equivalent local verification without fabricating CI status). Publish **bilingual GitHub Release Notes** (Simplified Chinese and English sections drawn directly from `CHANGELOG.md` and `CHANGELOG.en.md`), clearly stating public API impact, platform support, verification results, and unverified boundaries.
+4. Publish the GitHub Release only after the tag's verification passes (if remote CI runners are unavailable due to infrastructure issues, document the blocker and complete equivalent local verification without fabricating CI status). Publish **bilingual GitHub Release Notes** (Simplified Chinese and English sections drawn directly from `CHANGELOG.md` and `Documentation/en/CHANGELOG.md`), clearly stating public API impact, platform support, verification results, and unverified boundaries.
 5. Ship post-release fixes as new versions (such as `1.0.1` or `1.1.0`). Published tags such as `v1.0.0` stay fixed; failed release candidates advance to a new version or RC tag.
 
 `main` is protected by pull-request rules, linear history, squash-only merges, resolved conversations, no force-pushes or deletions, and automatic branch deletion after merge (0 required approvals for single-maintainer ergonomics). Local verification and CI are composable paths: branch protection does not require remote status checks, but verification remains mandatory with recorded evidence. `v*` tags are protected against updates, moves, and deletion.
@@ -75,11 +75,11 @@ Baseline listing requirements for [Swift Package Index](https://swiftpackageinde
 - Clean build on the latest Swift toolchain;
 - Compliance with the Swift Package Index code of conduct.
 
-MelismaKit meets all baseline requirements: public repository, root `Package.swift`, Swift 6.1 tools, stable semver tags, valid manifest JSON, passing macOS/iOS builds, and a [Code of Conduct](../../CODE_OF_CONDUCT.en.md). Submit with `https://github.com/kmgcc/melismakit.git` when ready. DocC hosting is optional for SPI and does not gate baseline indexing.
+MelismaKit meets all baseline requirements: public repository, root `Package.swift`, Swift 6.1 tools, stable semver tags, valid manifest JSON, passing macOS/iOS builds, and a [Code of Conduct](../../CODE_OF_CONDUCT.md#code-of-conduct). Submit with `https://github.com/kmgcc/melismakit.git` when ready. DocC hosting is optional for SPI and does not gate baseline indexing.
 
 ## Related Documents
 
-- [Contributing](../../CONTRIBUTING.en.md)
+- [Contributing](../../CONTRIBUTING.md#contributing)
 - [Testing Guide](TESTING.md)
-- [Security Policy](../../SECURITY.en.md)
-- [Code of Conduct](../../CODE_OF_CONDUCT.en.md)
+- [Security Policy](../../SECURITY.md#security-policy)
+- [Code of Conduct](../../CODE_OF_CONDUCT.md#code-of-conduct)

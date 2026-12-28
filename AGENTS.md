@@ -27,7 +27,7 @@
 
 - 1.x 公开接入面是 `Package.swift` 中六个 `.library` 产物。修改公共 API 前检查源码兼容性、默认行为与配置变化、macOS/iOS/iPadOS 差异、Swift 和系统版本要求、独立消费者工程，以及 Muci、MeloX 等已知接入项目的影响。
 - 非必要不引入破坏性变更。确有必要时遵循 SemVer，只进入下一个 MAJOR，并给出迁移说明与示例；已发布标签不可移动。
-- 新增公开 API 写清参数单位、默认值、线程约束和可用平台，并同步更新中英文文档、公开英文 DocC 注释、示例与 `CHANGELOG.md` / `CHANGELOG.en.md`。运行：
+- 新增公开 API 写清参数单位、默认值、线程约束和可用平台，并同步更新中英文文档、公开英文 DocC 注释、示例与 `CHANGELOG.md` / `Documentation/en/CHANGELOG.md`。运行：
 
 ```sh
 bash script/check_api_compatibility.sh
@@ -35,14 +35,14 @@ python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
-- 兼容范围、废弃流程、双语 Release Notes 发布步骤与 Swift Package Index 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md` 与 `CHANGELOG.en.md` 均包含目标版本条目。
+- 兼容范围、废弃流程、双语 Release Notes 发布步骤与 Swift Package Index 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 均包含目标版本条目。
 
 ### 双语文档与英文开发者体验
 
-- 项目保留简体中文作为主要维护语言与 GitHub 默认入口（不改变现有中文文档路径），同时长期同步维护完整的英文文档体系：`README.en.md`、`CHANGELOG.en.md`、`CONTRIBUTING.en.md`、`SECURITY.en.md`、`CODE_OF_CONDUCT.en.md`、`Documentation/en/*.md` 与 `Examples/MelismaPlayground/README.en.md`。
-- 新增或修改公开功能、公共 API、配置项、行为默认值或公开专题指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `CHANGELOG.en.md`，并确保公开 API 的英文 DocC 注释准确、易懂，使英文开发者可直接通过 Xcode Quick Help 理解接口语义（内部实现注释不强制全部翻译）。
+- 项目保留简体中文作为主要维护语言与 GitHub 默认入口（不改变现有中文文档路径），同时保持仓库根目录整洁：根目录仅 `README.md` / `README.en.md` 分文件维护，`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md` 为单文件双语合编；其余全部英文文档与英文变更记录统一置于 `Documentation/en/*.md`（含 `Documentation/en/CHANGELOG.md`），示例工程文档配对维护 `Examples/MelismaPlayground/README.en.md`。
+- 新增或修改公开功能、公共 API、配置项、行为默认值或公开专题指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md`，并确保公开 API 的英文 DocC 注释准确、易懂，使英文开发者可直接通过 Xcode Quick Help 理解接口语义（内部实现注释不强制全部翻译）。
 - 新增或修改 `Examples/MelismaPlayground` 界面文案时，必须同步维护 `Resources/Localizable.xcstrings` 的简体中文与英文词条（默认跟随系统语言）。
-- `python3 script/check_docs.py`（已集成在 `script/verify.sh macos` 与 CI）负责校验本地 Markdown 链接与锚点、中英文文档 1:1 配对、跨语言切换入口、文档索引完整覆盖，以及 `CHANGELOG.md` 与 `CHANGELOG.en.md` 版本标题一致性；不得通过删减文档或跳过检查绕过。
+- `python3 script/check_docs.py`（已集成在 `script/verify.sh macos` 与 CI）负责校验本地 Markdown 链接与锚点、中英文文档配对、根目录单文件双语章节完整性、跨语言切换入口、文档索引完整覆盖，以及 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 版本标题一致性；不得通过删减文档或跳过检查绕过。
 
 ### 公开仓库与许可证边界
 
