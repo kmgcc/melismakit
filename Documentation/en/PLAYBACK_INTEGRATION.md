@@ -1,8 +1,8 @@
 [English](PLAYBACK_INTEGRATION.md) | [简体中文](../PLAYBACK_INTEGRATION.md)
 
-# Production AVPlayer Integration Guide
+# AVPlayer Integration Guide
 
-This guide shows how to connect `AVPlayer` with `LyricsController`, `MelismaStage`, or `LyricsPlayer` in a Swift 6 concurrency-safe SwiftUI app on macOS 15+, iOS 18+, and iPadOS 18+. It focuses on five real-world concerns: clock synchronization, rapid track-switch races, accurate scrubbing and lyric tap seeks, variable-speed playback, and zero parent-view invalidation.
+This guide shows how to connect `AVPlayer` with `LyricsController`, `MelismaStage`, or `LyricsPlayer` in a Swift 6 concurrency-safe SwiftUI app on macOS 15+, iOS 18+, and iPadOS 18+. It focuses on five common integration concerns: clock synchronization, rapid track-switch races, accurate scrubbing and lyric tap seeks, variable-speed playback, and avoiding high-frequency parent-view invalidation.
 
 ## Architectural Rules
 

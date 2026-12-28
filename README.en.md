@@ -15,13 +15,15 @@
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> Bring Apple Music–style word-timed lyrics, artwork-driven fluid backdrops, tactile spring transport controls, and 8-format lyric processing to macOS 15+, iOS 18+, and iPadOS 18+.
+> Native Swift UI components for macOS 15+, iOS 18+, and iPadOS 18+: word-timed lyrics rendering, artwork-driven fluid gradient backdrops, spring-animated transport controls, and 8-format lyric parsing and conversion.
 >
-> Built natively with Swift, Core Text, Metal, and Core Animation. Renders at the display refresh rate, up to 120 Hz on supported ProMotion devices. Six public products compose on demand, with ready-to-use views and configurable details.
+> Built with Swift, Core Text, Metal, and Core Animation. Renders at the display refresh rate (up to 120 Hz on supported ProMotion devices). Six public products link independently, with zero third-party package dependencies and no network requests.
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="Side-by-side animated playback preview of MelismaKit showing word-level sweep, duet alignment, translations, fluid backdrop, and depth-of-field blur">
 </p>
+
+MelismaKit is still in its early stages. Through steady maintenance and iteration, we aim to grow it into a reliable, approachable native music UI toolkit for Apple platforms. Plenty of rough edges remain—feedback, bug reports, real-world integration stories, and pull requests are all welcome. Thank you to everyone following the project and helping it improve.
 
 ## Highlights
 
@@ -42,7 +44,7 @@ Laid out with Core Text and rendered through a single Metal pipeline at the disp
 
 ### Fluid Artwork Backdrop
 
-A Metal fluid-mesh and downsampled Gaussian blur pipeline that extracts rich palettes from album artwork to render silk-like animated gradients.
+A Metal fluid-mesh and downsampled Gaussian blur pipeline that extracts palettes from album artwork to render flowing gradient backdrops.
 
 - Crossfades between covers with perceptual tone and contrast controls to help foreground lyrics remain legible over bright artwork.
 - Responds to 4-band real-time audio energy and stops its render loop once paused transitions settle.
@@ -94,10 +96,21 @@ Add `.product(name: "MelismaKit", package: "melismakit")` and any other required
 
 ## Platform Support and API Stability
 
-- Supports macOS 15+, iOS 18+, and iPadOS 18+ with Swift 6.1+ (Xcode 16.3+).
-- 1.x targets Swift source compatibility and follows SemVer. Breaking changes go only into the next major release; published tags are never moved.
-- Lyrics and backdrop rendering require Metal. Actual refresh rate depends on the device, system, and workload; CI and simulators do not replace physical-device 120 Hz verification.
-- See [API Stability and Release Policy](Documentation/en/API_STABILITY.md) for the public API boundary, deprecation rules, release process, and Swift Package Index requirements.
+| Area | Details |
+|---|---|
+| Platforms | macOS 15+, iOS 18+, iPadOS 18+ |
+| Toolchain | Swift 6.1+ (Xcode 16.3+) |
+| System frameworks | Metal for lyrics and backdrop; Core Animation for controls; Foundation only for models and format parsing |
+| Third-party dependencies | None (Apple system frameworks only) |
+| Privacy & permissions | No network requests, no telemetry, no system permissions; all six public modules bundle `PrivacyInfo.xcprivacy` |
+| API compatibility | 1.x targets Swift source compatibility under SemVer; breaking changes wait for the next major release and published tags never move |
+
+### Current Status and Known Limitations
+
+- **Metal requirement**: Lyrics and backdrop views do not have a CPU rendering fallback; they remain blank in headless or non-Metal VMs. For pure parsing, link `MelismaFormats` or `MelismaModel` alone.
+- **Display-space blending hardware**: Reading live backdrop pixels inside `MelismaStage` (for `Plus Lighter` and adaptive glow) requires Apple GPU family 7 (A14 / M1 or newer); simulators and older GPUs fall back to an approximation.
+- **Resizing `lyricsFrame` while scrolling on iOS**: Changing `MelismaStage`'s `lyricsFrame` width or height during an active iOS drag or momentum scroll interrupts the scroll in 1.2.x; keep `lyricsFrame` steady while toolbars collapse or expand.
+- **Verification and cadence**: Actual refresh rates depend on device, OS, and workload; CI and simulators cannot replace physical-device 120 Hz checks. MelismaKit is currently maintained by an independent maintainer—see the [Roadmap](Documentation/en/ROADMAP.md) for current priorities and [API Stability and Release Policy](Documentation/en/API_STABILITY.md) for versioning and release rules.
 
 ## Documentation & Examples
 
@@ -123,6 +136,7 @@ Installation, module guides, references, and complete integration examples are a
 | [Security Policy](SECURITY.md#security-policy) | Supported versions and private vulnerability reporting (bilingual) |
 | [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct) | Community expectations and reporting (bilingual) |
 | [API Stability & Release Policy](Documentation/en/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
+| [Roadmap](Documentation/en/ROADMAP.md) / [公开路线图 (ZH)](Documentation/ROADMAP.md) | Current priorities, mid-term exploration, and explicit non-goals (no unconfirmed release dates) |
 
 - **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.en.md) ([简体中文](Examples/MelismaPlayground/README.md)) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively. The UI is localized in English and Simplified Chinese and follows the system language by default.
 
@@ -131,7 +145,7 @@ Installation, module guides, references, and complete integration examples are a
 - **[Muci](https://player.kmgccc.cn)** ([GitHub](https://github.com/kmgcc/Muci)): Native local music player for macOS powered by MelismaKit for word-timed lyrics, fluid cover backdrops, and transport controls.
 - **[MeloX](https://melox.luoxe.cn)** ([GitHub](https://github.com/youshen2/MeloX)): Native third-party NetEase Cloud Music client for iOS and macOS using MelismaKit for word-timed lyrics rendering.
 
-If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and usage notes.
+If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and integration notes—real-world feedback also helps prioritize fixes and edge cases.
 
 ## Related Projects
 

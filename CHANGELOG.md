@@ -13,9 +13,12 @@
 - **平台声明清理**：移除制作人员时，一并移除“本歌词由…AI生成”“歌词仅供参考”“10亿现金激励，千亿流量扶持！”“本歌曲来自〖网易音乐人〗”一类的声明，以及只写联系邮箱的行。
 - **自定义清理规则**：`LyricsCreditRules` 可增加或排除制作人员关键词，并添加自定义声明文字与正则。通过 `LyricsCleanOptions.creditRules` 与 `LyricsTrackMergeOptions.creditRules` 设置。
 - **`content` 结果枚举**：`LyricsPipelineResult` 与 `LyricsConversionResult` 新增 `content`，区分歌词、纯音乐占位和空结果，避免漏判占位歌词。原有的 `isInstrumentalPlaceholder` 保留。
+- **隐私清单与 DocC / SPI 就绪**：六个公开模块均附带 `PrivacyInfo.xcprivacy`（声明不追踪、不采集数据、不调用 Required Reason API）与 `.docc` 文档目录，并在根目录提供 `.spi.yml` 以便 Swift Package Index 收录与构建文档。
+- **确定性解析模糊测试与供应链静态检查**：在 `MelismaFormatsTests` 与 `MelismaTTMLTests` 中新增跨 8 种格式与 XML 变异的确定性模糊测试；`script/check-architecture.sh --strict` 同步校验零第三方依赖、零网络框架导入、Required Reason API、`PrivacyInfo.xcprivacy`、`.spi.yml` 与 GitHub Actions commit SHA 锁定。
 
 ### 变更
 
+- **统一 `GlyphAtlas` 计时接口**：`GlyphAtlas.drain(budget:)` 改用 `CACurrentMediaTime()` 替代 `ProcessInfo.processInfo.systemUptime`，与模块内其余计时路径保持一致并移除直接的 Required Reason API 调用。
 - **默认保留延长音**：`fixOverlaps` 不再截短格式自带、延续到下一行的词尾，只处理行内重叠和估算的结尾。需要旧行为时设置 `LyricsRepairOptions.clipAuthoredTails = true`。
 - **声部标签更少误删**：“主唱：…”“歌手甲：…”“和声：…”位于歌词之间时予以保留；位于片头、片尾，或与其他制作人员行相连时仍会移除。
 - **按文本长度估算结尾**：没有结束时间的末行由固定 4 秒改为 2.5–8 秒，末词由固定 0.5 秒改为按音节估算、最长 3 秒，`fallbackLastWordDuration` 成为最短时长。间奏前的行也改按字数估算含空格的中日韩歌词，不再过早结束。

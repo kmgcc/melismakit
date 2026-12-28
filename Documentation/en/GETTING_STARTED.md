@@ -9,6 +9,7 @@ This guide walks through installing MelismaKit 1.x on macOS 15+, iOS 18+, and iP
 - **OS**: macOS 15.0+, iOS 18.0+ / iPadOS 18.0+
 - **Toolchain**: Swift 6.1+ (Xcode 16.3+)
 - **Graphics and frameworks**: Lyrics and backdrop rendering require Metal; transport controls require Core Animation only; lyric parsing and data models depend on Foundation only.
+- **Dependencies and privacy**: Zero third-party package dependencies; no network requests, telemetry, or system permissions; all six public products ship `PrivacyInfo.xcprivacy`.
 
 ## 1. Installation
 

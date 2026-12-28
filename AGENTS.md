@@ -35,7 +35,8 @@ python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
-- 兼容范围、废弃流程、双语 Release Notes 发布步骤与 Swift Package Index 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 均包含目标版本条目。
+- 兼容范围、废弃流程、双语 Release Notes 发布步骤、发布预演（`--dry-run`）、签名标签（`git tag -s`）与 Swift Package Index / DocC 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md`、`Documentation/en/CHANGELOG.md`、`.spi.yml` 与六个 `PrivacyInfo.xcprivacy` 隐私清单。
+- 六个公开模块的 `.docc` 文档目录和根目录 `.spi.yml` 随公开 API 同步维护；新增或重命名顶层公开类型时更新对应模块 `.docc` 的 `Topics` 索引。
 
 ### 双语文档与英文开发者体验
 
@@ -44,19 +45,28 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - 新增或修改 `Examples/MelismaPlayground` 界面文案时，必须同步维护 `Resources/Localizable.xcstrings` 的简体中文与英文词条（默认跟随系统语言）。
 - `python3 script/check_docs.py`（已集成在 `script/verify.sh macos` 与 CI）负责校验本地 Markdown 链接与锚点、中英文文档配对、根目录单文件双语章节完整性、跨语言切换入口、文档索引完整覆盖，以及 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 版本标题一致性；不得通过删减文档或跳过检查绕过。
 
-### 公开仓库与许可证边界
+### 公开仓库、供应链安全与隐私边界
 
 - 公开仓库不得写入私人路径、凭据、个人信息、本地设备细节或未公开资源来源。
 - 项目以 **AGPL-3.0-only** 分发，不得擅自变更许可证或删除 `LICENSE`、`NOTICE`、README 与文档中的版权、上游归属和修改声明。
 - AMLL 归属集中在 `NOTICE`、README 和文档中；源码不重复添加逐文件 AMLL 头注释。新增第三方代码、Fixture、截图、录屏、音频或字体时，必须记录具体来源、许可证和修改范围，并更新 `NOTICE` 或相应文档。
 - 不提交没有明确授权的商业歌词、封面、音频、图片或其他第三方素材；Fixture 和示例优先使用合成内容。
+- 仅依赖 Apple 系统框架，不得引入第三方 SwiftPM 依赖，也不得在库模块中导入网络或 Web 框架（`Network`、`CFNetwork`、`WebKit`）；库内不发起网络请求、不采集遥测、不直接调用 Apple Required Reason API（如 `ProcessInfo.systemUptime`、`UserDefaults`、`mach_absolute_time`、`mach_continuous_time`），六个公开模块均须维护准确的 `PrivacyInfo.xcprivacy`。
+- `.github/workflows/*.yml` 中引用的外部 GitHub Actions 必须锁定到 40 位完整 commit SHA（附版本注释），由 Dependabot 定期提案升级。上述依赖、隐私与 Actions 锁定规则均由 `script/check-architecture.sh --strict` 自动拦截。
 
-### 验证与视觉质量
+### 验证、代码审查与 AI 辅助开发责任
 
 - 常规改动运行与影响范围匹配的编译、测试和静态检查。统一入口为 `script/verify.sh`，本地与 CI 调用同一套底层检查；所有公开模块、警告检查、iOS 构建、独立消费者、文档链接与架构检查的定义以该脚本和 `.github/workflows/ci.yml` 为准。
 - 涉及渲染、歌词动效、背景、交互或 UI 的改动，不能只靠阅读代码和编译通过验收。尽可能用相同输入提供修改前后的截图、录屏、性能数据和真实运行对比；无法进行真机或图形验证时明确标注限制，不得把模拟器结果写成真机验收，也不得编造视觉结果。
 - 性能改动附同环境前后基准数据与命令；视觉改动附同输入前后素材。跳过或省略的检查在 PR 中列出原因。
-- 提交前进行第二轮审查，检查正确性、架构边界、边界条件、并发、性能、冗余、公共 API 兼容性、测试有效性和文档同步。
+- Agent 生成的代码与人工贡献执行完全相同的工程规范、验证门禁与审查标准，不得绕过审查、弱化测试或隐瞒未验证边界。
+- 提交前必须围绕以下重点做第二轮审查：
+  1. **公开 API**：1.x 源码兼容性、参数单位、默认值、平台差异与 `ConsumerSmoke` 契约；
+  2. **GPU 与资源生命周期**：Metal drawable 回收、纹理池上限、隐藏/后台时停止提交、`waitUntilIdle()` 与 `releaseRenderingResources()` 路径；
+  3. **线程安全**：`@MainActor` 视图状态边界、渲染队列与快照不可变性、`Sendable` 值模型、并发取消（`Task.checkCancellation()`）；
+  4. **渲染与排版性能**：避免播放期触发父级 SwiftUI 高频重绘、视口有界裁剪、热路径无同步 I/O 或重复离屏分配；
+  5. **歌词与解析正确性**：开放区间与 `isEndEstimated` 语义、重叠修复、边界时间戳与确定性模糊测试不变量；
+  6. **隐私、版权与文档同步**：零网络/遥测、Required Reason API 与 `PrivacyInfo.xcprivacy`、素材授权，以及中英文文档和变更记录同步。
 
 ## 推荐实践
 
@@ -65,7 +75,7 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - 查公共行为先看 `Documentation/` 与 README，再读源码中的实现和测试；仓库有 CodeGraph 索引时优先用符号与调用链查询。
 - 文档以中文为主要维护语言并保持中英文同步更新；先更新现有专题，再考虑新增文件。英文文案使用自然、专业的开源技术表达，不机械直译，且始终以当前源码为准。不要放内部计划、流水账或临时验证记录到公开文档。
 - 保留 README 现有视觉设计、预览素材与 Muci、MeloX、apple-like-waves 等项目介绍；除非素材已失效、存在授权问题或维护者明确要求，不要重做图片或大规模改写成熟内容。
-- 对外能力描述以实际实现和验证为依据，不使用未经验证的性能承诺或营销性绝对化措辞。
+- 对外表达保持自然、专业、平实、谦逊的语气：如实介绍设计取舍、已验证成果与已知限制，不使用夸饰宣传词、无依据的性能承诺、绝对化措辞或模板化 AI 套话；尊重上游项目，真诚欢迎社区反馈与贡献。
 - Issue 表单、PR 模板、标签和文档导航保持双语并随公共模块、支持平台及接入方式同步更新，明确欢迎中文或英文讨论与贡献；不引用已经移除的 API。
 
 ## 项目知识

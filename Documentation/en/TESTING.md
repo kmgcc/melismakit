@@ -45,9 +45,15 @@ swift test --package-path Examples/ConsumerSmoke --configuration debug -Xswiftc 
 # Unit & regression tests
 swift test --configuration debug
 
-# Public API compatibility & bilingual documentation checks
+# Public API compatibility, bilingual docs, and architecture/privacy/supply-chain checks
 bash script/check_api_compatibility.sh
 python3 script/check_docs.py
+bash script/check-architecture.sh --strict
+
+# Verify DocC catalogs for all six public products
+for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
+  xcodebuild docbuild -scheme "$product" -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -quiet || exit 1
+done
 
 # AppKit Demo
 swift run MelismaKitDemo
@@ -82,7 +88,8 @@ The shared Xcode scheme `MelismaKitTests` covers all seven SwiftPM test targets 
 
 | Suite | Platforms | Coverage |
 |---|---|---|
-| `DecoderTests` / `DecoderRobustnessTests` | Both | TTML absolute/W3C timing, metadata, Ruby, translations, romanization, duets, background vocals, malformed XML, XXE defense |
+| `DecoderTests` / `DecoderRobustnessTests` | Both | TTML absolute/W3C timing, metadata, Ruby, translations, romanization, duets, background vocals, malformed XML, XXE defense, and deterministic XML mutation fuzzing |
+| `RobustnessAndPerformanceTests` | Both | Input-size limits, structured cancellation, extreme timestamps, and deterministic fuzzing across all 8 formats verifying pipeline and export invariants |
 | `TimelineTests` / `TimingPolicyTests` | Both | Playing/highlighted sets, scroll focus, interludes, lead-in, overlap repair, short-gap bridging, open-end fallback |
 | `LyricsCueSheetTests` | Both | Parity with native preprocessing, source vs. display times, seek targets, interludes/outro, background construction |
 | `LayoutTests` | Both | Font fallback, mixed-script baselines, CJK/Latin/digit/European/RTL/Emoji/combining-mark wrapping, Ruby/translation layout, reflow |
@@ -117,7 +124,7 @@ CI proves only what ran on virtualized runners and simulators. **Simulators, man
 
 `.github/workflows/ci.yml` runs on PRs to `main`, pushes to `main`, `v*` tags, and manual `workflow_dispatch`:
 
-- **`macOS`** (`script/verify.sh macos`): manifest, strict debug build/tests, fixtures, architecture, bilingual docs/links check, API compatibility check, and macOS consumer build & tests.
+- **`macOS`** (`script/verify.sh macos`): manifest, strict debug build/tests, fixtures, architecture/privacy/supply-chain checks (zero third-party deps, zero network imports, Required Reason API guard, `PrivacyInfo.xcprivacy`, `.spi.yml`, and Actions commit SHA pinning), bilingual docs/links check, API compatibility check, and macOS consumer build & tests.
 - **`iOS`** (`script/verify.sh ios`): manifest, generic iOS builds for all six public products, iOS 18+ Simulator test suite, and iOS consumer build & tests.
 - **`Release candidate`** (`script/verify.sh release`): runs on `v*` tags and manual dispatch; validates both `CHANGELOG.md` and `Documentation/en/CHANGELOG.md` via `script/check_release.py`, verifies Metal availability, runs Release strict build, benchmark gate, and deterministic render probe without creating or moving tags.
 

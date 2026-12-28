@@ -55,14 +55,14 @@ bash script/check_api_compatibility.sh
 Maintainers cut releases from reviewed, verified commits on `main`:
 
 1. Land feature and fix PRs with scope-appropriate local and/or CI verification evidence (formal releases prioritize both environments), keeping `CHANGELOG.md`, `Documentation/en/CHANGELOG.md`, Chinese and English documentation, and examples in sync.
-2. Add the target version to **both** `CHANGELOG.md` and `Documentation/en/CHANGELOG.md` (each with a `## [x.y.z] - YYYY-MM-DD` heading and bottom compare link). Trigger **Actions -> CI -> Run workflow** with the candidate version (or run `python3 script/check_release.py --version <version>` and `bash script/verify.sh release` locally). Manual dispatch runs the `macOS`, `iOS`, and `Release candidate` jobs: validating both changelogs and release metadata, then running Release builds, the benchmark gate, and deterministic render probes without creating or moving tags.
-3. Once verified, create an annotated tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for release candidates) on that exact commit on `main`. Tags are immutable—never move or delete them. Pushing the tag triggers full CI and the `Release candidate` job again.
-4. Publish the GitHub Release only after the tag's verification passes (if remote CI runners are unavailable due to infrastructure issues, document the blocker and complete equivalent local verification without fabricating CI status). Publish **bilingual GitHub Release Notes** (Simplified Chinese and English sections drawn directly from `CHANGELOG.md` and `Documentation/en/CHANGELOG.md`), clearly stating public API impact, platform support, verification results, and unverified boundaries.
-5. Ship post-release fixes as new versions (such as `1.0.1` or `1.1.0`). Published tags such as `v1.0.0` stay fixed; failed release candidates advance to a new version or RC tag.
+2. **Release rehearsal**: Add the target version to **both** `CHANGELOG.md` and `Documentation/en/CHANGELOG.md` (each with a `## [x.y.z] - YYYY-MM-DD` heading and bottom compare link). Run `python3 script/check_release.py --version <version> --dry-run` locally to verify working-tree state, dual changelogs, `LICENSE`/`NOTICE`, `.spi.yml`, and all six `PrivacyInfo.xcprivacy` manifests. Then run **Actions -> CI -> Run workflow** with the candidate version (or `bash script/verify.sh all` locally). Manual dispatch runs `macOS`, `iOS`, and `Release candidate` checks without creating or moving tags.
+3. **Tagging**: Once verified, create an annotated tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for release candidates) on that exact commit on `main`. Signed annotated tags (`git tag -s vX.Y.Z -m "MelismaKit X.Y.Z"` using SSH or GPG) are recommended and can be verified with `python3 script/check_release.py --tag vX.Y.Z --require-main --require-signed-tag`; unsigned annotated tags (`git tag -a`) are allowed when signing keys are not yet configured, while lightweight tags are rejected. Tags are immutable and pushing them triggers full CI and `Release candidate` checks again.
+4. **Publication and evidence**: Publish the GitHub Release only after the tag's verification passes (keep it as a Draft until complete). If remote CI runners fail for infrastructure reasons, record the blocker and complete equivalent local verification without fabricating CI status. Publish **bilingual GitHub Release Notes** (Simplified Chinese and English sections drawn from `CHANGELOG.md` and `Documentation/en/CHANGELOG.md`), listing public API impact, platform support, verification results, and unverified boundaries.
+5. **Failure handling and follow-up fixes**: Never delete or move a pushed tag if an issue surfaces after tagging. Land the fix on `main` and cut a new RC (`vX.Y.Z-rc.2`) or patch release (`vX.Y.(Z+1)`), noting the superseding release in the release notes.
 
 `main` is protected by pull-request rules, linear history, squash-only merges, resolved conversations, no force-pushes or deletions, and automatic branch deletion after merge (0 required approvals for single-maintainer ergonomics). Local verification and CI are composable paths: branch protection does not require remote status checks, but verification remains mandatory with recorded evidence. `v*` tags are protected against updates, moves, and deletion.
 
-## Swift Package Index
+## Swift Package Index and DocC
 
 Baseline listing requirements for [Swift Package Index](https://swiftpackageindex.com/add-a-package):
 
@@ -75,7 +75,7 @@ Baseline listing requirements for [Swift Package Index](https://swiftpackageinde
 - Clean build on the latest Swift toolchain;
 - Compliance with the Swift Package Index code of conduct.
 
-MelismaKit meets all baseline requirements: public repository, root `Package.swift`, Swift 6.1 tools, stable semver tags, valid manifest JSON, passing macOS/iOS builds, and a [Code of Conduct](../../CODE_OF_CONDUCT.md#code-of-conduct). Submit with `https://github.com/kmgcc/melismakit.git` when ready. DocC hosting is optional for SPI and does not gate baseline indexing.
+MelismaKit meets all baseline requirements and now includes `.spi.yml` (declaring `documentation_targets` for all six public products) along with `.docc` documentation catalogs for each product (verifiable locally with `xcodebuild docbuild`). Submit with `https://github.com/kmgcc/melismakit.git` when ready.
 
 ## Related Documents
 

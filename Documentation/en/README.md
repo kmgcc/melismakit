@@ -39,7 +39,8 @@ This index catalogs all public documentation for MelismaKit 1.x, organized by ge
 | [Performance & Benchmarks](PERFORMANCE.md) | Offscreen GPU & presentation timings, benchmark CLI, and local regression verification |
 | [Testing Guide](TESTING.md) | Unified macOS/iOS verification entry point, unit tests, deterministic render probes, benchmarks, and parity checks |
 | [API Stability & Release Policy](API_STABILITY.md) | Public API boundary, SemVer, deprecation lifecycle, bilingual release process, and Swift Package Index criteria |
-| [Contributing](../../CONTRIBUTING.md#contributing) | Development setup, verification gates, branching & commits, bilingual docs, and licensing |
+| [Roadmap](ROADMAP.md) / [公开路线图](../ROADMAP.md) | Current priorities, mid-term explorations, and explicit non-goals (no unconfirmed release dates) |
+| [Contributing](../../CONTRIBUTING.md#contributing) | Development setup, first-time contributor guide, code review checklist, verification gates, branching & commits, bilingual docs, and licensing |
 
 ## Releases & Licensing
 

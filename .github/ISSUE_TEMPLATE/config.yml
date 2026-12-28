@@ -12,6 +12,9 @@ contact_links:
   - name: English Documentation Index
     url: https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md
     about: Full English guides for all six public products, configuration, architecture, and testing
+  - name: 公开路线图 / Roadmap
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/ROADMAP.md
+    about: 近期维护重点、中期探索与非目标范围（English: Documentation/en/ROADMAP.md）
   - name: 私密报告安全问题 / Report a Security Vulnerability
     url: https://github.com/kmgcc/melismakit/security/advisories/new
     about: 请勿在公开 Issue 中披露漏洞、密钥或用户隐私 / Do not disclose vulnerabilities or secrets in public issues

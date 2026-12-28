@@ -32,6 +32,13 @@
 
 <!-- 视觉改动不能只写“编译通过”。无法在当前环境验证时，请在下方“未验证边界”中明确写出。 -->
 
+## 代码自查清单 / Self-Review Checklist
+
+- [ ] 如涉及渲染/背景/舞台，已核对 GPU 资源生命周期、离屏/后台暂停与内存边界 / Checked GPU lifecycle, background pausing, and memory bounds (if applicable)
+- [ ] 已确认线程安全（`@MainActor`、不可变快照、`Sendable`、取消检查）与歌词/解析边界条件 / Checked thread safety and lyric/parser edge cases
+- [ ] 未引入第三方依赖、网络框架、未声明的 Required Reason API 或未授权素材 / No third-party deps, networking frameworks, undeclared Required Reason APIs, or unlicensed assets
+- [ ] 若使用 AI 工具辅助编写，我已逐项审阅全部改动并独立运行验证，未跳过测试或放宽检查 / If AI-assisted, I have reviewed every change and run verification without bypassing tests or checks
+
 ## 验证证据 / Verification Evidence
 
 - [ ] 本地验证（`script/verify.sh <mode>`；填写下方 Commit SHA、环境、命令、测试数量/失败/跳过） / Local verification

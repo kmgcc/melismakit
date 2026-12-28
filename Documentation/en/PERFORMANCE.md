@@ -19,7 +19,7 @@ swift run -c release MelismaKitParity transition
 
 ### Apple M3 Reference Sample
 
-Measured on macOS 27.2.1 over 600 offscreen frames with word-timed Japanese lyrics + translation and fluid backdrop at `backdropFrameStride = 2` (milliseconds):
+Measured on macOS 27.2.1 over 600 offscreen frames with a local word-timed Japanese track + translation (not included in the repository due to copyright; omit `--song` to reproduce on the bundled synthetic corpus or supply your own local `--song` directory) and fluid backdrop at `backdropFrameStride = 2` (milliseconds):
 
 | Target Pixels | Scene | GPU P50 Before -> After | GPU P95 Before -> After | Frames > 8.33 ms Before -> After |
 |---|---|---:|---:|---:|
