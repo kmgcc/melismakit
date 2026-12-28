@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
 ### 新增
 
 - **跨行括号转背景人声**：开启 `inferBracketBackground` 后，左右括号分处相邻两行的歌词会合并为一条背景行，挂到所伴随的主行下，并保留逐字时间与两行译文。该选项仍默认关闭。
@@ -15,6 +17,7 @@
 - **`content` 结果枚举**：`LyricsPipelineResult` 与 `LyricsConversionResult` 新增 `content`，区分歌词、纯音乐占位和空结果，避免漏判占位歌词。原有的 `isInstrumentalPlaceholder` 保留。
 - **隐私清单与 DocC / SPI 就绪**：六个公开模块均附带 `PrivacyInfo.xcprivacy`（声明不追踪、不采集数据、不调用 Required Reason API）与 `.docc` 文档目录，并在根目录提供 `.spi.yml` 以便 Swift Package Index 收录与构建文档。
 - **确定性解析模糊测试与供应链静态检查**：在 `MelismaFormatsTests` 与 `MelismaTTMLTests` 中新增跨 8 种格式与 XML 变异的确定性模糊测试；`script/check-architecture.sh --strict` 同步校验零第三方依赖、零网络框架导入、Required Reason API、`PrivacyInfo.xcprivacy`、`.spi.yml` 与 GitHub Actions commit SHA 锁定。
+- **单页官网与品牌图标**：新增基于 GitHub Pages 的静态单页项目主页与自动部署工作流，并将网页与应用图标更新为单字母 `M` 标识。
 
 ### 变更
 
@@ -262,7 +265,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/kmgcc/melismakit/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/kmgcc/melismakit/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/kmgcc/melismakit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/kmgcc/melismakit/compare/v1.0.0...v1.1.0

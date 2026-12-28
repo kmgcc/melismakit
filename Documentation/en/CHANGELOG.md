@@ -6,6 +6,8 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
 ### Added
 
 - **Multi-line bracket background vocals**: When `inferBracketBackground` is enabled, lyric lines whose opening and closing parentheses span two adjacent lines are merged into a single background line attached to its parent main line, preserving word-level timestamps and both lines' translations. Remains off by default.
@@ -15,6 +17,7 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 - **`content` classification enum**: `LyricsPipelineResult` and `LyricsConversionResult` add a `content` property distinguishing lyrics, instrumental placeholders, and empty results so placeholder lyrics are not misclassified. `isInstrumentalPlaceholder` is kept for compatibility.
 - **Privacy manifests & DocC / SPI readiness**: Bundled `PrivacyInfo.xcprivacy` (no tracking, no data collection, no Required Reason APIs) and `.docc` catalogs in all six public modules, plus root `.spi.yml` for Swift Package Index listing and documentation hosting.
 - **Deterministic parser fuzz tests & supply-chain checks**: Added deterministic multi-format and XML mutation fuzz tests in `MelismaFormatsTests` and `MelismaTTMLTests`; `script/check-architecture.sh --strict` now enforces zero third-party dependencies, zero networking imports, Required Reason API guards, `PrivacyInfo.xcprivacy`, `.spi.yml`, and commit-SHA-pinned GitHub Actions.
+- **Project website & brand icons**: Added a static single-page GitHub Pages site with automated deployment workflow and updated the web and brand icons to a single-letter `M` mark.
 
 ### Changed
 
@@ -258,7 +261,8 @@ Formalized MelismaKit as a standalone macOS lyrics package and resolved incremen
 - Added integration, licensing, and source provenance notes.
 - Clarified AMLL attribution and AGPL-3.0-only distribution.
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/kmgcc/melismakit/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/kmgcc/melismakit/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/kmgcc/melismakit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/kmgcc/melismakit/compare/v1.0.0...v1.1.0
