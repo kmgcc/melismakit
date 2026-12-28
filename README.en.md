@@ -1,4 +1,4 @@
-[English](README.en.md) | [简体中文](README.md)
+**Language / 语言:** **English** | [简体中文](README.md)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kmgcc/melismakit/ci.yml?branch=main&style=flat-square)](https://github.com/kmgcc/melismakit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kmgcc/melismakit?display_name=tag&sort=semver&style=flat-square)](https://github.com/kmgcc/melismakit/releases)
@@ -78,7 +78,7 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 | `MelismaControls` | Morphing play/pause and skip controls plus `TransportControls` |
 | `MelismaStage` | Single-canvas stage sharing one `CAMetalLayer` between backdrop and lyrics |
 
-Link only the products your target needs. See [Getting Started](Documentation/GETTING_STARTED.en.md) for dependencies and minimal integration examples.
+Link only the products your target needs. See [Getting Started](Documentation/en/GETTING_STARTED.md) for dependencies and minimal integration examples.
 
 ## Installation
 
@@ -90,41 +90,41 @@ dependencies: [
 ]
 ```
 
-Add `.product(name: "MelismaKit", package: "melismakit")` and any other required products to your target. Full installation, product selection, and integration code are in [Getting Started](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md).
+Add `.product(name: "MelismaKit", package: "melismakit")` and any other required products to your target. Full installation, product selection, and integration code are in [Getting Started](Documentation/en/GETTING_STARTED.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md).
 
 ## Platform Support and API Stability
 
 - Supports macOS 15+, iOS 18+, and iPadOS 18+ with Swift 6.1+ (Xcode 16.3+).
 - 1.x targets Swift source compatibility and follows SemVer. Breaking changes go only into the next major release; published tags are never moved.
 - Lyrics and backdrop rendering require Metal. Actual refresh rate depends on the device, system, and workload; CI and simulators do not replace physical-device 120 Hz verification.
-- See [API Stability and Release Policy](Documentation/API_STABILITY.md) (Chinese) for the public API boundary, deprecation rules, release process, and Swift Package Index requirements.
+- See [API Stability and Release Policy](Documentation/en/API_STABILITY.md) for the public API boundary, deprecation rules, release process, and Swift Package Index requirements.
 
 ## Documentation & Examples
 
-Installation, product selection, and complete minimal integration are documented in the documentation directory. The full module guides are maintained in Chinese:
+Installation, module guides, references, and complete integration examples are available in both English and Simplified Chinese:
 
 | Document | Coverage |
 |---|---|
-| [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Requirements, SPM / Xcode installation, module selection, and minimal examples |
-| [Documentation Index (ZH)](Documentation/README.md) | Full catalog of public guides and references |
-| [LYRICS.md](Documentation/LYRICS.md) | Lyric views, interaction, outro state, and view-independent cue sheets |
-| [CONFIGURATION.md](Documentation/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
-| [BACKGROUND.md](Documentation/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
-| [CONTROLS.md](Documentation/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
-| [FORMATS.md](Documentation/FORMATS.md) | 8-format parser, repair/clean pipeline, side-track merge, and export |
-| [MODEL.md](Documentation/MODEL.md) | Format-agnostic lyric data structures and timing semantics |
-| [STAGE.md](Documentation/STAGE.md) | Single-canvas backdrop + lyrics stage and frame stride |
-| [PLAYBACK_INTEGRATION.md](Documentation/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, and audio metering |
-| [ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
-| [PERFORMANCE.md](Documentation/PERFORMANCE.md) | Frame budgets, benchmark methodology, and local regression checks |
-| [TESTING.md](Documentation/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
-| [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
-| [Contributing (ZH)](CONTRIBUTING.md) | Development setup, branches and PRs, testing, docs, and licensing |
-| [Security Policy (ZH)](SECURITY.md) | Supported versions and private vulnerability reporting |
-| [Code of Conduct (ZH)](CODE_OF_CONDUCT.md) | Community expectations and reporting |
-| [API Stability and Release Policy (ZH)](Documentation/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
+| [Getting Started](Documentation/en/GETTING_STARTED.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Requirements, SPM / Xcode installation, module selection, and minimal examples |
+| [Documentation Index](Documentation/en/README.md) / [文档总览 (ZH)](Documentation/README.md) | Full catalog of public guides and references |
+| [Lyrics Guide](Documentation/en/LYRICS.md) | Lyric views, interaction, outro state, and view-independent cue sheets |
+| [Configuration Reference](Documentation/en/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
+| [Background Guide](Documentation/en/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
+| [Controls Guide](Documentation/en/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
+| [Formats Guide](Documentation/en/FORMATS.md) | 8-format parser, repair/clean pipeline, side-track merge, and export |
+| [Data Model Reference](Documentation/en/MODEL.md) | Format-agnostic lyric data structures and timing semantics |
+| [Stage Guide](Documentation/en/STAGE.md) | Single-canvas backdrop + lyrics stage and frame stride |
+| [Playback Integration](Documentation/en/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, and audio metering |
+| [Architecture](Documentation/en/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
+| [Performance & Benchmarks](Documentation/en/PERFORMANCE.md) | Frame budgets, benchmark methodology, and local regression checks |
+| [Testing Guide](Documentation/en/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
+| [Changelog](CHANGELOG.en.md) / [变更记录 (ZH)](CHANGELOG.md) | Release history and notable changes |
+| [Contributing](CONTRIBUTING.en.md) / [贡献指南 (ZH)](CONTRIBUTING.md) | Development setup, branches and PRs, testing, docs, and licensing (English & Chinese welcome) |
+| [Security Policy](SECURITY.en.md) | Supported versions and private vulnerability reporting |
+| [Code of Conduct](CODE_OF_CONDUCT.en.md) | Community expectations and reporting |
+| [API Stability & Release Policy](Documentation/en/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
 
-- **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively.
+- **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.en.md) ([简体中文](Examples/MelismaPlayground/README.md)) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively. The UI is localized in English and Simplified Chinese and follows the system language by default.
 
 ## Projects Using MelismaKit
 

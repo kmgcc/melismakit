@@ -1,3 +1,5 @@
+[简体中文](FORMATS.md) | [English](en/FORMATS.md)
+
 # MelismaFormats
 
 `MelismaFormats` 是纯 Swift 歌词解析、修复、清洗、副轨合并与导出模块，面向命令行转换工具、后台曲库导入服务和播放器。它将 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 八种歌词格式统一解码为 `LyricsDocument`，并支持导出为 TTML、LRC 与 LRC-A2。

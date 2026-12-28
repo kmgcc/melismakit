@@ -1,3 +1,5 @@
+[简体中文](CODE_OF_CONDUCT.md) | [English](CODE_OF_CONDUCT.en.md)
+
 # 行为准则
 
 MelismaKit 的 Issue、Pull Request、代码评审和其他项目协作空间，面向所有参与者开放。我们希望讨论集中在代码、文档和用户问题上，让不同经验背景的人都能参与。

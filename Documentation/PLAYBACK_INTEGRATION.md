@@ -1,3 +1,5 @@
+[简体中文](PLAYBACK_INTEGRATION.md) | [English](en/PLAYBACK_INTEGRATION.md)
+
 # AVPlayer 生产级集成指南
 
 本文档说明如何在 macOS 15+、iOS 18+ 和 iPadOS 18+ 的 SwiftUI 应用中，以 Swift 6 并发安全的方式将 `AVPlayer` 与 `LyricsController`、`MelismaStage` 或 `LyricsPlayer` 结合。重点解决播放时钟同步、连续切歌竞态、精确拖动与点击跳转、变速播放以及零父视图重绘五个生产环境问题。

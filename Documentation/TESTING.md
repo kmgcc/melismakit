@@ -1,3 +1,5 @@
+[简体中文](TESTING.md) | [English](en/TESTING.md)
+
 # 测试指南
 
 MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及稳定行缓存与重新滤波的像素一致性诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
