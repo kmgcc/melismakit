@@ -1,3 +1,5 @@
+[简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
+
 # 变更记录
 
 本项目的版本记录从 `0.2.0` 开始。格式参考 Keep a Changelog，版本号遵循语义化版本。

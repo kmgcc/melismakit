@@ -1,3 +1,5 @@
+[简体中文](ARCHITECTURE.md) | [English](en/ARCHITECTURE.md)
+
 # 架构
 
 MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生音乐界面工具包。核心歌词引擎把 TTML 歌词折叠成每帧一份不可变的绘制快照，交给一条共享的 Metal 管线绘制，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、渲染管线及关键状态契约。

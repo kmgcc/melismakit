@@ -1,3 +1,5 @@
+[简体中文](PERFORMANCE.md) | [English](en/PERFORMANCE.md)
+
 # 性能与基准
 
 ## Metal 实测（1.0）

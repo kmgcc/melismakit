@@ -27,14 +27,22 @@
 
 - 1.x 公开接入面是 `Package.swift` 中六个 `.library` 产物。修改公共 API 前检查源码兼容性、默认行为与配置变化、macOS/iOS/iPadOS 差异、Swift 和系统版本要求、独立消费者工程，以及 Muci、MeloX 等已知接入项目的影响。
 - 非必要不引入破坏性变更。确有必要时遵循 SemVer，只进入下一个 MAJOR，并给出迁移说明与示例；已发布标签不可移动。
-- 新增公开 API 写清参数单位、默认值、线程约束和可用平台，并同步更新文档、示例与 `CHANGELOG.md`。运行：
+- 新增公开 API 写清参数单位、默认值、线程约束和可用平台，并同步更新中英文文档、公开英文 DocC 注释、示例与 `CHANGELOG.md` / `CHANGELOG.en.md`。运行：
 
 ```sh
 bash script/check_api_compatibility.sh
+python3 script/check_docs.py
 swift build --package-path Examples/ConsumerSmoke --configuration release -Xswiftc -warnings-as-errors
 ```
 
-- 兼容范围、废弃流程、发布步骤与 Swift Package Index 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md) 为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成。
+- 兼容范围、废弃流程、双语 Release Notes 发布步骤与 Swift Package Index 条件以 [API 稳定性与发布规范](Documentation/API_STABILITY.md)（[English](Documentation/en/API_STABILITY.md)）为准。发布只通过新的版本或 RC 标签完成，不通过移动旧标签完成；正式发布前需由 `script/check_release.py` 校验 `CHANGELOG.md` 与 `CHANGELOG.en.md` 均包含目标版本条目。
+
+### 双语文档与英文开发者体验
+
+- 项目保留简体中文作为主要维护语言与 GitHub 默认入口（不改变现有中文文档路径），同时长期同步维护完整的英文文档体系：`README.en.md`、`CHANGELOG.en.md`、`CONTRIBUTING.en.md`、`SECURITY.en.md`、`CODE_OF_CONDUCT.en.md`、`Documentation/en/*.md` 与 `Examples/MelismaPlayground/README.en.md`。
+- 新增或修改公开功能、公共 API、配置项、行为默认值或公开专题指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `CHANGELOG.en.md`，并确保公开 API 的英文 DocC 注释准确、易懂，使英文开发者可直接通过 Xcode Quick Help 理解接口语义（内部实现注释不强制全部翻译）。
+- 新增或修改 `Examples/MelismaPlayground` 界面文案时，必须同步维护 `Resources/Localizable.xcstrings` 的简体中文与英文词条（默认跟随系统语言）。
+- `python3 script/check_docs.py`（已集成在 `script/verify.sh macos` 与 CI）负责校验本地 Markdown 链接与锚点、中英文文档 1:1 配对、跨语言切换入口、文档索引完整覆盖，以及 `CHANGELOG.md` 与 `CHANGELOG.en.md` 版本标题一致性；不得通过删减文档或跳过检查绕过。
 
 ### 公开仓库与许可证边界
 
@@ -55,10 +63,10 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 - 先跑通最小可用实现，再根据实际问题加固；避免没有依据的防御性框架和过度设计。
 - 优先修复根因，不在重复问题附近继续叠加特判；发现与当前任务无关但有长期影响的债务时报告位置、证据、风险和优先级，不擅自扩大改动范围。
 - 查公共行为先看 `Documentation/` 与 README，再读源码中的实现和测试；仓库有 CodeGraph 索引时优先用符号与调用链查询。
-- 文档以中文为主，保留英文入口；先更新现有专题，再考虑新增文件。不要放内部计划、流水账或临时验证记录到公开文档。
+- 文档以中文为主要维护语言并保持中英文同步更新；先更新现有专题，再考虑新增文件。英文文案使用自然、专业的开源技术表达，不机械直译，且始终以当前源码为准。不要放内部计划、流水账或临时验证记录到公开文档。
 - 保留 README 现有视觉设计、预览素材与 Muci、MeloX、apple-like-waves 等项目介绍；除非素材已失效、存在授权问题或维护者明确要求，不要重做图片或大规模改写成熟内容。
 - 对外能力描述以实际实现和验证为依据，不使用未经验证的性能承诺或营销性绝对化措辞。
-- Issue 表单、PR 模板、标签和文档导航随公共模块、支持平台及接入方式同步更新；不引用已经移除的 API。
+- Issue 表单、PR 模板、标签和文档导航保持双语并随公共模块、支持平台及接入方式同步更新，明确欢迎中文或英文讨论与贡献；不引用已经移除的 API。
 
 ## 项目知识
 

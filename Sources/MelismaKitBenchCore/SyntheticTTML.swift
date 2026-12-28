@@ -49,6 +49,7 @@ public enum SyntheticTTML {
         case interlude = "interlude.ttml"
         case longWords = "long-words.ttml"
         case cjkEmojiRTLCombining = "cjk-emoji-rtl-combining.ttml"
+        case multilingual = "multilingual.ttml"
 
         /// 磁盘文件名（与 `rawValue` 相同）。
         public var fileName: String { rawValue }
@@ -67,6 +68,7 @@ public enum SyntheticTTML {
         case .interlude: return interludeCorpus
         case .longWords: return longWordsCorpus
         case .cjkEmojiRTLCombining: return cjkEmojiRTLCombiningCorpus
+        case .multilingual: return multilingualCorpus
         }
     }
 
@@ -427,6 +429,109 @@ public enum SyntheticTTML {
             row(5, "夜空の星"),
         ]
         return document(title: "Synthetic CJK Emoji RTL Combining", lang: "und", dur: 24.0, body: rows.joined(separator: "\n"))
+    }
+
+    private static var multilingualCorpus: String {
+        // Word-timed multilingual stress corpus covering:
+        // 0: English long words with sustained syllables (wrapping, sweep, emphasis lift & glow)
+        // 1: Mixed Chinese/Japanese/Korean + Latin + digits (shared baseline & mixed-script wrap)
+        // 2: European languages with rich diacritics & Greek/Latin mix (French, German, Spanish, Portuguese, Polish, Nordic, Czech, Greek)
+        // 3: Arabic RTL word-timed line
+        // 4: Hebrew RTL + digits BiDi word-timed line
+        // 5: NFD combining characters, ZWJ family emoji, regional flag, keycap sequence & emoji
+        func timedLine(
+            start: Double,
+            segments: [(text: String, duration: Double)],
+            translation: (lang: String, text: String)? = nil
+        ) -> String {
+            var cursor = start
+            var spans: [String] = []
+            for seg in segments {
+                let end = cursor + seg.duration
+                spans.append("<span begin=\"\(fmt(cursor))s\" end=\"\(fmt(end))s\">\(seg.text)</span>")
+                cursor = end
+            }
+            var inner = spans.joined()
+            if let translation {
+                inner += "<span ttm:role=\"x-translation\" xml:lang=\"\(translation.lang)\">\(translation.text)</span>"
+            }
+            return "<p begin=\"\(fmt(start))s\" end=\"\(fmt(cursor))s\">\(inner)</p>"
+        }
+
+        let rows: [String] = [
+            timedLine(
+                start: 0.0,
+                segments: [
+                    ("Uncharacteristically ", 1.5),
+                    ("electroencephalographically ", 1.8),
+                    ("luminous", 0.9),
+                ],
+                translation: ("zh-Hans", "反常而又脑电图般明亮的夜色")
+            ),
+            timedLine(
+                start: 4.6,
+                segments: [
+                    ("2026年 ", 0.6),
+                    ("Tokyo ", 0.6),
+                    ("深夜 ", 0.6),
+                    ("3:45 ", 0.6),
+                    ("서울 ", 0.6),
+                    ("Radio ", 0.6),
+                    ("FM98.5", 1.4),
+                ],
+                translation: ("en", "2026 Tokyo late-night 3:45 Seoul Radio FM98.5")
+            ),
+            timedLine(
+                start: 10.0,
+                segments: [
+                    ("Été ", 0.5),
+                    ("über ", 0.5),
+                    ("mañana ", 0.6),
+                    ("coração ", 0.6),
+                    ("łódź ", 0.5),
+                    ("færøerne ", 0.6),
+                    ("příliš ", 0.6),
+                    ("Ωmega", 1.5),
+                ],
+                translation: ("en", "Summer over tomorrow heart boat Faroe Islands too much Omega")
+            ),
+            timedLine(
+                start: 15.8,
+                segments: [
+                    ("أنوار ", 0.7),
+                    ("المدينة ", 0.8),
+                    ("تلمع ", 0.7),
+                    ("في ", 0.5),
+                    ("الليل", 1.3),
+                ],
+                translation: ("en", "City lights shine through the night")
+            ),
+            timedLine(
+                start: 20.2,
+                segments: [
+                    ("אורות ", 0.7),
+                    ("העיר ", 0.7),
+                    ("2026 ", 0.6),
+                    ("מאירים ", 0.8),
+                    ("בלילה", 1.2),
+                ],
+                translation: ("en", "City lights 2026 illuminate the night")
+            ),
+            timedLine(
+                start: 24.6,
+                segments: [
+                    ("cafe\u{0301} ", 0.6),
+                    ("re\u{0301}sume\u{0301} ", 0.7),
+                    ("na\u{0308}ive ", 0.6),
+                    ("👩\u{200D}👩\u{200D}👧\u{200D}👦 ", 0.8),
+                    ("🇯🇵 ", 0.6),
+                    ("1\u{FE0F}\u{20E3} ", 0.6),
+                    ("🎵✨", 1.3),
+                ],
+                translation: ("zh-Hans", "咖啡馆 简历 天真 一家人 日本 1 音乐闪耀")
+            ),
+        ]
+        return document(title: "Synthetic Multilingual Word-Timed", lang: "und", dur: 30.2, body: rows.joined(separator: "\n"))
     }
 
     // MARK: - 通用骨架

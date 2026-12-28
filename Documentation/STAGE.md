@@ -1,3 +1,5 @@
+[简体中文](STAGE.md) | [English](en/STAGE.md)
+
 # MelismaStage 单画布舞台指南
 
 `MelismaStage` 将 `MelismaBackground` 的动态流体背景与 `MelismaKit` 的歌词表面合并到同一个 `CAMetalLayer` 与单个 `MTLCommandBuffer` 中渲染。面向 macOS 15+、iOS 18+ 和 iPadOS 18+ 播放器界面，解决双 Metal 图层竞争 drawable、背景全帧率开销过高以及透明叠层无法直接采样背景像素进行显示空间混合的问题。
@@ -327,7 +329,7 @@ struct SafeAreaStageLayoutView: View {
 
 ### 帧步长 backdropFrameStride
 
-`BackdropRenderPass` 将流体模拟输出缓存到私有 `.bgra8Unorm` 纹理中，中间帧仅执行一次全屏采样转换（sRGB 到线性扩展 sRGB）即可提交到共享 drawable：
+`BackdropRenderPass` 将流体模拟输出缓存到私有 `.rgba16Float` 纹理中，保留完整浮点渐变避免色带，中间帧仅执行一次全屏采样转换（sRGB 到线性扩展 sRGB）即可提交到共享 drawable：
 
 - `backdropFrameStride = 2`（默认）：60 Hz 显示屏下歌词以 60 fps 渲染、背景以 30 fps 重绘；120 Hz ProMotion 下歌词以 120 fps 渲染、背景以 60 fps 重绘。
 - `backdropFrameStride = 1`：关闭背景缓存复用，每帧都执行完整的流体背景多通道渲染，使背景与歌词保持同帧率。

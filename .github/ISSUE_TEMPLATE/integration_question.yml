@@ -1,73 +1,75 @@
 name: 接入问题 / Integration help
-description: 第三方应用接入六个公开模块时遇到的安装、编译、集成或用法问题
+description: 第三方应用接入六个公开模块时遇到的安装、编译、集成或用法问题 / Help with installation, building, or integrating any of the six public products
 title: "[Integration] "
 labels: ["question"]
 body:
   - type: markdown
     attributes:
       value: |
-        先查看[快速开始（中文）](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)、[Getting Started (English)](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md) 和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)。如果已经确认是可复现的缺陷，请改用“缺陷报告”。安全问题请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)私密报告。
+        欢迎使用**中文或英文**提问 / **English and Chinese are both welcome.**
+
+        请先查看[快速开始（中文）](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)、[Getting Started (English)](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/GETTING_STARTED.md)、[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)或 [English Documentation Index](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md)。如已确认是可复现缺陷，请改用“缺陷报告 / Bug report”。安全问题请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md) / [Security Policy](https://github.com/kmgcc/melismakit/blob/main/SECURITY.en.md)私密报告。
 
   - type: dropdown
     id: module
     attributes:
-      label: 涉及的模块
-      description: 可多选；不确定就选最后一项
+      label: 涉及的模块 / Relevant Module(s)
+      description: 可多选；不确定请选最后一项 / Select all that apply; pick the last option if unsure.
       multiple: true
       options:
-        - MelismaKit（歌词计时、排版、渲染与视图）
-        - MelismaModel（歌词数据模型）
-        - MelismaFormats（解析、修复、清洗、合并与导出）
-        - MelismaBackground（流动背景）
-        - MelismaControls（播放控件）
-        - MelismaStage（单画布舞台）
-        - 不确定 / 多个模块交界
+        - MelismaKit（歌词计时、排版、渲染与视图 / Lyrics timing, layout, rendering & views）
+        - MelismaModel（歌词数据模型 / Lyric data model）
+        - MelismaFormats（解析、修复、清洗、合并与导出 / Multi-format parsing, repair, clean, merge & export）
+        - MelismaBackground（流动背景 / Fluid artwork backdrop）
+        - MelismaControls（播放控件 / Transport controls）
+        - MelismaStage（单画布舞台 / Single-canvas stage）
+        - 不确定 / 多个模块交界 (Unsure / Multiple modules)
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: MelismaKit 版本
-      description: 例如 1.0.0，或 commit SHA
+      label: MelismaKit 版本 / Version
+      description: 例如 1.2.0 或 commit SHA / e.g. 1.2.0 or commit SHA
     validations:
       required: true
 
   - type: dropdown
     id: platform
     attributes:
-      label: 目标平台
+      label: 目标平台 / Target Platform
       options:
         - macOS 15+
         - iOS 18+
         - iPadOS 18+
-        - 其他平台
+        - 其他平台 / Other
     validations:
       required: true
 
   - type: textarea
     id: integration
     attributes:
-      label: 当前接入方式
-      description: 说明使用 Swift Package Manager 还是本地包，以及 SwiftUI、AppKit、UIKit、命令行或后台任务的接入方式；附上 Package.swift 中声明 product 依赖的相关片段。
+      label: 当前接入方式 / Integration Setup
+      description: 说明使用 Swift Package Manager 还是本地包，以及 SwiftUI、AppKit、UIKit、命令行或后台任务的接入方式；附上 Package.swift 相关片段。 / Describe SPM vs. local package, UI framework (SwiftUI / AppKit / UIKit / CLI), and relevant Package.swift excerpts.
       placeholder: |
-        例如：Xcode 15+ 本地包依赖，在 macOS App 的 target 中链接 MelismaKit 与 MelismaFormats。
+        e.g. Xcode 16.3+ SPM dependency linking MelismaKit and MelismaFormats in a macOS app target.
     validations:
       required: true
 
   - type: textarea
     id: problem
     attributes:
-      label: 问题与期望结果
-      description: 实际现象、完整错误信息，以及你希望得到的结果。
+      label: 问题与期望结果 / Question & Expected Outcome
+      description: 实际现象、完整错误信息，以及你希望得到的结果。 / Observed behavior, full error messages, and what you are trying to achieve.
     validations:
       required: true
 
   - type: textarea
     id: minimal
     attributes:
-      label: 最小代码或配置
-      description: 去掉无关业务后的 Swift 代码、Package.swift 片段或 TTML 输入；请先移除密钥和未公开歌词。
+      label: 最小代码或配置 / Minimal Code or Configuration
+      description: 去掉无关业务后的 Swift 代码、Package.swift 片段或 TTML 输入；请先移除密钥和未公开歌词。 / Stripped-down Swift snippet, Package.swift excerpt, or TTML input (redact secrets and private lyrics).
       render: swift
     validations:
       required: false
@@ -75,7 +77,7 @@ body:
   - type: textarea
     id: tried
     attributes:
-      label: 已尝试的方法
-      description: 已经核对过的文档、修改过的版本或配置，以及结果。
+      label: 已尝试的方法 / What You Already Tried
+      description: 已经核对过的文档、修改过的版本或配置，以及结果。 / Docs consulted, configuration changes tested, and their results.
     validations:
       required: false

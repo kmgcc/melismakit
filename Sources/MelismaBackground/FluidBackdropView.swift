@@ -9,13 +9,13 @@ import Metal
 import MetalKit
 import QuartzCore
 
+#if os(macOS)
 /// Native Metal silk-fold fluid artwork backdrop view.
 ///
 /// Hosts an internal `MTKView` so callers do not need to import `MetalKit`.
 /// Automatically smooths audio energy frame-rate-independently, crossfades between artworks,
 /// pauses rendering when detached from a window, and sleeps cleanly once idle (`isPlaying == false`
 /// and `configuration.pauseWhenIdle == true`).
-#if os(macOS)
 @MainActor
 public final class FluidBackdropView: NSView {
     private var mtkView: MTKView?
@@ -119,6 +119,12 @@ public final class FluidBackdropView: NSView {
     }
 }
 #elseif os(iOS)
+/// Native Metal silk-fold fluid artwork backdrop view.
+///
+/// Hosts an internal `MTKView` so callers do not need to import `MetalKit`.
+/// Automatically smooths audio energy frame-rate-independently, crossfades between artworks,
+/// pauses rendering when detached from a window, and sleeps cleanly once idle (`isPlaying == false`
+/// and `configuration.pauseWhenIdle == true`).
 @MainActor
 public final class FluidBackdropView: UIView {
     private var mtkView: MTKView?

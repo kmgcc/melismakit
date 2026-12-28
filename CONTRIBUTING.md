@@ -1,8 +1,10 @@
+[简体中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
+
 # 贡献指南
 
 MelismaKit 是 **Native Music UI Toolkit for Apple Platforms**，面向 macOS 15+、iOS 18+ 与 iPadOS 18+，包含六个公开模块。
 
-欢迎修复缺陷、补充测试、完善文档、优化性能，或改进排版、渲染与动效。开始前请先读 [AGENTS.md](AGENTS.md)、[API 稳定性与发布规范](Documentation/API_STABILITY.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+欢迎使用**中文或英文**提交 Issue、发起讨论和提交 Pull Request。欢迎修复缺陷、补充测试、完善文档、优化性能，或改进排版、渲染与动效。开始前请先读 [AGENTS.md](AGENTS.md)、[API 稳定性与发布规范](Documentation/API_STABILITY.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
 
 ## 范围与模块
 
@@ -56,7 +58,7 @@ iOS 构建、模拟器测试、Probe、Bench 和性能门禁的完整命令见 [
 - 六个公开产物是否都通过构建与测试；
 - `Examples/ConsumerSmoke` 这类独立消费者工程是否仍能编译；
 - Muci、MeloX 等已知接入项目是否可能受影响；
-- 文档、示例、`CHANGELOG.md` 与公开 API 是否同步。
+- 文档、示例、`CHANGELOG.md` / `CHANGELOG.en.md`、公开 API DocC 注释与行为是否同步。
 
 新增公开 API 写清单位、默认值、线程约束和平台可用性。内部目标、诊断字段与 Bench/Probe 输出不属于第三方接入契约。
 
@@ -89,12 +91,13 @@ swift build --package-path Examples/ConsumerSmoke --configuration release -Xswif
 
 ## 文档与文案
 
-- 文档以中文为主，保留英文 README 与 Getting Started 入口；新增公开能力同步更新 `README.md`、`README.en.md`、对应 `Documentation/` 指南、示例与 `CHANGELOG.md`。
+- 项目以中文为主要维护语言和默认入口，并长期同步维护英文文档（`README.en.md`、`CHANGELOG.en.md`、`CONTRIBUTING.en.md`、`SECURITY.en.md`、`CODE_OF_CONDUCT.en.md`、`Documentation/en/*.md` 与 `Examples/MelismaPlayground/README.en.md`）。
+- 新增或修改公开功能、API、配置项或指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `CHANGELOG.en.md`，并确保公开 API 的英文 DocC 注释准确、易读。
 - 先改现有专题，再考虑新增文件；每篇公开文档要有明确读者和长期用途，内部计划、审计流水和临时验证记录不要放进 `Documentation/`。
 - 对外描述只写已经实现并有验证依据的能力。性能结论注明硬件、系统、构建模式与测量口径；没有实测数据时写清限制，不用未经验证的加速倍数或“始终 120 Hz”一类承诺。
 - 保留 README 现有预览素材与项目介绍，除非素材本身需要修正、已失效或维护者明确决定替换。
-- 文档链接使用相对路径；改动后运行 `python3 script/check_docs.py`。Issue 表单和 PR 模板要覆盖六个公开模块，不引用已移除的 API。
-- 面向用户的文案使用简洁书面中文；提交说明写实际行为和取舍，避免模板化套话。
+- 文档链接使用相对路径；改动后运行 `python3 script/check_docs.py`（检查本地链接、锚点与中英文文档配对完整性）。Issue 表单和 PR 模板保持双语并覆盖六个公开模块，不引用已移除的 API。
+- 中文文档使用简洁书面中文，英文文档使用自然、专业的开源技术表达，避免机械直译；提交说明写实际行为和取舍，避免模板化套话。
 
 ## 许可证与归属
 
@@ -111,7 +114,7 @@ AMLL 的归属与修改说明集中在 [NOTICE](NOTICE)、README 和文档中；
 ## 文档入口
 
 - [README](README.md) 与 [English README](README.en.md)
-- [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started](Documentation/GETTING_STARTED.en.md)
-- [文档索引](Documentation/README.md)
+- [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started](Documentation/en/GETTING_STARTED.md)
+- [文档索引](Documentation/README.md) / [English Documentation](Documentation/en/README.md)
 - [测试指南](Documentation/TESTING.md)
 - [许可证](LICENSE) 与 [版权归属](NOTICE)

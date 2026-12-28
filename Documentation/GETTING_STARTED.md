@@ -1,4 +1,4 @@
-[简体中文](GETTING_STARTED.md) | [English](GETTING_STARTED.en.md)
+[简体中文](GETTING_STARTED.md) | [English](en/GETTING_STARTED.md)
 
 # 快速开始
 

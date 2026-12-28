@@ -1,3 +1,5 @@
+[简体中文](CONTROLS.md) | [English](en/CONTROLS.md)
+
 # MelismaControls
 
 `MelismaControls` 是面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 媒体播放器的纯矢量播控组件模块，提供播放/暂停形变按钮、三箭头接力切歌按钮和三键横向播控条。所有矢量路径与弹簧动效基于 Core Graphics 与 Core Animation `CAShapeLayer` 构建，不依赖 SwiftUI `@State` 动画驱动，也不依赖 Metal 或 `MelismaKit` 中的其他模块。

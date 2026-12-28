@@ -1,3 +1,5 @@
+[简体中文](CONFIGURATION.md) | [English](en/CONFIGURATION.md)
+
 # 配置参考
 
 `LyricsConfiguration` 是 `Sendable`、`Codable` 值类型，用于配置 `LyricsPlayer`、`MelismaStage` 和 `LyricsView` 的字体、排版、外观、动画、效果、内容、行为和性能。构建默认实例后修改所需字段，再整体传入视图或赋给 `LyricsView.configuration`。

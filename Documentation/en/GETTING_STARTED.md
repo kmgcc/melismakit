@@ -1,8 +1,8 @@
-[English](GETTING_STARTED.en.md) | [简体中文](GETTING_STARTED.md)
+[English](GETTING_STARTED.md) | [简体中文](../GETTING_STARTED.md)
 
 # Getting Started
 
-This guide walks through installing MelismaKit 1.0 on macOS 15+, iOS 18+, and iPadOS 18+, choosing the right library products, building a first working SwiftUI integration for each capability, and resolving common initial setup issues.
+This guide walks through installing MelismaKit 1.x on macOS 15+, iOS 18+, and iPadOS 18+, selecting the right library products, building a first working SwiftUI integration for each capability, and resolving common setup issues.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ This guide walks through installing MelismaKit 1.0 on macOS 15+, iOS 18+, and iP
 
 ### Swift Package Manager
 
-1. Add the package dependency to `Package.swift` (targeting `1.0.0`):
+1. Add the package dependency to `Package.swift` (targeting `1.0.0` or later):
 
 ```swift
 dependencies: [
@@ -42,8 +42,8 @@ dependencies: [
 
 1. Choose **File -> Add Package Dependencies...**.
 2. Enter `https://github.com/kmgcc/melismakit.git`.
-3. Choose **Up to Next Major Version** starting from `1.0.0`.
-4. Select only the products required for your target.
+3. Select **Up to Next Major Version** starting from `1.0.0`.
+4. Check only the products required for your target.
 
 ## 2. Choosing Products by Use Case
 
@@ -60,7 +60,7 @@ dependencies: [
 
 ### 3.1 Native Lyrics (`MelismaKit`)
 
-The declarative initializer `LyricsPlayer(document:time:isPlaying:)` uses an O(1) document storage identity fast-path so periodic `time` updates do not diff the entire `LyricsDocument`:
+The declarative initializer `LyricsPlayer(document:time:isPlaying:)` uses an O(1) storage-identity fast path so periodic `time` updates do not deep-diff the entire `LyricsDocument`:
 
 ```swift
 import Foundation
@@ -91,7 +91,7 @@ struct MinimalLyricsView: View {
 }
 ```
 
-When you need high-frequency playback polling without SwiftUI parent view invalidation, non-1x playback rates, or `.cascade` seek transitions, switch to `LyricsController`:
+When you need high-frequency clock updates without invalidating parent SwiftUI views, variable playback rates, or `.cascade` seek transitions, switch to `LyricsController`:
 
 ```swift
 import MelismaKit
@@ -238,7 +238,7 @@ In declarative mode, `isPlaying` drives both the lyric timeline and `stageConfig
 | Symptom | Cause | Fix |
 |---|---|---|
 | Blank lyrics or backdrop surface in headless CI or non-Metal VM | `LyricsView` and `FluidBackdropView` call `MTLCreateSystemDefaultDevice()` and skip Metal setup when it returns `nil` | Verify rendering on a Metal-capable device or simulator; guard UI tests with `MTLCreateSystemDefaultDevice() != nil`; link only `MelismaFormats` or `MelismaModel` for headless parsing |
-| Plus Lighter looks the same as normal blending on an iOS device | The backdrop and lyrics are separate layers, so the blend depends on system compositing | Use `MelismaStage`, which blends both in one canvas. Check on a physical device with an A14 / M1 or newer chip: the simulator cannot read backdrop pixels and only approximates the result. See the [stage guide (Chinese)](STAGE.md#ios-上-plus-lighter-看起来不生效) |
+| Plus Lighter looks the same as normal blending on an iOS device | The backdrop and lyrics are separate layers, so the blend depends on system compositing | Use `MelismaStage`, which blends both in one canvas. Verify on a physical device with an A14 / M1 or newer chip: the simulator cannot read backdrop pixels and only approximates the result. See [Plus Lighter Looks Unchanged on iOS](STAGE.md#plus-lighter-looks-unchanged-on-ios) |
 | Compiler error: no such module `MelismaTTML` | `MelismaTTML` is an internal package target, not an exported product in `Package.swift` | Remove `MelismaTTML` from target dependencies and imports; use `TTMLDecoder` via `MelismaKit` or `MelismaFormats` |
 | Cannot find `LyricsDocument`, `LyricsController`, or `BackdropConfiguration` after importing `MelismaStage` | `MelismaStage` does not publicly re-export `MelismaKit` or `MelismaBackground` | Explicitly link and import `MelismaKit` (and `MelismaBackground` when customizing backdrop grading or audio energy) |
 | First lyrics view clears unexpectedly when a second view opens | A single `LyricsController` can only attach to one visible surface at a time; attaching to a new view detaches and clears the previous one | Create one `LyricsController` instance per simultaneously visible lyrics surface |
@@ -247,12 +247,12 @@ In declarative mode, `isPlaying` drives both the lyric timeline and `stageConfig
 
 ## 5. Next Steps
 
-- Run the interactive app: open `Examples/MelismaPlayground/MelismaPlayground.xcodeproj` on macOS or an iOS / iPadOS 18+ Simulator to tune all modules live and export configuration diffs.
-- Inspect external public API usage: see [Examples/ConsumerSmoke](../Examples/ConsumerSmoke).
-- Review the public API boundary, versioning, and release policy: [API Stability and Release Policy](API_STABILITY.md) (Chinese).
-- Continue to module guides (maintained in Chinese):
-  - [LYRICS.md](LYRICS.md) and [CONFIGURATION.md](CONFIGURATION.md)
-  - [BACKGROUND.md](BACKGROUND.md)
-  - [CONTROLS.md](CONTROLS.md)
-  - [FORMATS.md](FORMATS.md) and [MODEL.md](MODEL.md)
-  - [STAGE.md](STAGE.md) and [PLAYBACK_INTEGRATION.md](PLAYBACK_INTEGRATION.md)
+- Run the interactive app: open `Examples/MelismaPlayground/MelismaPlayground.xcodeproj` on macOS or an iOS / iPadOS 18+ Simulator to tune all modules live and export configuration diffs ([MelismaPlayground Guide](../../Examples/MelismaPlayground/README.en.md)).
+- Inspect external public API usage: see [Examples/ConsumerSmoke](../../Examples/ConsumerSmoke).
+- Review the public API boundary, versioning, and release policy: [API Stability and Release Policy](API_STABILITY.md).
+- Dive into module guides:
+  - [Lyrics Guide](LYRICS.md) and [Configuration Reference](CONFIGURATION.md)
+  - [Background Guide](BACKGROUND.md)
+  - [Controls Guide](CONTROLS.md)
+  - [Formats Guide](FORMATS.md) and [Data Model Reference](MODEL.md)
+  - [Stage Guide](STAGE.md) and [Playback Integration](PLAYBACK_INTEGRATION.md)

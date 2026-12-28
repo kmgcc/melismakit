@@ -127,8 +127,11 @@ public struct LyricsRowVisibility: Equatable, Sendable {
     }
 }
 
+/// An instrumental interlude interval on the preprocessed display timeline.
 public struct LyricInterlude: Equatable, Hashable, Codable, Sendable {
+    /// Display-time range of the interlude in seconds.
     public var range: LyricRange
+    /// Preceding display group index, or `-1` for an intro interlude before the first line.
     public var anchor: Int
 
     public init(range: LyricRange, anchor: Int) {
@@ -137,6 +140,7 @@ public struct LyricInterlude: Equatable, Hashable, Codable, Sendable {
     }
 }
 
+/// Instantaneous snapshot of timeline playback phase, active groups, and focus index.
 public struct LyricsTimelineSnapshot: Equatable, Hashable, Codable, Sendable {
     public var time: Double = 0
     public var phase: LyricsPlaybackPhase = .empty
@@ -166,6 +170,7 @@ public struct LyricsTimelineSnapshot: Equatable, Hashable, Codable, Sendable {
     }
 }
 
+/// Per-group geometric and visual state reported inside `LyricsFrame`.
 public struct LyricsGroupFrame: Codable, Sendable, Equatable {
     public var index: Int
     public var y: Double
@@ -194,6 +199,7 @@ public struct LyricsInterludeFrame: Codable, Sendable, Equatable {
     public var walk: [Double]
 }
 
+/// Per-frame presentation snapshot and rendering telemetry published via `onFrame`.
 public struct LyricsFrame: Codable, Sendable, Equatable {
     public var timeline: LyricsTimelineSnapshot
     public var outro: LyricsOutroState

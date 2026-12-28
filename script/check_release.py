@@ -27,8 +27,10 @@ def run(*args: str) -> str:
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
-def changelog_has(version: str) -> bool:
-    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+def changelog_has(path: Path, version: str) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8")
     if not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", text, re.M):
         return False
     if not re.search(rf"^\[{re.escape(version)}\]:\s*https?://", text, re.M):
@@ -73,8 +75,10 @@ def main() -> int:
 
     if not SEMVER.match(version):
         fail(f"{version} is not valid SemVer")
-    if not changelog_has(version):
+    if not changelog_has(ROOT / "CHANGELOG.md", version):
         fail(f"CHANGELOG.md has no dated section and link definition for [{version}]")
+    if not changelog_has(ROOT / "CHANGELOG.en.md", version):
+        fail(f"CHANGELOG.en.md has no dated section and link definition for [{version}]")
     if not (ROOT / "LICENSE").read_text(encoding="utf-8").startswith("                    GNU AFFERO GENERAL PUBLIC LICENSE"):
         fail("LICENSE is not the expected GNU AGPL v3 text")
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")

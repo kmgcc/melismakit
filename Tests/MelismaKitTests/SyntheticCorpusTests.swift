@@ -121,4 +121,27 @@ final class SyntheticCorpusTests: XCTestCase {
         // ZWJ 家庭 emoji 是一个 grapheme cluster，必须整串匹配。
         XCTAssertTrue(text.contains("👩\u{200D}👩\u{200D}👧\u{200D}👦"))
     }
+
+    func testMultilingualCorpus() throws {
+        let doc = try decode(.multilingual)
+        XCTAssertEqual(doc.groups.count, 6)
+        XCTAssertTrue(doc.groups.allSatisfy { $0.main.isWordTimed && $0.main.hasEffectiveWordTiming })
+        let fullText = doc.groups.map(\.main.text).joined(separator: "\n")
+        XCTAssertTrue(fullText.contains("electroencephalographically"))
+        XCTAssertTrue(fullText.contains("2026年"))
+        XCTAssertTrue(fullText.contains("서울"))
+        XCTAssertTrue(fullText.contains("FM98.5"))
+        XCTAssertTrue(fullText.contains("coração"))
+        XCTAssertTrue(fullText.contains("łódź"))
+        XCTAssertTrue(fullText.contains("færøerne"))
+        XCTAssertTrue(fullText.contains("příliš"))
+        XCTAssertTrue(fullText.contains("Ωmega"))
+        XCTAssertTrue(fullText.contains("المدينة"))
+        XCTAssertTrue(fullText.contains("אורות"))
+        XCTAssertTrue(fullText.contains("cafe\u{0301}"))
+        XCTAssertTrue(fullText.contains("👩\u{200D}👩\u{200D}👧\u{200D}👦"))
+        XCTAssertTrue(fullText.contains("🇯🇵"))
+        XCTAssertTrue(fullText.contains("1\u{FE0F}\u{20E3}"))
+        XCTAssertTrue(doc.groups.allSatisfy { !$0.main.translations.isEmpty })
+    }
 }

@@ -1,92 +1,94 @@
 name: 缺陷报告 / Bug report
-description: 报告六个公开模块中的崩溃、渲染、解析、构建或性能问题
+description: 报告六个公开模块中的崩溃、渲染、解析、构建或性能问题 / Report a crash, rendering, parsing, build, or performance bug
 title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        请先查看[快速开始](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)。安全漏洞不要在公开 Issue 中提交，请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)私密报告。
+        欢迎使用**中文或英文**填写 / **English and Chinese are both welcome.**
+
+        请先查看[快速开始](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/GETTING_STARTED.md)）和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md)）。安全漏洞请勿在公开 Issue 中提交，请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)（[Security Policy](https://github.com/kmgcc/melismakit/blob/main/SECURITY.en.md)）私密报告。
 
   - type: dropdown
     id: module
     attributes:
-      label: 受影响模块
-      description: 可多选；不确定就选最后一项
+      label: 受影响模块 / Affected Module(s)
+      description: 可多选；不确定请选最后一项 / Select all that apply; pick the last option if unsure.
       multiple: true
       options:
-        - MelismaKit（歌词计时、排版、渲染与视图）
-        - MelismaModel（歌词数据模型）
-        - MelismaFormats（解析、修复、清洗、合并与导出）
-        - MelismaBackground（流动背景）
-        - MelismaControls（播放控件）
-        - MelismaStage（单画布舞台）
-        - 不确定 / 多个模块交界
+        - MelismaKit（歌词计时、排版、渲染与视图 / Lyrics timing, layout, rendering & views）
+        - MelismaModel（歌词数据模型 / Lyric data model）
+        - MelismaFormats（解析、修复、清洗、合并与导出 / Multi-format parsing, repair, clean, merge & export）
+        - MelismaBackground（流动背景 / Fluid artwork backdrop）
+        - MelismaControls（播放控件 / Transport controls）
+        - MelismaStage（单画布舞台 / Single-canvas stage）
+        - 不确定 / 多个模块交界 (Unsure / Multiple modules)
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: MelismaKit 版本
-      description: 例如 1.0.0，或 commit SHA
+      label: MelismaKit 版本 / Version
+      description: 例如 1.2.0 或 commit SHA / e.g. 1.2.0 or commit SHA
     validations:
       required: true
 
   - type: input
     id: environment
     attributes:
-      label: 系统与设备环境
-      description: 平台与版本、Xcode / Swift 版本、设备型号；模拟器或真机请注明
+      label: 系统与设备环境 / Environment
+      description: 平台与版本、Xcode / Swift 版本、设备型号；模拟器或真机请注明 / OS version, Xcode & Swift version, device model (simulator vs. physical device)
     validations:
       required: true
 
   - type: dropdown
     id: integration
     attributes:
-      label: 接入方式
+      label: 接入方式 / Integration Method
       options:
         - Swift Package Manager + SwiftUI
         - Swift Package Manager + AppKit
         - Swift Package Manager + UIKit
-        - 本地包 / 源码接入
-        - Demo / Probe / Bench / 测试
-        - 其他
+        - 本地包 / 源码接入 (Local package / source)
+        - MelismaPlayground / Demo / Probe / Bench / Tests
+        - 其他 / Other
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: 复现步骤
-      description: 最小、可重复的操作序列
+      label: 复现步骤 / Steps to Reproduce
+      description: 最小、可重复的操作序列 / Minimal, repeatable sequence of steps
       placeholder: |
-        1. 加载附带的 TTML 或歌词输入
-        2. 在指定时间 Seek 或切换配置
-        3. 执行相应交互
+        1. Load the attached TTML or lyric input / 加载附带的 TTML 或歌词输入
+        2. Seek to timestamp X or toggle configuration Y / 在指定时间 Seek 或切换配置
+        3. Perform interaction Z / 执行相应交互
     validations:
       required: true
 
   - type: textarea
     id: expected
     attributes:
-      label: 期望行为
+      label: 期望行为 / Expected Behavior
     validations:
       required: true
 
   - type: textarea
     id: actual
     attributes:
-      label: 实际行为
-      description: 包含完整错误信息、崩溃栈或异常日志；请先移除密钥和未公开内容。
+      label: 实际行为 / Actual Behavior
+      description: 包含完整错误信息、崩溃栈或异常日志；请先移除密钥和未公开内容。 / Include full error output, stack trace, or logs; redact secrets and private content.
     validations:
       required: true
 
   - type: textarea
     id: reproduction
     attributes:
-      label: 最小复现材料
-      description: Swift 代码、Package.swift 片段、配置、TTML 或可运行示例链接
+      label: 最小复现材料 / Minimal Reproduction
+      description: Swift 代码、Package.swift 片段、配置、TTML 或可运行示例链接 / Swift snippet, Package.swift excerpt, config, TTML, or runnable sample link
       render: swift
     validations:
       required: false
@@ -94,7 +96,7 @@ body:
   - type: textarea
     id: evidence
     attributes:
-      label: 截图、录屏或性能数据
-      description: 视觉问题附截图或录屏；性能问题附同环境的 Bench / Probe / Instruments 数据与命令
+      label: 截图、录屏或性能数据 / Screenshots, Recordings, or Benchmarks
+      description: 视觉问题附截图或录屏；性能问题附同环境的 Bench / Probe / Instruments 数据与命令 / Attach screenshots/recordings for visual issues, or Bench/Probe/Instruments data and commands for performance issues.
     validations:
       required: false

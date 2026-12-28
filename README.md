@@ -1,4 +1,4 @@
-[简体中文](README.md) | [English](README.en.md)
+**语言 / Language:** **简体中文** | [English](README.en.md)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kmgcc/melismakit/ci.yml?branch=main&style=flat-square)](https://github.com/kmgcc/melismakit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kmgcc/melismakit?display_name=tag&sort=semver&style=flat-square)](https://github.com/kmgcc/melismakit/releases)
@@ -90,7 +90,7 @@ dependencies: [
 ]
 ```
 
-在目标中按需链接 `.product(name: "MelismaKit", package: "melismakit")` 等公开产物。完整安装、模块选择与最小接入代码见[快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md)。
+在目标中按需链接 `.product(name: "MelismaKit", package: "melismakit")` 等公开产物。完整安装、模块选择与最小接入代码见[快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/en/GETTING_STARTED.md)。
 
 ## 平台支持与 API 稳定性
 
@@ -101,12 +101,12 @@ dependencies: [
 
 ## 文档与示例
 
-安装配置、模块选择与完整接入代码请查阅文档目录：
+安装配置、模块选择与完整接入代码请查阅文档目录（完整英文文档见 [English Documentation](Documentation/en/README.md)）：
 
 | 文档 | 说明 |
 |---|---|
-| [快速开始](Documentation/GETTING_STARTED.md) / [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) | 系统要求、SPM / Xcode 安装、按场景选模块与最小接入示例 |
-| [文档总览](Documentation/README.md) | 全部公开模块与专题指南索引 |
+| [快速开始](Documentation/GETTING_STARTED.md) / [English](Documentation/en/GETTING_STARTED.md) | 系统要求、SPM / Xcode 安装、按场景选模块与最小接入示例 |
+| [文档总览](Documentation/README.md) / [English](Documentation/en/README.md) | 全部公开模块与专题指南索引 |
 | [歌词渲染指南](Documentation/LYRICS.md) | 歌词视图与交互、尾奏状态、非视图歌词时间表与跳转时间 |
 | [歌词配置参考](Documentation/CONFIGURATION.md) | 排版、色彩、动效、效果与双端默认配置说明 |
 | [流动背景指南](Documentation/BACKGROUND.md) | 封面背景视图、调色分级与音频能量驱动 |
@@ -118,13 +118,13 @@ dependencies: [
 | [内部架构](Documentation/ARCHITECTURE.md) | 解码、排版、Metal 渲染管线与缓存设计 |
 | [性能与基准](Documentation/PERFORMANCE.md) | 帧耗时指标、基准工具与回归验证 |
 | [测试指南](Documentation/TESTING.md) | 单元测试、离线渲染探针与一致性校验 |
-| [变更记录](CHANGELOG.md) | 各版本功能更新与修复历史 |
-| [贡献指南](CONTRIBUTING.md) | 开发环境、分支与 PR、测试、文档与许可证约定 |
-| [安全策略](SECURITY.md) | 支持版本与私密漏洞报告 |
-| [行为准则](CODE_OF_CONDUCT.md) | 社区协作与举报方式 |
+| [变更记录](CHANGELOG.md) / [English](CHANGELOG.en.md) | 各版本功能更新与修复历史 |
+| [贡献指南](CONTRIBUTING.md) / [English](CONTRIBUTING.en.md) | 开发环境、分支与 PR、测试、文档与许可证约定（欢迎中英文参与） |
+| [安全策略](SECURITY.md) / [English](SECURITY.en.md) | 支持版本与私密漏洞报告 |
+| [行为准则](CODE_OF_CONDUCT.md) / [English](CODE_OF_CONDUCT.en.md) | 社区协作与举报方式 |
 | [API 稳定性与发布规范](Documentation/API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 SPI 收录条件 |
 
-- **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md) 中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置。
+- **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)（[English](Examples/MelismaPlayground/README.en.md)）中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上直接预览各模块效果并实时调试配置，界面支持简体中文与英文并默认跟随系统语言。
 
 ## 使用 MelismaKit 的项目
 

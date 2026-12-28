@@ -3,9 +3,13 @@ import MelismaModel
 
 /// An optional side track (translation or romanization) supplied to `LyricsPipeline`.
 public struct LyricsSideTrackInput: Equatable, Hashable, Sendable {
+    /// Input payload for a translation or romanization side track.
     public enum Source: Equatable, Hashable, Sendable {
+        /// Raw lyric text decoded with the supplied parse options.
         case text(String, parseOptions: LyricsParseOptions = .init())
+        /// Raw lyric bytes decoded with automatic encoding detection.
         case data(Data, parseOptions: LyricsParseOptions = .init())
+        /// Pre-parsed `LyricsDocument` ready for merging.
         case document(LyricsDocument)
     }
 
@@ -75,7 +79,7 @@ public struct LyricsSkippedSideTrack: Equatable, Hashable, Sendable {
 public enum LyricsContent: Equatable, Hashable, Sendable {
     /// Lyrics to show; the document has at least one group.
     case lyrics(LyricsDocument)
-    /// The source only says that the track is instrumental (e.g. `纯音乐，请欣赏`).
+    /// The source only says that the track is instrumental (e.g. `"Instrumental"` or `"纯音乐，请欣赏"`).
     case instrumentalPlaceholder
     /// Nothing is left after cleaning.
     case empty
