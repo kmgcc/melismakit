@@ -6,8 +6,9 @@
   <title>MelismaKit — 面向 Apple 平台的原生 Swift 音乐界面组件库</title>
   <meta name="description" content="面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库，提供逐字歌词渲染、封面流动渐变背景、弹簧动效播放控件与 8 种歌词格式处理。">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#1a1f2b">
+  <meta name="theme-color" content="#0a0a0d">
 
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" href="images/brand/melismakit-icon-dark.png">
   <link rel="apple-touch-icon" href="images/brand/melismakit-icon-dark.png">
 
@@ -24,77 +25,77 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="site-header" id="top">
+  <header class="site-header" id="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top" aria-label="MelismaKit">
         <img class="brand-wordmark" src="images/brand/melismakit-wordmark-dark.png" alt="MelismaKit" width="132" height="20">
       </a>
 
-      <nav class="site-nav" aria-label="主导航" data-i18n-aria="nav.aria">
-        <a href="#showcase" data-i18n="nav.showcase">演示</a>
-        <a href="#modules" data-i18n="nav.modules">模块</a>
-        <a href="#install" data-i18n="nav.install">安装</a>
-        <a href="#docs" data-i18n="nav.docs">文档</a>
-      </nav>
+      <div class="header-right">
+        <nav class="site-nav" aria-label="主导航" data-i18n-aria="nav.aria">
+          <a href="#showcase" data-i18n="nav.showcase">演示</a>
+          <a href="#modules" data-i18n="nav.modules">模块</a>
+          <a href="#install" data-i18n="nav.install">安装</a>
+          <a href="#docs" data-i18n="nav.docs">文档</a>
+        </nav>
 
-      <div class="header-actions">
-        <a class="header-github" href="https://github.com/kmgcc/melismakit" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-1.08-.01-1.96-2.92.63-3.54-1.24-3.54-1.24-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.02 10.02 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.58 1.45.21 2.51.11 2.78.67.73 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95 0 1.41-.01 2.54-.01 2.89 0 .28.19.61.73.51A10.51 10.51 0 0 0 22.5 12C22.5 6.2 17.8 1.5 12 1.5Z"/>
-          </svg>
-          <span class="header-github-label">GitHub</span>
-        </a>
+        <div class="header-actions">
+          <a class="header-link" href="https://github.com/kmgcc/melismakit" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-1.08-.01-1.96-2.92.63-3.54-1.24-3.54-1.24-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.02 10.02 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.58 1.45.21 2.51.11 2.78.67.73 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95 0 1.41-.01 2.54-.01 2.89 0 .28.19.61.73.51A10.51 10.51 0 0 0 22.5 12C22.5 6.2 17.8 1.5 12 1.5Z"/>
+            </svg>
+            <span class="header-link-label">GitHub</span>
+          </a>
 
-        <div class="lang-switch" role="group" aria-label="切换语言" data-i18n-aria="lang.aria">
-          <button type="button" class="lang-btn is-active" data-lang="zh" aria-pressed="true">中文</button>
-          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          <div class="lang-switch" role="group" aria-label="切换语言" data-i18n-aria="lang.aria">
+            <button type="button" class="lang-btn is-active" data-lang="zh" aria-pressed="true">中文</button>
+            <span class="lang-sep" aria-hidden="true">/</span>
+            <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
         </div>
       </div>
     </div>
   </header>
 
-  <main>
+  <main id="top">
     <section class="hero">
-      <div class="hero-backdrop" aria-hidden="true">
-        <div class="hero-backdrop-art"></div>
-        <div class="hero-backdrop-fade"></div>
-      </div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 class="hero-title">
+            <span class="hero-title-main" data-i18n="hero.titleMain">原生 Swift</span>
+            <span class="hero-title-sub" data-i18n="hero.titleSub">音乐界面组件库</span>
+          </h1>
 
-      <div class="container hero-inner">
-        <h1 class="hero-wordmark">
-          <img src="images/brand/melismakit-wordmark-dark.png" alt="MelismaKit" width="320" height="48">
-        </h1>
+          <p class="hero-lead" data-i18n="hero.lead">逐字歌词、流动背景、弹簧控件与 8 种格式解析，支持 macOS 15+、iOS 18+ 与 iPadOS 18+。</p>
 
-        <p class="hero-subtitle" data-i18n="hero.subtitle">面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库</p>
+          <div class="hero-actions">
+            <a class="btn-primary" href="https://github.com/kmgcc/melismakit" target="_blank" rel="noopener noreferrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-1.08-.01-1.96-2.92.63-3.54-1.24-3.54-1.24-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.02 10.02 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.58 1.45.21 2.51.11 2.78.67.73 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95 0 1.41-.01 2.54-.01 2.89 0 .28.19.61.73.51A10.51 10.51 0 0 0 22.5 12C22.5 6.2 17.8 1.5 12 1.5Z"/>
+              </svg>
+              <span data-i18n="hero.ctaGithub">查看 GitHub</span>
+            </a>
+            <a class="hero-link" href="#install" data-i18n="hero.ctaInstall">快速开始 &#8595;</a>
+          </div>
 
-        <p class="hero-lead" data-i18n="hero.lead">提供逐字歌词渲染、封面流动渐变背景、弹簧动效播放控件，以及 8 种歌词格式的解析与转换。</p>
-
-        <ul class="spec-strip" aria-label="核心规格" data-i18n-aria="hero.specsAria">
-          <li data-i18n="hero.spec1">Swift 6.1+</li>
-          <li data-i18n="hero.spec2">Metal &amp; Core Animation</li>
-          <li data-i18n="hero.spec3">6 个独立模块</li>
-          <li data-i18n="hero.spec4">零第三方依赖</li>
-          <li data-i18n="hero.spec5">AGPL-3.0</li>
-        </ul>
-
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/kmgcc/melismakit" target="_blank" rel="noopener noreferrer" data-i18n="hero.ctaGithub">查看 GitHub</a>
-          <a class="btn btn-secondary" href="#install" data-i18n="hero.ctaInstall">快速开始</a>
+          <dl class="hero-metrics">
+            <div class="metric">
+              <dt data-i18n="hero.metric1Val">120 Hz</dt>
+              <dd data-i18n="hero.metric1Label">单条 Metal 管线</dd>
+            </div>
+            <div class="metric">
+              <dt data-i18n="hero.metric2Val">6 个模块</dt>
+              <dd data-i18n="hero.metric2Label">按需独立链接</dd>
+            </div>
+            <div class="metric">
+              <dt data-i18n="hero.metric3Val">零依赖</dt>
+              <dd data-i18n="hero.metric3Label">AGPL-3.0 开源</dd>
+            </div>
+          </dl>
         </div>
 
-        <p class="early-note" data-i18n="hero.earlyNote">MelismaKit 仍处于早期发展阶段，仍在持续打磨中，欢迎反馈问题、分享使用体验或参与贡献。</p>
-      </div>
-    </section>
-
-    <section class="section" id="showcase">
-      <div class="container">
-        <div class="section-head">
-          <h2 class="section-title" data-i18n="showcase.title">渲染与动效预览</h2>
-          <p class="section-desc" data-i18n="showcase.desc">由 Core Text 排版并通过单条 Metal 管线统一绘制，渲染节奏跟随显示刷新率，在支持的设备上最高为 120 Hz ProMotion。</p>
-        </div>
-
-        <figure class="card showcase-hero">
-          <div class="media-stage media-stage-centerpiece">
+        <div class="hero-stage">
+          <div class="hero-stage-primary">
             <img
               src="images/playback.gif"
               alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊"
@@ -104,120 +105,131 @@
               decoding="async"
             >
           </div>
-          <figcaption class="card-body">
-            <h3 class="card-title" data-i18n="showcase.playbackTitle">逐字歌词与流动背景并排播放</h3>
-            <p class="card-text" data-i18n="showcase.playbackText">字形缓存至单通道纹理图集，逐字扫亮与上下边缘羽化在着色器中解析完成，长音重音辉光与非焦点行景深模糊独立计算。</p>
-          </figcaption>
-        </figure>
+          <div class="hero-stage-row">
+            <img
+              src="images/backdrop-preview.png"
+              alt="MelismaBackground 三种不同配色封面的实时 Metal 流动背景效果"
+              data-i18n-alt="showcase.backdropAlt"
+              width="1376"
+              height="440"
+              decoding="async"
+            >
+            <img
+              src="images/controls.gif"
+              alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示"
+              data-i18n-alt="showcase.controlsAlt"
+              width="680"
+              height="220"
+              decoding="async"
+            >
+          </div>
+        </div>
+      </div>
+    </section>
 
-        <div class="detail-grid">
-          <figure class="card detail-card">
-            <div class="media-stage media-stage-still">
-              <img
-                src="images/word-highlight.png"
-                alt="活跃行逐字扫亮与对唱分列"
-                data-i18n-alt="showcase.wordAlt"
-                width="960"
-                height="600"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.wordTitle">逐字扫亮与对唱分列</h3>
-              <p class="card-text" data-i18n="showcase.wordText">支持平滑逐字扫亮、离散高亮、对唱左右分列与多语种翻译副行。</p>
+    <section class="section" id="showcase">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="showcase.title">动效与细节</h2>
+          <p class="section-desc" data-i18n="showcase.desc">Core Text 排版与单条 Metal 管线统一绘制，跟随屏幕刷新率（最高 120 Hz）。</p>
+        </div>
+
+        <div class="gallery-grid">
+          <figure class="gallery-item">
+            <img
+              src="images/word-highlight.png"
+              alt="活跃行逐字扫亮与对唱分列"
+              data-i18n-alt="showcase.wordAlt"
+              width="960"
+              height="600"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.wordTitle">逐字扫亮与对唱</h3>
+              <p class="item-text" data-i18n="showcase.wordText">支持平滑逐字扫亮、左右对唱分列与多语种翻译。</p>
             </figcaption>
           </figure>
 
-          <figure class="card detail-card">
-            <div class="media-stage media-stage-still">
-              <img
-                src="images/ruby.png"
-                alt="主文本上方的日文 Ruby 注音与罗马音"
-                data-i18n-alt="showcase.rubyAlt"
-                width="960"
-                height="600"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.rubyTitle">日文 Ruby 注音与罗马音</h3>
-              <p class="card-text" data-i18n="showcase.rubyText">支持主文本上方 Ruby 振假名、逐字对齐罗马音、RTL 文本与独立拉丁和 CJK 字体字重。</p>
+          <figure class="gallery-item">
+            <img
+              src="images/ruby.png"
+              alt="主文本上方的日文 Ruby 注音与罗马音"
+              data-i18n-alt="showcase.rubyAlt"
+              width="960"
+              height="600"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.rubyTitle">Ruby 注音与罗马音</h3>
+              <p class="item-text" data-i18n="showcase.rubyText">支持日文振假名、逐字罗马音与 RTL 文本排版。</p>
             </figcaption>
           </figure>
 
-          <figure class="card detail-card">
-            <div class="media-stage media-stage-still">
-              <img
-                src="images/interlude-dots.png"
-                alt="演唱间隙的间奏三点呼吸指示"
-                data-i18n-alt="showcase.interludeAlt"
-                width="960"
-                height="600"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.interludeTitle">间奏三点呼吸指示</h3>
-              <p class="card-text" data-i18n="showcase.interludeText">演唱间隙展示三点呼吸节拍，随乐句衔接自动展开与收起。</p>
+          <figure class="gallery-item">
+            <img
+              src="images/interlude-dots.png"
+              alt="演唱间隙的间奏三点呼吸指示"
+              data-i18n-alt="showcase.interludeAlt"
+              width="960"
+              height="600"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.interludeTitle">间奏呼吸指示</h3>
+              <p class="item-text" data-i18n="showcase.interludeText">演唱间隙展示三点呼吸节拍，随乐句自动展开与收起。</p>
             </figcaption>
           </figure>
 
-          <figure class="card detail-card">
-            <div class="media-stage media-stage-still">
-              <img
-                src="images/glow.png"
-                alt="长音节重音上浮、辉光与伴唱"
-                data-i18n-alt="showcase.glowAlt"
-                width="960"
-                height="600"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.glowTitle">长音重音辉光与伴唱</h3>
-              <p class="card-text" data-i18n="showcase.glowText">长音节触发上浮缩放与独立辉光，伴唱行按时间轴独立展开与收缩。</p>
+          <figure class="gallery-item">
+            <img
+              src="images/glow.png"
+              alt="长音节重音上浮、辉光与伴唱"
+              data-i18n-alt="showcase.glowAlt"
+              width="960"
+              height="600"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.glowTitle">长音辉光与伴唱</h3>
+              <p class="item-text" data-i18n="showcase.glowText">长音节触发上浮辉光，伴唱行按时间轴独立展开。</p>
             </figcaption>
           </figure>
         </div>
 
-        <div class="feature-pair">
-          <figure class="card feature-card">
-            <div class="media-stage media-stage-wide">
-              <img
-                src="images/backdrop-preview.png"
-                alt="MelismaBackground 三种不同配色封面的实时 Metal 流动背景效果"
-                data-i18n-alt="showcase.backdropAlt"
-                width="1376"
-                height="440"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.backdropTitle">流动封面背景</h3>
-              <p class="card-text" data-i18n="showcase.backdropText">从专辑封面提取主色调，经 Metal 流体网格与降采样高斯模糊生成渐变光影。支持感知色域调节与四频段音频能量律动，暂停且过渡结束后停止渲染循环。</p>
+        <div class="wide-grid">
+          <figure class="gallery-item">
+            <img
+              src="images/backdrop-preview.png"
+              alt="MelismaBackground 三种不同配色封面的实时 Metal 流动背景效果"
+              data-i18n-alt="showcase.backdropAlt"
+              width="1376"
+              height="440"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.backdropTitle">流动封面背景</h3>
+              <p class="item-text" data-i18n="showcase.backdropText">提取封面主色经 Metal 实时混合，支持音频律动与暂停停帧。</p>
             </figcaption>
           </figure>
 
-          <figure class="card feature-card">
-            <div class="media-stage media-stage-wide">
-              <img
-                src="images/controls.gif"
-                alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示"
-                data-i18n-alt="showcase.controlsAlt"
-                width="680"
-                height="220"
-                loading="lazy"
-                decoding="async"
-              >
-            </div>
-            <figcaption class="card-body">
-              <h3 class="card-title" data-i18n="showcase.controlsTitle">物理弹簧播放控件</h3>
-              <p class="card-text" data-i18n="showcase.controlsText">提供播放/暂停形变按钮、三箭头接力切歌按钮与三键控制条，动效由 Core Animation 渲染服务器执行，适配双端交互尺寸、触觉反馈与减少动态效果。</p>
+          <figure class="gallery-item">
+            <img
+              src="images/controls.gif"
+              alt="MelismaControls 播放、暂停形变与上一曲、下一曲三箭头接力动画演示"
+              data-i18n-alt="showcase.controlsAlt"
+              width="680"
+              height="220"
+              loading="lazy"
+              decoding="async"
+            >
+            <figcaption class="gallery-caption">
+              <h3 class="item-title" data-i18n="showcase.controlsTitle">弹簧播放控件</h3>
+              <p class="item-text" data-i18n="showcase.controlsText">播放暂停形变与三箭头切歌动效，由 Core Animation 驱动。</p>
             </figcaption>
           </figure>
         </div>
@@ -227,63 +239,57 @@
     <section class="section" id="modules">
       <div class="container">
         <div class="section-head">
-          <h2 class="section-title" data-i18n="modules.title">六个公开模块</h2>
-          <p class="section-desc" data-i18n="modules.desc">每个模块可单独链接，不引入第三方依赖，不发起网络请求，全部附带 PrivacyInfo.xcprivacy。</p>
+          <h2 class="section-title" data-i18n="modules.title">六个独立模块</h2>
+          <p class="section-desc" data-i18n="modules.desc">按需链接，零第三方依赖，不发起网络请求，全部附带 PrivacyInfo.xcprivacy。</p>
         </div>
 
         <div class="modules-grid">
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/LYRICS.md" data-i18n-href="modules.kitHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/LYRICS.md" data-i18n-href="modules.kitHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaKit</code>
-              <span class="module-tag">Metal / Core Text</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.kitDesc">歌词计时、Core Text 排版、Metal 渲染，以及 SwiftUI、AppKit 与 UIKit 视图入口。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.kitDesc">逐字歌词计时、Core Text 排版、Metal 渲染与三端视图。</p>
           </a>
 
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/MODEL.md" data-i18n-href="modules.modelHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/MODEL.md" data-i18n-href="modules.modelHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaModel</code>
-              <span class="module-tag">Foundation</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.modelDesc">格式无关的歌词值模型、时间片段与元数据语义，不依赖图形或界面框架。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.modelDesc">格式无关的歌词值模型与元数据，仅依赖 Foundation。</p>
           </a>
 
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/FORMATS.md" data-i18n-href="modules.formatsHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/FORMATS.md" data-i18n-href="modules.formatsHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaFormats</code>
-              <span class="module-tag" data-i18n="modules.formatsTag">8 种格式</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.formatsDesc">TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 的自动识别、解析、修复、清洗、合并与转换。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.formatsDesc">TTML、LRC、YRC、QRC 等 8 种格式的解析、修复与转换。</p>
           </a>
 
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/BACKGROUND.md" data-i18n-href="modules.bgHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/BACKGROUND.md" data-i18n-href="modules.bgHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaBackground</code>
-              <span class="module-tag">Metal</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.bgDesc">封面驱动的流动渐变背景视图与可复用 BackdropRenderPass，支持调色分级与四频段音频能量律动。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.bgDesc">封面驱动的流动渐变背景视图与可复用 Metal 渲染通道。</p>
           </a>
 
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/CONTROLS.md" data-i18n-href="modules.controlsHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/CONTROLS.md" data-i18n-href="modules.controlsHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaControls</code>
-              <span class="module-tag">Core Animation</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.controlsDesc">播放/暂停矢量形变按钮、三箭头接力切歌按钮与 TransportControls 三键控制条。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.controlsDesc">播放暂停形变按钮、切歌接力按钮与三键控制条。</p>
           </a>
 
-          <a class="card module-card" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/STAGE.md" data-i18n-href="modules.stageHref" target="_blank" rel="noopener noreferrer">
+          <a class="module-tile" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/STAGE.md" data-i18n-href="modules.stageHref" target="_blank" rel="noopener noreferrer">
             <div class="module-head">
               <code class="module-name">MelismaStage</code>
-              <span class="module-tag">CAMetalLayer</span>
+              <span class="module-arrow" aria-hidden="true">&#8599;</span>
             </div>
-            <p class="card-text" data-i18n="modules.stageDesc">将流动背景与逐字歌词合入同一块 Metal 画布与单条命令流，支持可配置背景帧步长（默认每两帧重绘一次）。</p>
-            <span class="card-link" data-i18n="modules.readGuide">阅读指南 &#8594;</span>
+            <p class="item-text" data-i18n="modules.stageDesc">将背景与歌词合入单块 Metal 画布与单条命令流绘制。</p>
           </a>
         </div>
       </div>
@@ -292,17 +298,14 @@
     <section class="section" id="install">
       <div class="container">
         <div class="section-head">
-          <h2 class="section-title" data-i18n="install.title">安装与运行边界</h2>
-          <p class="section-desc" data-i18n="install.desc">通过 Swift Package Manager 接入，支持 macOS 15+、iOS 18+ 与 iPadOS 18+，需 Swift 6.1+（Xcode 16.3+）。</p>
+          <h2 class="section-title" data-i18n="install.title">安装与说明</h2>
+          <p class="section-desc" data-i18n="install.desc">通过 Swift Package Manager 接入，需 Swift 6.1+（Xcode 16.3+）。</p>
         </div>
 
-        <div class="install-grid">
-          <div class="card install-card">
-            <div class="code-window">
-              <div class="code-bar">
-                <span class="code-filename">Package.swift</span>
-                <button type="button" class="copy-btn" id="copy-spm" data-i18n="install.copy">复制</button>
-              </div>
+        <div class="install-layout">
+          <div class="install-primary">
+            <div class="code-box">
+              <button type="button" class="copy-btn" id="copy-spm" data-i18n="install.copy">复制</button>
               <pre class="code-block"><code id="spm-snippet">dependencies: [
     .package(
         url: "https://github.com/kmgcc/melismakit.git",
@@ -311,31 +314,26 @@
 ]</code></pre>
             </div>
 
-            <p class="card-text install-hint" data-i18n="install.productHint">在目标中按需链接 MelismaKit、MelismaStage、MelismaFormats 等公开产物。</p>
-
-            <div class="install-links">
-              <a class="text-link" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md" data-i18n-href="install.gettingStartedHref" target="_blank" rel="noopener noreferrer" data-i18n="install.gettingStarted">快速开始与接入示例 &#8594;</a>
-              <a class="text-link" href="https://github.com/kmgcc/melismakit/blob/main/Examples/MelismaPlayground/README.md" data-i18n-href="install.playgroundHref" target="_blank" rel="noopener noreferrer" data-i18n="install.playground">打开 MelismaPlayground 交互示例 &#8594;</a>
+            <div class="inline-links">
+              <a class="accent-link" href="https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md" data-i18n-href="install.gettingStartedHref" target="_blank" rel="noopener noreferrer" data-i18n="install.gettingStarted">快速开始与接入示例 &#8599;</a>
+              <a class="accent-link" href="https://github.com/kmgcc/melismakit/blob/main/Examples/MelismaPlayground/README.md" data-i18n-href="install.playgroundHref" target="_blank" rel="noopener noreferrer" data-i18n="install.playground">MelismaPlayground 示例 &#8599;</a>
             </div>
           </div>
 
-          <div class="card limits-card">
-            <h3 class="card-title" data-i18n="install.limitsTitle">已知限制与硬件条件</h3>
-            <dl class="limits-list">
-              <div class="limit-item">
-                <dt data-i18n="install.limit1Term">Metal 渲染依赖</dt>
-                <dd data-i18n="install.limit1Desc">歌词与流动背景无 CPU 绘制回退，在无 Metal 设备的虚拟机中视图保持空白。纯格式解析可单独链接 MelismaFormats 或 MelismaModel。</dd>
-              </div>
-              <div class="limit-item">
-                <dt data-i18n="install.limit2Term">画布内 Plus Lighter 混色</dt>
-                <dd data-i18n="install.limit2Desc">MelismaStage 中读取背景像素的混色与自适应辉光需要 Apple GPU family 7（A14 / M1 及更新机型），模拟器和更早机型仅显示近似效果。</dd>
-              </div>
-              <div class="limit-item">
-                <dt data-i18n="install.limit3Term">API 兼容与维护节奏</dt>
-                <dd data-i18n="install.limit3Desc">1.x 遵循 SemVer 并以 Swift 源码兼容为目标。实际刷新率取决于设备与负载，当前为单人业余维护。</dd>
-              </div>
-            </dl>
-          </div>
+          <dl class="notes-list">
+            <div class="note-item">
+              <dt data-i18n="install.limit1Term">需要 Metal 环境</dt>
+              <dd data-i18n="install.limit1Desc">歌词与背景无 CPU 回退；纯格式解析可单独引入 MelismaFormats。</dd>
+            </div>
+            <div class="note-item">
+              <dt data-i18n="install.limit2Term">A14 / M1 以上支持完整混色</dt>
+              <dd data-i18n="install.limit2Desc">画布内 Plus Lighter 混色需 Apple GPU family 7，旧机型自动近似。</dd>
+            </div>
+            <div class="note-item">
+              <dt data-i18n="install.limit3Term">早期开发阶段</dt>
+              <dd data-i18n="install.limit3Desc">1.x 遵循 SemVer，持续维护中，欢迎反馈问题或参与贡献。</dd>
+            </div>
+          </dl>
         </div>
       </div>
     </section>
@@ -343,43 +341,33 @@
     <section class="section" id="projects">
       <div class="container">
         <div class="section-head">
-          <h2 class="section-title" data-i18n="projects.title">使用案例与相关项目</h2>
-          <p class="section-desc" data-i18n="projects.desc">如果你的应用接入了 MelismaKit，欢迎通过 Pull Request 或 Issue 补充项目信息与实际使用反馈。</p>
+          <h2 class="section-title" data-i18n="projects.title">使用案例</h2>
         </div>
 
         <div class="projects-grid">
-          <article class="card project-card">
-            <div class="project-head">
-              <h3 class="card-title">Muci</h3>
-              <span class="module-tag" data-i18n="projects.adopterTag">使用案例</span>
-            </div>
-            <p class="card-text" data-i18n="projects.muciDesc">面向 macOS 的原生本地音乐播放器，使用 MelismaKit 驱动逐字歌词、流动封面背景与播放控件。</p>
-            <div class="project-links">
-              <a class="text-link" href="https://player.kmgccc.cn" target="_blank" rel="noopener noreferrer" data-i18n="projects.website">网站 &#8594;</a>
-              <a class="text-link" href="https://github.com/kmgcc/Muci" target="_blank" rel="noopener noreferrer">GitHub &#8594;</a>
+          <article class="project-item">
+            <h3 class="item-title">Muci</h3>
+            <p class="item-text" data-i18n="projects.muciDesc">macOS 原生本地音乐播放器，使用 MelismaKit 驱动歌词、背景与播放控件。</p>
+            <div class="inline-links">
+              <a class="accent-link" href="https://player.kmgccc.cn" target="_blank" rel="noopener noreferrer" data-i18n="projects.website">网站 &#8599;</a>
+              <a class="accent-link" href="https://github.com/kmgcc/Muci" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
             </div>
           </article>
 
-          <article class="card project-card">
-            <div class="project-head">
-              <h3 class="card-title">MeloX</h3>
-              <span class="module-tag" data-i18n="projects.adopterTag">使用案例</span>
-            </div>
-            <p class="card-text" data-i18n="projects.meloxDesc">面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。</p>
-            <div class="project-links">
-              <a class="text-link" href="https://melox.luoxe.cn" target="_blank" rel="noopener noreferrer" data-i18n="projects.website">网站 &#8594;</a>
-              <a class="text-link" href="https://github.com/youshen2/MeloX" target="_blank" rel="noopener noreferrer">GitHub &#8594;</a>
+          <article class="project-item">
+            <h3 class="item-title">MeloX</h3>
+            <p class="item-text" data-i18n="projects.meloxDesc">iOS 与 macOS 第三方网易云音乐客户端，双端集成逐字歌词渲染。</p>
+            <div class="inline-links">
+              <a class="accent-link" href="https://melox.luoxe.cn" target="_blank" rel="noopener noreferrer" data-i18n="projects.website">网站 &#8599;</a>
+              <a class="accent-link" href="https://github.com/youshen2/MeloX" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
             </div>
           </article>
 
-          <article class="card project-card">
-            <div class="project-head">
-              <h3 class="card-title">apple-like-waves</h3>
-              <span class="module-tag" data-i18n="projects.relatedTag">相关项目</span>
-            </div>
-            <p class="card-text" data-i18n="projects.wavesDesc">参考 Apple 系统动效实现的音频频谱可视化组件，支持 Swift 与 Web，可与 MelismaKit 搭配使用。</p>
-            <div class="project-links">
-              <a class="text-link" href="https://github.com/kmgcc/apple-like-waves" target="_blank" rel="noopener noreferrer">GitHub &#8594;</a>
+          <article class="project-item">
+            <h3 class="item-title">apple-like-waves</h3>
+            <p class="item-text" data-i18n="projects.wavesDesc">音频频谱可视化组件，支持 Swift 与 Web，可与 MelismaKit 搭配使用。</p>
+            <div class="inline-links">
+              <a class="accent-link" href="https://github.com/kmgcc/apple-like-waves" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
             </div>
           </article>
         </div>
@@ -399,9 +387,9 @@
       </div>
 
       <div class="footer-meta">
-        <p class="footer-attribution">
+        <p>
           <span data-i18n="footer.amllPrefix">歌词排版、动效曲线与部分格式规则参考</span>
-          <a href="https://github.com/amll-dev/applemusic-like-lyrics" target="_blank" rel="noopener noreferrer">AMLL</a><span data-i18n="footer.amllMid">（</span><a href="https://github.com/Steve-xmh" target="_blank" rel="noopener noreferrer">@Steve-xmh</a><span data-i18n="footer.amllSuffix"> 与社区贡献者），并在 Apple 平台上以原生 Swift、Metal、Core Text 与 Core Animation 重新实现。</span>
+          <a href="https://github.com/amll-dev/applemusic-like-lyrics" target="_blank" rel="noopener noreferrer">AMLL</a><span data-i18n="footer.amllMid">（</span><a href="https://github.com/Steve-xmh" target="_blank" rel="noopener noreferrer">@Steve-xmh</a><span data-i18n="footer.amllSuffix"> 与社区贡献者），在 Apple 平台上以原生 Swift 与 Metal 重新实现。</span>
         </p>
 
         <div class="footer-license">
