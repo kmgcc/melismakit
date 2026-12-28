@@ -54,10 +54,10 @@ bash script/check_api_compatibility.sh
 
 发布由维护者执行，基于 `main` 上已审查并通过验证的提交：
 
-1. 完成功能或修复 PR，完成与改动范围匹配的本地和/或 CI 验证并在 PR 留下证据（正式版本优先双环境验证）；同步更新 `CHANGELOG.md`、`CHANGELOG.en.md`、相关中英文文档与示例。
-2. 将目标版本同时写入 `CHANGELOG.md` 与 `CHANGELOG.en.md`（均包含 `## [x.y.z] - YYYY-MM-DD` 和底部版本链接），运行 **Actions → CI → Run workflow**，填写版本号（也可在本地运行 `python3 script/check_release.py --version <version>` 与 `bash script/verify.sh release`）。手工 dispatch 会同时运行 macOS/iOS job 与 Release candidate：校验双语 CHANGELOG 与候选版本元数据，并执行 Release 构建、性能阈值门禁与确定性渲染冒烟，不会创建或移动任何标签。
+1. 完成功能或修复 PR，完成与改动范围匹配的本地和/或 CI 验证并在 PR 留下证据（正式版本优先双环境验证）；同步更新 `CHANGELOG.md`、`Documentation/en/CHANGELOG.md`、相关中英文文档与示例。
+2. 将目标版本同时写入 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md`（均包含 `## [x.y.z] - YYYY-MM-DD` 和底部版本链接），运行 **Actions → CI → Run workflow**，填写版本号（也可在本地运行 `python3 script/check_release.py --version <version>` 与 `bash script/verify.sh release`）。手工 dispatch 会同时运行 macOS/iOS job 与 Release candidate：校验双语 CHANGELOG 与候选版本元数据，并执行 Release 构建、性能阈值门禁与确定性渲染冒烟，不会创建或移动任何标签。
 3. 验证通过后，在 `main` 的同一提交上创建 annotated tag `vX.Y.Z`；预发布使用 `vX.Y.Z-rc.N`。标签不可移动、不可删除，标签推送会再次运行完整 CI 与 `Release candidate` 检查。
-4. 只有标签对应的验证通过后，才发布 GitHub Release；如果 GitHub Runner 等基础设施不可用，记录阻塞并以等价的本地验证完成，不得伪造 CI 结果。GitHub Release Notes 采用**中英双语**结构（分别直接整理自 `CHANGELOG.md` 与 `CHANGELOG.en.md` 的对应版本段落），并写明公开 API 影响、平台支持、验证结果和未验证边界。
+4. 只有标签对应的验证通过后，才发布 GitHub Release；如果 GitHub Runner 等基础设施不可用，记录阻塞并以等价的本地验证完成，不得伪造 CI 结果。GitHub Release Notes 采用**中英双语**结构（分别直接整理自 `CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md` 的对应版本段落），并写明公开 API 影响、平台支持、验证结果和未验证边界。
 5. 正式发布后的问题通过新版本修复，例如 `1.0.1` 或 `1.1.0`。`v1.0.0` 等已发布标签保持不动；候选版本失败时创建新的版本或 RC 标签。
 
 `main` 受 PR、线性历史、仅允许 Squash Merge、解决评审对话、禁止强推/删除和合并后自动删除开发分支的规则保护；必需审批数为 0，适配单维护者模式。本地验证与 CI 是可组合路径，分支保护不强制要求远程状态检查，但所需验证仍必须完成并留下证据。`v*` 标签受禁止更新、移动和删除的规则保护。

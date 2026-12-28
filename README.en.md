@@ -118,10 +118,10 @@ Installation, module guides, references, and complete integration examples are a
 | [Architecture](Documentation/en/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
 | [Performance & Benchmarks](Documentation/en/PERFORMANCE.md) | Frame budgets, benchmark methodology, and local regression checks |
 | [Testing Guide](Documentation/en/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
-| [Changelog](CHANGELOG.en.md) / [变更记录 (ZH)](CHANGELOG.md) | Release history and notable changes |
-| [Contributing](CONTRIBUTING.en.md) / [贡献指南 (ZH)](CONTRIBUTING.md) | Development setup, branches and PRs, testing, docs, and licensing (English & Chinese welcome) |
-| [Security Policy](SECURITY.en.md) | Supported versions and private vulnerability reporting |
-| [Code of Conduct](CODE_OF_CONDUCT.en.md) | Community expectations and reporting |
+| [Changelog](Documentation/en/CHANGELOG.md) / [变更记录 (ZH)](CHANGELOG.md) | Release history and notable changes |
+| [Contributing](CONTRIBUTING.md#contributing) | Development setup, branches and PRs, testing, docs, and licensing (bilingual, English & Chinese welcome) |
+| [Security Policy](SECURITY.md#security-policy) | Supported versions and private vulnerability reporting (bilingual) |
+| [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct) | Community expectations and reporting (bilingual) |
 | [API Stability & Release Policy](Documentation/en/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
 
 - **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.en.md) ([简体中文](Examples/MelismaPlayground/README.md)) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively. The UI is localized in English and Simplified Chinese and follows the system language by default.

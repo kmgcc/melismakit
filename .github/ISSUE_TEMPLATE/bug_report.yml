@@ -8,7 +8,7 @@ body:
       value: |
         欢迎使用**中文或英文**填写 / **English and Chinese are both welcome.**
 
-        请先查看[快速开始](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/GETTING_STARTED.md)）和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md)）。安全漏洞请勿在公开 Issue 中提交，请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)（[Security Policy](https://github.com/kmgcc/melismakit/blob/main/SECURITY.en.md)）私密报告。
+        请先查看[快速开始](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/GETTING_STARTED.md)）和[文档索引](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)（[English](https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md)）。安全漏洞请勿在公开 Issue 中提交，请按[安全策略](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md)（[Security Policy](https://github.com/kmgcc/melismakit/blob/main/SECURITY.md#security-policy)）私密报告。
 
   - type: dropdown
     id: module

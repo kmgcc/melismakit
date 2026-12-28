@@ -1,4 +1,4 @@
-[English](CHANGELOG.en.md) | [简体中文](CHANGELOG.md)
+[English](CHANGELOG.md) | [简体中文](../../CHANGELOG.md)
 
 # Changelog
 

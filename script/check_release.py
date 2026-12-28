@@ -77,8 +77,8 @@ def main() -> int:
         fail(f"{version} is not valid SemVer")
     if not changelog_has(ROOT / "CHANGELOG.md", version):
         fail(f"CHANGELOG.md has no dated section and link definition for [{version}]")
-    if not changelog_has(ROOT / "CHANGELOG.en.md", version):
-        fail(f"CHANGELOG.en.md has no dated section and link definition for [{version}]")
+    if not changelog_has(ROOT / "Documentation" / "en" / "CHANGELOG.md", version):
+        fail(f"Documentation/en/CHANGELOG.md has no dated section and link definition for [{version}]")
     if not (ROOT / "LICENSE").read_text(encoding="utf-8").startswith("                    GNU AFFERO GENERAL PUBLIC LICENSE"):
         fail("LICENSE is not the expected GNU AGPL v3 text")
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")

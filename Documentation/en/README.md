@@ -39,14 +39,14 @@ This index catalogs all public documentation for MelismaKit 1.x, organized by ge
 | [Performance & Benchmarks](PERFORMANCE.md) | Offscreen GPU & presentation timings, benchmark CLI, and local regression verification |
 | [Testing Guide](TESTING.md) | Unified macOS/iOS verification entry point, unit tests, deterministic render probes, benchmarks, and parity checks |
 | [API Stability & Release Policy](API_STABILITY.md) | Public API boundary, SemVer, deprecation lifecycle, bilingual release process, and Swift Package Index criteria |
-| [Contributing](../../CONTRIBUTING.en.md) | Development setup, verification gates, branching & commits, bilingual docs, and licensing |
+| [Contributing](../../CONTRIBUTING.md#contributing) | Development setup, verification gates, branching & commits, bilingual docs, and licensing |
 
 ## Releases & Licensing
 
 | Document | Contents |
 |---|---|
-| [Changelog](../../CHANGELOG.en.md) / [变更记录](../../CHANGELOG.md) | Release history, new features, fixes, and behavioral changes |
+| [Changelog](CHANGELOG.md) / [变更记录](../../CHANGELOG.md) | Release history, new features, fixes, and behavioral changes |
 | [License (LICENSE)](../../LICENSE) | Full GNU Affero General Public License v3.0 terms |
 | [Attribution & Notices (NOTICE)](../../NOTICE) | AMLL upstream provenance, modifications, and third-party notices |
-| [Security Policy](../../SECURITY.en.md) / [安全策略](../../SECURITY.md) | Supported versions, private vulnerability reporting, and scope |
-| [Code of Conduct](../../CODE_OF_CONDUCT.en.md) / [行为准则](../../CODE_OF_CONDUCT.md) | Community expectations and private reporting channel |
+| [Security Policy](../../SECURITY.md#security-policy) | Supported versions, private vulnerability reporting, and scope |
+| [Code of Conduct](../../CODE_OF_CONDUCT.md#code-of-conduct) | Community expectations and private reporting channel |
