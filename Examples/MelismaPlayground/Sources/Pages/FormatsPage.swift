@@ -21,18 +21,26 @@ private enum FormatsPipelinePreset: String, CaseIterable {
         }
     }
 
+    var localizedTitle: String {
+        switch self {
+        case .raw: return String(localized: "Raw")
+        case .standard: return String(localized: "Standard")
+        case .playback: return String(localized: "Playback")
+        }
+    }
+
     var hint: String {
         switch self {
-        case .raw: "仅解析，保留原始时间与内容。"
-        case .standard: "修复时间与结构，保留署名和原始分行。"
-        case .playback: "启用下方全部处理项，包括推断对唱和括号转伴唱。"
+        case .raw: String(localized: "仅解析，保留原始时间与内容。")
+        case .standard: String(localized: "修复时间与结构，保留署名和原始分行。")
+        case .playback: String(localized: "启用下方全部处理项，包括推断对唱和括号转伴唱。")
         }
     }
 }
 
 struct FormatsInput: Equatable, Sendable {
     var text = PlaygroundLyricSample.dirtyFormatSamples[0].content
-    var sourceTitle = PlaygroundLyricSample.dirtyFormatSamples[0].title
+    var sourceTitle = String(localized: String.LocalizationValue(PlaygroundLyricSample.dirtyFormatSamples[0].title))
     var config = FormatsPipelinePreset.playback.config
 }
 
@@ -64,7 +72,7 @@ struct FormatsPage: View {
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                     guard let decoded = LyricsTextDecoder.decode(try Data(contentsOf: url)) else {
-                        importError = "无法识别文件编码，已保留当前原文。"
+                        importError = String(localized: "无法识别文件编码，已保留当前原文。")
                         return
                     }
                     load(decoded, title: url.lastPathComponent)
@@ -124,7 +132,8 @@ struct FormatsPage: View {
             }
             Menu {
                 ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { _, sample in
-                    Button("[\(sample.format)] \(sample.title)") { load(sample.content, title: sample.title) }
+                    let sampleTitle = String(localized: String.LocalizationValue(sample.title))
+                    Button("[\(sample.format)] \(sampleTitle)") { load(sample.content, title: sampleTitle) }
                 }
             } label: {
                 Label(input.sourceTitle, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
@@ -133,7 +142,7 @@ struct FormatsPage: View {
             if let importError { Text(importError).foregroundStyle(.red).font(.caption) }
             FormatsSourceEditor(text: Binding(get: { input.text }, set: {
                 input.text = $0
-                input.sourceTitle = "自定义文本"
+                input.sourceTitle = String(localized: "自定义文本")
                 importError = nil
             }), highlights: showHighlights ? audit?.highlights(filter: filter) ?? [] : [])
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,7 +171,7 @@ struct FormatsPage: View {
             HStack {
                 Text("歌词处理").font(.headline)
                 Spacer()
-                if preset == nil { badge("自定义", .orange) }
+                if preset == nil { badge(String(localized: "自定义"), .orange) }
             }
             CapsuleSegmentedPicker(
                 options: FormatsPipelinePreset.allCases.map { Optional($0) },
@@ -170,10 +179,10 @@ struct FormatsPage: View {
                     if let choice = $0 { input.config = choice.config }
                 }),
                 horizontalPadding: 3, expandsToFill: true
-            ) { $0?.rawValue ?? "" }
+            ) { $0?.localizedTitle ?? "" }
             Text("网络歌词可能缺少结束时间、出现时间重叠，或不符合 TTML 规范，因此我们提供了以下处理选项。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text(preset?.hint ?? "已调整处理规则，点击上方预设可恢复。")
+            Text(preset?.hint ?? String(localized: "已调整处理规则，点击上方预设可恢复。"))
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -225,7 +234,7 @@ struct FormatsPage: View {
         .padding(12)
     }
 
-    private func pipelineToggle(_ title: String, _ binding: Binding<Bool>, _ info: String) -> some View {
+    private func pipelineToggle(_ title: LocalizedStringKey, _ binding: Binding<Bool>, _ info: LocalizedStringKey) -> some View {
         HStack(spacing: 4) {
             Toggle(title, isOn: binding).toggleStyle(.automatic).controlSize(.mini).font(.caption)
             ParameterInfoBadge(text: info)
@@ -239,16 +248,29 @@ struct FormatsPage: View {
             HStack {
                 Text("处理报告").fontWeight(.semibold)
                 Spacer()
-                Text("\(doc.groups.count) 组 · \(doc.effectiveTimingMode == .word ? "逐字" : "逐行")")
+                Text(
+                    doc.effectiveTimingMode == .word
+                        ? LocalizedStringKey("\(doc.groups.count) 组 · 逐字")
+                        : LocalizedStringKey("\(doc.groups.count) 组 · 逐行")
+                )
             }
             FlowLayout(spacing: 5, lineSpacing: 5) {
                 ForEach(FormatMark.allCases, id: \.self) { kind in
                     let count = audit.marks.values.filter { $0.contains(kind) }.count
                     if count > 0 {
+                        let chipLabel: String = {
+                            if kind == .offset {
+                                let seconds = String(format: "%.3g", abs(offset))
+                                return offset > 0
+                                    ? String(localized: "提前 \(seconds) s")
+                                    : String(localized: "延后 \(seconds) s")
+                            }
+                            return "\(kind.localizedTitle) \(count)"
+                        }()
                         Button {
                             filter = filter == kind ? nil : kind
                         } label: {
-                            Text(kind == .offset ? String(format: "%@ %.3g s", offset > 0 ? "提前" : "延后", abs(offset)) : "\(kind.rawValue) \(count)")
+                            Text(chipLabel)
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6).padding(.vertical, 4)
                                 .background(kind.color.opacity(filter == kind ? 0.45 : 0.2), in: Capsule())
@@ -278,16 +300,16 @@ struct FormatsPage: View {
                     .font(.caption2.monospaced())
                     .foregroundStyle(.blue)
                 if group.main.range.isOpen {
-                    badge("结束未知", .orange)
+                    badge(String(localized: "结束未知"), .orange)
                 }
                 if group.main.isEndEstimated {
-                    badge("估算结束", FormatMark.estimated.color)
+                    badge(String(localized: "估算结束"), FormatMark.estimated.color)
                 }
                 if group.main.isDuet {
-                    badge("对唱", .teal)
+                    badge(String(localized: "对唱"), .teal)
                 }
                 if group.main.isWordTimed {
-                    badge("\(group.main.words.count)词", .green)
+                    badge(String(localized: "\(group.main.words.count)词"), .green)
                 }
             }
             Text(group.main.text)
@@ -314,14 +336,14 @@ struct FormatsPage: View {
             Text("导出预览").font(.headline)
             CapsuleSegmentedPicker(options: [.ttml, .lrc, .lrcA2, nil],
                                    selection: $exportFormat, horizontalPadding: 3, expandsToFill: true) { format in
-                guard let format else { return "Lyrics" }
+                guard let format else { return String(localized: "Lyrics") }
                 return format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased()
             }
             if exportFormat == nil {
                 if let doc = audit?.result.document, !doc.groups.isEmpty {
                     FormatsLyricsPreview(document: doc)
                 } else {
-                    Text(parseErrorMessage ?? (audit == nil ? "正在解析…" : "处理后没有可播放的歌词"))
+                    Text(parseErrorMessage ?? (audit == nil ? String(localized: "正在解析…") : String(localized: "处理后没有可播放的歌词")))
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -408,7 +430,7 @@ struct FormatsPage: View {
     }
 
     private func formatOptional(_ value: Double?) -> String {
-        value.map { String(format: "%.2fs", $0) } ?? "未知"
+        value.map { String(format: "%.2fs", $0) } ?? String(localized: "未知")
     }
 }
 
@@ -445,7 +467,7 @@ private struct FormatsLyricsPreview: View {
                     Image(systemName: startHost == nil ? "play.fill" : "pause.fill").frame(width: 20)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(startHost == nil ? "播放" : "暂停")
+                .accessibilityLabel(startHost == nil ? LocalizedStringKey("播放") : LocalizedStringKey("暂停"))
                 Text(timestamp(position))
                 Slider(value: Binding(get: { position }, set: { seek($0, playing: startHost != nil) }),
                        in: 0...duration, onEditingChanged: { editing in

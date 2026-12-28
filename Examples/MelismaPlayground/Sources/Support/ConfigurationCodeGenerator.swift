@@ -17,13 +17,25 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .standard: return String(localized: "AM 移动端")
+        case .muciRef: return String(localized: "Muci 参考")
+        }
+    }
+
     var configuration: LyricsConfiguration {
         var config = LyricsConfiguration()
         switch self {
         case .standard:
             config.typography.fontFamily = " "
+            #if os(iOS)
+            config.typography.fontWeight = .css(700)
+            config.typography.secondaryFontWeight = .css(700)
+            #else
             config.typography.fontWeight = .css(600)
             config.typography.secondaryFontWeight = .css(500)
+            #endif
             config.layout.focusOffset = 120
             config.motion.exitFadeDelay = 0.05
             config.motion.exitBlurDelay = 0.05

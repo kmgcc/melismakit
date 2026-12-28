@@ -30,6 +30,7 @@
 		A10000160000000000000001 /* PlaygroundState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000160000000000000001 /* PlaygroundState.swift */; };
 		A10000170000000000000001 /* SongFolderLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000170000000000000001 /* SongFolderLoader.swift */; };
 		A10000230000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000230000000000000001 /* Assets.xcassets */; };
+		A10000240000000000000001 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A20000240000000000000001 /* Localizable.xcstrings */; };
 		A11000010000000000000001 /* MelismaModel in Frameworks */ = {isa = PBXBuildFile; productRef = A60000010000000000000001 /* MelismaModel */; };
 		A11000020000000000000001 /* MelismaKit in Frameworks */ = {isa = PBXBuildFile; productRef = A60000020000000000000001 /* MelismaKit */; };
 		A11000030000000000000001 /* MelismaFormats in Frameworks */ = {isa = PBXBuildFile; productRef = A60000030000000000000001 /* MelismaFormats */; };
@@ -62,6 +63,7 @@
 		A20000160000000000000001 /* PlaygroundState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundState.swift; sourceTree = "<group>"; };
 		A20000170000000000000001 /* SongFolderLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongFolderLoader.swift; sourceTree = "<group>"; };
 		A20000230000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+		A20000240000000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		A29000010000000000000001 /* MelismaPlayground.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MelismaPlayground.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -87,6 +89,7 @@
 			children = (
 				A40000010000000000000001 /* Sources */,
 				A20000230000000000000001 /* Assets.xcassets */,
+				A20000240000000000000001 /* Localizable.xcstrings */,
 				A40000020000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -204,6 +207,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				"zh-Hans",
 				Base,
 			);
 			mainGroup = A40000000000000000000001;
@@ -225,6 +229,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000230000000000000001 /* Assets.xcassets in Resources */,
+				A10000240000000000000001 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -215,13 +215,13 @@ struct PerformanceHUDView: View {
                 tint: frameTimeColor(s.gpuMilliseconds, warn: 2.0, hot: 4.16)
             )
             row("歌词绘制调用", "\(s.drawCalls)")
-            row("字形图集", formatBytes(s.glyphAtlasBytes) + " / \(s.glyphAtlasPages) 页")
+            row("字形图集", String(localized: "\(formatBytes(s.glyphAtlasBytes)) / \(s.glyphAtlasPages) 页"))
             row("字形缓存", formatBytes(s.glyphCacheBytes), tint: cacheColor)
             row("缓存未命中", "\(s.glyphCacheMisses)", tint: s.glyphCacheMisses > 200 ? .orange : .primary)
             row("排版次数", "\(s.layoutCount)")
             row("可见行 / 激活行", "\(s.visibleRows) / \(s.activeRows)")
             row("阶段", s.phase.rawValue, tint: s.phase == .outro ? .purple : .primary)
-            row("跟随", s.following ? "是" : "否", tint: s.following ? .green : .orange)
+            row("跟随", s.following ? String(localized: "是") : String(localized: "否"), tint: s.following ? .green : .orange)
             row("整体不透明度", String(format: "%.2f", s.contentOpacity))
 
             if config.effects.isBlurEnabled {
@@ -264,7 +264,7 @@ struct PerformanceHUDView: View {
         .modifier(PerformanceHUDGlass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
     }
 
-    private func row(_ label: String, _ value: String, tint: Color = .primary) -> some View {
+    private func row(_ label: LocalizedStringKey, _ value: String, tint: Color = .primary) -> some View {
         HStack(spacing: 8) {
             Text(label)
                 .font(.caption2)

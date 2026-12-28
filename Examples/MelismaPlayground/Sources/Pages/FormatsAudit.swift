@@ -11,6 +11,20 @@ enum FormatMark: String, CaseIterable, Sendable {
     case interlude = "留出间奏"
     case open = "结束未知"
     case offset = "时间偏移"
+
+    var localizedTitle: String {
+        switch self {
+        case .removed: return String(localized: "移除")
+        case .overlap: return String(localized: "修复重叠")
+        case .translation: return String(localized: "转为译文")
+        case .background: return String(localized: "伴唱")
+        case .duet: return String(localized: "对唱")
+        case .estimated: return String(localized: "估算结束")
+        case .interlude: return String(localized: "留出间奏")
+        case .open: return String(localized: "结束未知")
+        case .offset: return String(localized: "时间偏移")
+        }
+    }
 }
 
 struct FormatsAudit: Sendable {

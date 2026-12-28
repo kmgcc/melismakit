@@ -14,6 +14,17 @@ enum PlaygroundViewportPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .actual: return String(localized: "实际窗口")
+        case .iPhoneCompact: return String(localized: "iPhone 紧凑 (390×844)")
+        case .iPhoneLarge: return String(localized: "iPhone 大屏 (430×932)")
+        case .iPadLandscape: return String(localized: "iPad 横屏 (1194×834)")
+        case .desktopWide: return String(localized: "桌面宽屏 (1200×760)")
+        case .custom: return String(localized: "自定义")
+        }
+    }
+
     var fixedSize: CGSize? {
         switch self {
         case .actual, .custom: return nil

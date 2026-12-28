@@ -59,10 +59,10 @@ struct CapsuleSegmentedPicker<Selection: Hashable>: View {
 
 /// Labeled settings row with left title and right-aligned sliding capsule selector.
 struct CapsulePickerRow<Selection: Hashable>: View {
-    let title: String
+    let title: LocalizedStringKey
     let options: [Selection]
     @Binding var selection: Selection
-    var info: String? = nil
+    var info: LocalizedStringKey? = nil
     let optionTitle: (Selection) -> String
 
     var body: some View {
