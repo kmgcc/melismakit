@@ -39,7 +39,8 @@
 | [性能与基准](PERFORMANCE.md) | 离屏 GPU、窗口呈现耗时指标与本地回归测试方法 |
 | [测试指南](TESTING.md) | macOS 与 iOS 统一验证入口、单元测试、确定性渲染探针、基准工具与像素一致性校验 |
 | [API 稳定性与发布规范](API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 Swift Package Index 收录条件 |
-| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、测试门禁、分支与提交约定、文档和许可证责任 |
+| [公开路线图](ROADMAP.md) / [English](en/ROADMAP.md) | 近期维护重点、中期探索方向与非目标范围（不含未确定的发布日期） |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、首次贡献指引、代码审查清单、测试门禁、分支与提交约定、文档和许可证责任 |
 
 ## 版本与许可
 

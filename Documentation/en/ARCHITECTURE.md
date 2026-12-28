@@ -106,3 +106,14 @@ Regression suites (`BehaviorRegressionTests`, `TimelineTests`, `MotionTests`, `L
 - Sweep mask control points remain strictly monotonic in text space; minor backward jitter never reverses highlight progress.
 - Background vocals expand/collapse with bounce-free interpolation anchored to the transformed main line.
 - Smooth exit catch-up finishes within `catchUpMinimum...catchUpMaximum`; discrete mode skips catch-up and fades from its active state.
+
+## 7. Key Design Trade-offs and Evolution
+
+These architectural decisions explain why the current boundaries exist and what trade-offs they accept:
+
+- **Core Animation layer tree -> unified Metal pipeline (0.x -> 1.0)**: Early releases relied on `CALayer` hierarchies with `CIGaussianBlur` and `vImage` blur ladders, creating divergent macOS/iOS code paths and higher compositing cost at high resolution. 1.0 unified rendering onto `.r8Unorm` glyph atlas pages and one Metal pipeline shared across platforms, at the cost of having no CPU fallback when Metal is unavailable.
+- **Single-canvas stage (`MelismaStage`)**: Encoding `BackdropRenderPass` and lyrics into one `CAMetalLayer` and command buffer lets `backdropFrameStride` cut backdrop GPU cost and lets the fragment shader read live backdrop pixels on framebuffer-fetch GPUs (avoiding broken two-layer `Plus Lighter` blending on iOS). The trade-off is that arbitrary views cannot be inserted between the backdrop and lyrics.
+- **Non-observable `LyricsController`**: `LyricsController` intentionally does not conform to `ObservableObject` or `@Observable`. Clock updates flow straight into `LyricsView` without triggering parent SwiftUI invalidations.
+- **Pure Foundation models and format pipeline**: `MelismaModel` and `MelismaFormats` avoid UI, Metal, and media frameworks so CLI tools, extensions, and background importers can link them cleanly.
+- **Drawable and blur memory reductions (1.2)**: Lyrics output defaults to dithered 8-bit Display P3 drawables (while keeping 16-bit float internal blending and blur), and backdrop wide Gaussian blur moved from compute passes to two render passes to avoid resident driver buffers.
+- **Zero third-party dependencies and privacy boundary**: All six public products link Apple system frameworks only, make no network requests, avoid direct Required Reason APIs such as `ProcessInfo.systemUptime`, bundle `PrivacyInfo.xcprivacy`, and are checked automatically by `script/check-architecture.sh --strict`.

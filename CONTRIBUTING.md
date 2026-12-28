@@ -2,9 +2,20 @@
 
 # 贡献指南
 
-MelismaKit 是 **Native Music UI Toolkit for Apple Platforms**，面向 macOS 15+、iOS 18+ 与 iPadOS 18+，包含六个公开模块。
+MelismaKit 仍处于早期发展阶段，面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 提供六个公开模块。
 
-本仓库接受**中文或英文**的 Issue、讨论与 Pull Request，覆盖缺陷修复、测试补充、文档、性能、排版、渲染与动效。动手前先读 [AGENTS.md](AGENTS.md)、[API 稳定性与发布规范](Documentation/API_STABILITY.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+本仓库接受**中文或英文**的 Issue、讨论与 Pull Request，覆盖缺陷修复、测试补充、文档、性能、排版、渲染与动效，感谢每一位愿意反馈和帮忙改进的开发者。动手前先读 [AGENTS.md](AGENTS.md)、[API 稳定性与发布规范](Documentation/API_STABILITY.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+
+## 首次参与贡献
+
+如果是第一次向 MelismaKit 提交贡献，可以按下面的步骤上手：
+
+1. **挑选切入点**：可以先看带 `good first issue` 或 `help wanted` 标签的 Issue，也可以从文档纠错、示例改进，或为真实歌词样本补充合成测试用例入手。
+2. **Fork 并创建分支**：从最新 `main` 切出独立分支（如 `fix/lrc-empty-tag` 或 `docs/update-stage-guide`）。
+3. **本地运行最小检查**：改动完成后运行 `bash script/verify.sh macos`（仅改文档时可先跑 `python3 script/check_docs.py`）。
+4. **提交 PR**：按模板如实填写改动内容、验证命令与未覆盖边界即可，不需要自行把提交历史压成单条。
+
+如果不确定某个方案是否符合项目范围，先开一个 Issue 讨论可以省去返工。
 
 ## 范围与模块
 
@@ -74,14 +85,35 @@ bash script/verify.sh release # Release 严格构建、性能门禁与确定性�
 bash script/verify.sh all     # 完整本地验证
 ```
 
-不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。性能改动附同环境前后基准数据与复现命令；视觉改动附同输入的前后截图或录屏，并写明是否完成真机验收。
+不要为了通过检查而删除测试、弱化断言、关闭警告或跳过检查。触及 iOS/UIKit、共享排版、Metal、模糊、辉光或触控路径时，按 [测试指南](Documentation/TESTING.md) 运行模拟器测试。
+
+性能改动请附同环境前后基准数据与复现命令；视觉改动请附同输入的前后截图或录屏，并写明是否完成了真机验收。
+
+## 代码审查清单
+
+提交和审阅 PR 时，会重点检查以下几类问题：
+
+- **公开 API 与兼容性**：1.x 保持源码兼容，新增接口写清单位、默认值、线程约束与平台可用性，并同步更新 `.docc` 目录和 `Examples/ConsumerSmoke`。
+- **GPU 与 Metal 生命周期**：确认 drawable 回收、模糊纹理池上限、窗口隐藏/进后台暂停提交、`waitUntilIdle()` 与 `releaseRenderingResources()` 没有资源泄漏或后台提交风险。
+- **线程安全**：UI 视图状态严格留在 `@MainActor`，渲染队列消费不可变快照，异步解析响应 `Task.checkCancellation()`。
+- **渲染与排版性能**：播放期不触发 SwiftUI 父视图高频重绘，热路径不做同步 I/O 或多余离屏分配。
+- **歌词解析与时序正确性**：不破坏 `isOpen` / `isEndEstimated` 语义、重叠修复与多语种换行；解析器改动补充边界或模糊测试，确保畸形输入不会崩溃。
+- **隐私、依赖与供应链**：不引入第三方依赖或网络框架，不新增未声明的 Required Reason API，保持 `PrivacyInfo.xcprivacy` 与 `.github/workflows/` 的 commit SHA 锁定。
+
+## AI 辅助贡献
+
+可以使用 AI 编码工具协助开发，但提交的代码与人工编写的代码执行同一套质量门槛：
+
+- 提交者需要真正理解 PR 中的每一处改动、设计取舍与潜在边界条件；
+- 必须按范围完成本地验证并如实报告结果与未验证边界，不能把未验证的批量生成内容直接提 PR；
+- 不得为了通过检查而删除测试、弱化断言或绕过静态门禁。
 
 ## 文档与文案
 
 - 项目以中文为主要维护语言和默认入口，并长期同步维护英文文档（`README.en.md`、`Documentation/en/*.md`（含 `Documentation/en/CHANGELOG.md`）、`Examples/MelismaPlayground/README.en.md`，以及双语合编的 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`）。
 - 新增或修改公开功能、API、配置项或指南时，必须同步更新对应的中英文文档、`CHANGELOG.md` 与 `Documentation/en/CHANGELOG.md`，并确保公开 API 的英文 DocC 注释准确、易读。
 - 先改现有专题，再考虑新增文件；内部计划、审计流水和临时验证记录不要放进 `Documentation/`。
-- 对外描述只写已经实现并有验证依据的能力，不写未经验证的加速倍数或“始终 120 Hz”一类承诺。
+- 对外描述只写已经实现并有验证依据的能力，保持平实、自然的语气，不用未经验证的加速倍数、“始终 120 Hz”或夸张宣传词；已知限制和未验证边界如实写清。
 - 文档链接使用相对路径；改动后运行 `python3 script/check_docs.py`。Issue 表单和 PR 模板保持双语并覆盖六个公开模块。
 
 ## 许可证与归属
@@ -90,15 +122,26 @@ bash script/verify.sh all     # 完整本地验证
 
 ## 发布
 
-发布由维护者执行，步骤包括双语 CHANGELOG 元数据检查（`script/check_release.py`）、候选版本验证、annotated tag 与双语 GitHub Release。已发布标签不可移动；完整流程与 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
+发布由维护者执行，步骤包括双语 CHANGELOG 与隐私/SPI 元数据预检（`script/check_release.py --dry-run`）、候选版本验证、annotated tag（推荐 `git tag -s` 签名标签）与双语 GitHub Release。已发布标签不可移动；完整流程、失败处理与 Swift Package Index 条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
 
 ---
 
 # Contributing
 
-MelismaKit is a **Native Music UI Toolkit for Apple Platforms** targeting macOS 15+, iOS 18+, and iPadOS 18+, organized into six public library products.
+MelismaKit is still in its early stages, providing six public modules for macOS 15+, iOS 18+, and iPadOS 18+.
 
-Issues, discussions, and pull requests are welcome in **English or Chinese**. Bug fixes, tests, documentation improvements, performance work, and refinements to layout, rendering, and motion are all appreciated. Before you begin, please review [AGENTS.md](AGENTS.md), the [API Stability and Release Policy](Documentation/en/API_STABILITY.md), and the [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct).
+Issues, feedback, and pull requests are welcome in **English or Chinese**. Whether you are fixing a small bug, adding a parser edge-case test, clarifying documentation, or improving layout, Metal rendering, or motion, thank you for taking the time to help. Before starting, please read [AGENTS.md](AGENTS.md), the [API Stability and Release Policy](Documentation/en/API_STABILITY.md), and the [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct).
+
+## First-Time Contributors
+
+New to MelismaKit? Here is a straightforward way to start:
+
+1. **Pick a focused task**: Check issues labeled `good first issue` or `help wanted`, fix a doc inaccuracy, improve `MelismaPlayground`, or add a synthetic test case for a lyric parsing edge case.
+2. **Fork and branch**: Branch from the latest `main` (for example `fix/lrc-empty-tag` or `docs/clarify-stage-frame`).
+3. **Run local checks**: Run `bash script/verify.sh macos` (or `python3 script/check_docs.py` for doc-only edits).
+4. **Open a PR**: Fill out the PR template honestly with what you verified and any unverified boundaries. You do not need to squash commits yourself—maintainers squash-merge.
+
+If you are unsure whether an idea fits the library scope, opening an issue first helps avoid wasted effort.
 
 ## Scope and Products
 
@@ -163,6 +206,25 @@ bash script/verify.sh all     # Complete local verification
 ```
 
 Never delete tests, weaken assertions, suppress warnings, or skip checks to make verification pass.
+
+## Code Review Checklist
+
+Pull requests are reviewed with particular attention to:
+
+- **Public API & compatibility**: Source compatibility across 1.x, documented units/defaults/threading/platform behavior, updated `.docc` catalogs, and `Examples/ConsumerSmoke`.
+- **GPU & Metal lifecycle**: Drawable reclamation, blur pool caps, pausing work when hidden or backgrounded, `waitUntilIdle()`, and `releaseRenderingResources()` teardown.
+- **Thread safety**: `@MainActor` isolation for view state, immutable snapshots on the render queue, `Sendable` value models, and cooperative `Task.checkCancellation()`.
+- **Rendering & layout performance**: No high-frequency SwiftUI parent invalidations during playback, bounded viewport layout, and no blocking I/O or unnecessary offscreen allocations on frame hot paths.
+- **Lyric parsing & timing correctness**: Preserving `isOpen` / `isEndEstimated` semantics, overlap repair, multilingual wrapping, and crash-free handling of malformed inputs (with targeted or fuzz tests).
+- **Privacy, dependencies & supply chain**: Zero third-party dependencies or networking frameworks, no undeclared Required Reason APIs, accurate `PrivacyInfo.xcprivacy`, and commit-SHA-pinned workflow actions.
+
+## AI-Assisted Contributions
+
+AI coding tools are welcome, subject to the exact same bar as hand-written code:
+
+- The author must understand every changed line, design trade-off, and edge case;
+- All required local checks must be run and reported truthfully, including unverified boundaries—never submit unverified bulk-generated changes;
+- Never disable tests, loosen assertions, or bypass static checks to turn CI green.
 
 ## Documentation and Copy
 

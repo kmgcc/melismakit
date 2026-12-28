@@ -82,7 +82,7 @@ config.performance.fpsCap = 60
 | 浅色动态封面 / 明亮半透明背景 | `.plusDarker` | `palette = .light`；`isOpaqueSurface = false` | 深色墨水自然压暗背景，避免浅色底上 `.plusLighter` 泛白丢失对比度；须搭配深色墨水，亮色墨水在 `.plusDarker` 下几乎不可见 |
 | 纯色不透明卡片 / 常规窗口底色 | `.normal` | 按明暗选 `.dark` 或 `.light`；`isOpaqueSurface = true` | 关闭行级不透明度衰减，改由色板前景色透明度区分焦点层次，避免灰底叠灰 |
 
-> 默认保持 `surfaceBlendMode = .plusLighter` 是为歌词最常见的深色动态背景开箱即用；浅色或纯色场景由宿主按上表显式覆盖即可，无需改动默认配置。
+> 默认保持 `surfaceBlendMode = .plusLighter` 是为了适配歌词最常见的深色动态背景，无需额外配置即可直接显示；浅色或纯色场景由宿主按上表显式覆盖即可，无需改动默认配置。
 
 ##### 让 Plus Lighter 生效
 

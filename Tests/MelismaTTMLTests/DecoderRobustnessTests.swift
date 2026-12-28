@@ -330,4 +330,65 @@ final class DecoderRobustnessTests: XCTestCase {
         XCTAssertEqual(doc.groups.count, 1)
         XCTAssertTrue(doc.diagnostics.contains { $0.message.contains("legacy namespace") })
     }
+
+    func testDeterministicXMLMutationFuzzNeverCrashes() {
+        struct SplitMix64 {
+            var state: UInt64
+            mutating func next() -> UInt64 {
+                state &+= 0x9e3779b97f4a7c15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+                z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+                return z ^ (z >> 31)
+            }
+            mutating func nextInt(_ upperBound: Int) -> Int {
+                Int(next() % UInt64(upperBound))
+            }
+        }
+
+        let seedXML = tt("""
+        <div begin="0s" end="10s">
+          <p begin="0s" end="4s" ttm:agent="a">
+            <span begin="0s" end="2s">Hello </span><span begin="2s" end="4s">world</span>
+            <span ttm:role="x-bg"><span begin="1s" end="3s">(echo)</span></span>
+            <span ttm:role="x-translation" xml:lang="zh-Hans">你好世界</span>
+          </p>
+        </div>
+        """, dur: "10s")
+        let baseBytes = Array(seedXML.utf8)
+
+        var rng = SplitMix64(state: 0x5454_4D4C_4655_5A5A)
+        let strictDecoder = TTMLDecoder(options: TTMLDecoderOptions(maximumInputBytes: 64 * 1024, maximumElementDepth: 32))
+
+        // 1. Deep nesting beyond limit must cleanly reject without stack overflow.
+        let deepOpen = String(repeating: "<div>", count: 40)
+        let deepClose = String(repeating: "</div>", count: 40)
+        XCTAssertThrowsError(try strictDecoder.decode(Data(tt("\(deepOpen)<p begin=\"0s\" end=\"1s\">x</p>\(deepClose)").utf8)))
+
+        // 2. Byte-level mutations, truncations, and random insertions on valid TTML.
+        for _ in 0..<200 {
+            var mutated = baseBytes
+            let ops = 1 + rng.nextInt(6)
+            for _ in 0..<ops {
+                guard !mutated.isEmpty else { break }
+                let idx = rng.nextInt(mutated.count)
+                switch rng.nextInt(4) {
+                case 0:
+                    mutated[idx] = UInt8(truncatingIfNeeded: rng.next())
+                case 1:
+                    mutated.remove(at: idx)
+                case 2:
+                    mutated.insert(UInt8(truncatingIfNeeded: rng.next()), at: idx)
+                default:
+                    let cut = 1 + rng.nextInt(mutated.count)
+                    mutated = Array(mutated.prefix(cut))
+                }
+            }
+            if let doc = try? strictDecoder.decode(Data(mutated)) {
+                for group in doc.groups {
+                    XCTAssertTrue(group.main.range.start.isFinite)
+                }
+            }
+        }
+    }
 }

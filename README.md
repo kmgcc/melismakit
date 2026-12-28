@@ -15,13 +15,15 @@
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库。将 Apple Music 风格的逐字歌词动效、封面驱动的流动渐变背景、带物理弹簧手感的播放控件，以及 8 种歌词格式的解析与转换接入你的应用。
+> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库，提供逐字歌词渲染、封面流动渐变背景、弹簧动效播放控件，以及 8 种歌词格式的解析与转换。
 >
-> 基于 Core Text、Metal 与 Core Animation 原生构建，渲染节奏跟随显示刷新率，在支持的设备上最高为 120 Hz ProMotion；六个公开模块按需组合，提供可用的默认视图和可配置的细节。
+> 基于 Core Text、Metal 与 Core Animation 原生构建，渲染节奏跟随显示刷新率（在支持的设备上最高 120 Hz ProMotion）。六个公开模块可按需单独链接，零第三方包依赖，不发起网络请求。
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="MelismaKit 两首曲目的并排动态播放预览，展示逐字扫亮、对唱分列、中文翻译、流动背景与景深模糊">
 </p>
+
+MelismaKit 仍处于早期发展阶段。我们希望通过持续维护和改进，让它成为一个可靠、易用的原生音乐界面组件库。目前仍有许多值得完善的地方，欢迎分享使用体验、提出问题或参与贡献。感谢每一位关注和帮助 MelismaKit 成长的人。
 
 ## 核心亮点
 
@@ -31,7 +33,7 @@
 
 - 支持平滑逐字扫亮与离散高亮、长音节上浮缩放与辉光、伴唱独立展开收缩、间奏三点呼吸指示。
 - 支持对唱左右分列、多语种翻译副行、日文 Ruby 注音、逐字对齐罗马音、RTL 文本及独立拉丁/CJK 字体字重。
-- 同时提供 SwiftUI 声明式 / 控制器双入口，以及原生 AppKit / UIKit 视图与系统级滚动手势体验。
+- 同时提供 SwiftUI 声明式 / 控制器双入口，以及原生 AppKit / UIKit 视图与原生滚动回弹体验。
 
 | | |
 | :---: | :---: |
@@ -42,7 +44,7 @@
 
 ### 流动封面背景
 
-基于 Metal 流体网格与降采样高斯模糊的封面背景引擎，从专辑封面提取主色调并呈现丝绸般的流动光影。
+基于 Metal 流体网格与降采样高斯模糊的封面背景引擎，从专辑封面提取主色调并生成柔和流动的渐变光影。
 
 - 支持封面切换淡入淡出与感知色域调节，帮助明亮封面上的前景文字保持可读。
 - 支持四频段音乐能量实时律动；暂停且过渡结束后停止渲染循环。
@@ -94,10 +96,21 @@ dependencies: [
 
 ## 平台支持与 API 稳定性
 
-- 支持 macOS 15+、iOS 18+ 与 iPadOS 18+；工具链要求 Swift 6.1+（Xcode 16.3+）。
-- 1.x 以 Swift 源码兼容为目标，遵循 SemVer；破坏性变更只进入下一个主版本，已发布标签不移动。
-- 歌词与背景渲染需要 Metal，实际刷新率取决于设备、系统与渲染负载；CI 和模拟器不能替代真机 120 Hz 验收。
-- 公开 API 范围、废弃流程、发布步骤与 Swift Package Index 收录条件见 [API 稳定性与发布规范](Documentation/API_STABILITY.md)。
+| 项目 | 说明 |
+|---|---|
+| 支持平台 | macOS 15+、iOS 18+、iPadOS 18+ |
+| 开发工具链 | Swift 6.1+（Xcode 16.3+） |
+| 图形与系统框架 | 歌词与背景需 Metal；播控需 Core Animation；模型与格式解析仅依赖 Foundation |
+| 第三方依赖 | 零外部包依赖，仅链接 Apple 系统框架 |
+| 隐私与权限 | 不发起网络请求、不采集遥测、不请求系统权限；六个公开模块均附带 `PrivacyInfo.xcprivacy` |
+| API 兼容策略 | 1.x 目标为 Swift 源码兼容并遵循 SemVer；破坏性变更只进入下一个主版本，已发布标签不移动 |
+
+### 当前状态与已知限制
+
+- **Metal 依赖**：歌词与流动背景没有 CPU 绘制回退，在无 Metal 设备的虚拟机或无头环境中视图保持空白；纯歌词解析可单独链接 `MelismaFormats` 或 `MelismaModel`。
+- **显示空间混色硬件条件**：在 `MelismaStage` 中读取背景像素的混色（如 `Plus Lighter`）与自适应辉光需要 Apple GPU family 7（A14 / M1 及更新机型）；模拟器和更早机型仅显示近似效果。
+- **iOS 滚动期调整 `lyricsFrame`**：在 1.2.x 中，iOS 上滚动期间改变 `MelismaStage` 的 `lyricsFrame` 宽高会中断拖动或惯性滚动；控制栏收起或展开时建议保持 `lyricsFrame` 不变。
+- **验证与维护节奏**：实际刷新率取决于设备、系统与渲染负载，CI 和模拟器不能替代真机 120 Hz 验收。当前为单人业余维护，问题修复与演进方向见[公开路线图](Documentation/ROADMAP.md)，API 边界与发布步骤见[API 稳定性与发布规范](Documentation/API_STABILITY.md)。
 
 ## 文档与示例
 
@@ -123,6 +136,7 @@ dependencies: [
 | [安全策略](SECURITY.md) | 支持版本与私密漏洞报告（中英双语） |
 | [行为准则](CODE_OF_CONDUCT.md) | 社区协作与举报方式（中英双语） |
 | [API 稳定性与发布规范](Documentation/API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 SPI 收录条件 |
+| [公开路线图](Documentation/ROADMAP.md) / [English](Documentation/en/ROADMAP.md) | 近期维护重点、中期探索方向与非目标范围（不含未确定的发布日期） |
 
 - **交互式示例工程**：打开 [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md)（[English](Examples/MelismaPlayground/README.en.md)）中的 `MelismaPlayground.xcodeproj`，可在 macOS / iOS / iPadOS 上预览各模块并实时调参，界面提供简体中文与英文并随系统语言切换。
 
@@ -131,7 +145,7 @@ dependencies: [
 - **[Muci](https://player.kmgccc.cn)**（[GitHub](https://github.com/kmgcc/Muci)）：面向 macOS 的原生本地音乐播放器，使用 MelismaKit 驱动逐字歌词、流动封面背景与播放控件。
 - **[MeloX](https://melox.luoxe.cn)**（[GitHub](https://github.com/youshen2/MeloX)）：面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。
 
-如果你的开源或商业应用使用了 MelismaKit，欢迎通过 Pull Request 或 Issue 提交项目名称、链接与使用说明。
+如果你的应用接入了 MelismaKit，欢迎通过 Pull Request 或 Issue 补充项目名称、链接与使用场景；实际接入中遇到的边界问题也能帮助我们更早发现并修复缺陷。
 
 ## 相关项目
 
