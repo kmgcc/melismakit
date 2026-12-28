@@ -6,7 +6,7 @@ Cross-platform SwiftUI visual tuning and verification app (macOS 15+, iOS 18+, i
 
 ## Localization
 
-MelismaPlayground uses an Apple native String Catalog (`Resources/Localizable.xcstrings`) with complete **English** and **Simplified Chinese** UI localization, following the system language automatically (including choosing a matching built-in default sample track).
+MelismaPlayground uses an Apple native String Catalog (`Resources/Localizable.xcstrings`) with English and Simplified Chinese strings, following the system language and choosing a matching built-in sample track.
 
 To preview a specific language during debugging, add one of the following under **Run -> Arguments -> Arguments Passed On Launch** in Xcode:
 
@@ -16,7 +16,7 @@ To preview a specific language during debugging, add one of the following under 
 ## Pages
 
 1. **Lyrics** — Real-time `LyricsConfiguration` 8-group inspector (covering every public property), candidate preset comparison, save/import/export JSON, diff-only Swift code generation, viewport size simulator, whole-surface compositing mode picker (`Normal` / `Plus Lighter` / `Plus Darker` / transparent), row context menu with built-in translation / romanization toggles, local lyric/audio/artwork import, and an outro verification group (quick jumps, dynamic `mediaDuration`, live outro state).
-2. **Formats** — Multi-format auto-detection (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`), interactive Repair/Clean pipeline toggles, `isOpen` / `isEndEstimated` audit inspector, lossless/lossy export diagnostics, and one-click live handoff into the Lyrics page.
+2. **Formats** — Multi-format auto-detection (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`), interactive Repair/Clean pipeline toggles, `isOpen` / `isEndEstimated` audit inspector, lossless/lossy export diagnostics, and direct handoff into the Lyrics page.
 3. **Controls** — `TransportControls`, `PlayPauseButton`, and `SkipButton` interactive stage with `ControlMetrics`, `ControlBlendMode`, tint colors, external feedback triggers, Reduce Motion override, 100 ms rapid-reversal test, and 80 ms main-thread hitch simulator.
 4. **Background** — Live `MelismaBackdropView` parameter grading, 4 curated contrast/readability cover presets (including pure white), local cover import, and 4-band `BackdropAudioEnergy` testing. Live band energy reaches the backdrop through `audioEnergyProvider`, which the view samples on every rendered frame.
 5. **Now Playing** — Full integrated player combining `MelismaStage` single-canvas backdrop + lyrics (or standalone `LyricsPlayer(controller:)`), `TransportControls`, live lyrics inspector, long-press lyric preview, and `onOutroStateChange` outro presentation.

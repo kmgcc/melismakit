@@ -134,7 +134,7 @@ final class TransportBarController: NSViewController {
 
 ### Sizing Presets and Custom Geometry
 
-`ControlMetrics` decouples interactive hit area (`hitSize`) from symbol stage (`playSymbolSize`, `skipSymbolSize`); `masksToBounds` is `false` so skip arrows can exceed `hitSize` cleanly:
+`ControlMetrics` decouples interactive hit area (`hitSize`) from symbol stage (`playSymbolSize`, `skipSymbolSize`); `masksToBounds` is `false` so skip arrows can extend past `hitSize` without clipping:
 
 ```swift
 let standardConfig = ControlConfiguration.standard
@@ -259,7 +259,7 @@ Tune spring timing proportionally with `ControlMotionConfiguration.tuned(playPau
 ## Render Server Execution and Reconciliation
 
 - **Single-transaction handoff**: Exit and delayed enter animations commit in one `CATransaction` so the Core Animation Render Server keeps animating smoothly even if audio session startup briefly stalls the main thread.
-- **120 Hz pre-sampled skip relay**: Three `CAShapeLayer`s (`standby`, `gliding`, `exiting`) animate via 120 Hz spring-sampled `path` and `opacity` keyframes whose endpoints coincide seamlessly during rapid tapping.
+- **120 Hz pre-sampled skip relay**: Three `CAShapeLayer`s (`standby`, `gliding`, `exiting`) animate via 120 Hz spring-sampled `path` and `opacity` keyframes whose endpoints align without visual jumps during rapid tapping.
 - **Optimistic tap + reconciliation**: Local taps switch optimistically inside a protection window; if the host never confirms the new `isPlaying` state (for example, stream failure), the button crossfades back to external truth after settling. Set `actionCommitDelay = 0` when synchronous callback timing is required (such as unit tests).
 - **Automatic cleanup**: Window detach, `isEnabled = false`, macOS key-window resignation, and SwiftUI dismantle automatically cancel active presses and pending callbacks.
 
