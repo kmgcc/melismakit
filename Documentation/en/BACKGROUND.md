@@ -74,7 +74,7 @@ If a parent view refreshes frequently, pre-cache a `CGImage` and use `artwork: C
 
 1. Initial mount displays the artwork immediately without a transition.
 2. Subsequent artwork updates crossfade with an ease-out cubic curve over `configuration.crossfadeDuration` (default `0.8 s`). Set `<= 0.001` or call `FluidBackdropView.setArtwork(_:animated: false)` for an instant cut.
-3. Passing `nil` (or failing upload) crossfades cleanly to a procedurally generated `64x64` deep-slate dual-glow fallback texture.
+3. Passing `nil` (or failing upload) crossfades to a procedurally generated `64x64` deep-slate dual-glow fallback texture.
 4. Artwork with alpha channels composites over opaque `RGB(0.04, 0.05, 0.08)` before upload to avoid transparent edge artifacts.
 
 ### Color Grading and Motion Tuning

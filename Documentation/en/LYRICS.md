@@ -430,7 +430,7 @@ To leave the previous line in place and push following lines down, set `focusesI
 
 ### Asymmetric Top and Bottom Edge Fades
 
-By default, lyrics fade cleanly to transparent over the top `8%` (`topEdgeFadeFraction = 0.08`) and bottom `14%` (`bottomEdgeFadeFraction = 0.14`) of the viewport, each clamped to `0...0.5` and anchored to the viewport rather than scrolling content.
+By default, lyrics fade to transparent over the top `8%` (`topEdgeFadeFraction = 0.08`) and bottom `14%` (`bottomEdgeFadeFraction = 0.14`) of the viewport, each clamped to `0...0.5` and anchored to the viewport rather than scrolling content.
 
 If your host applies an outer gradient `.mask`, set both to `0` to avoid double-fading:
 
@@ -582,7 +582,7 @@ If continuous per-frame updates are unavoidable, growth allocates in 256-pixel s
 <a id="compact-drawable"></a>
 ### Compact Drawable
 
-`prefersCompactDrawable` defaults to `true`, allocating a 4-byte-per-pixel `.bgra8Unorm` (Display P3) drawable instead of 8-byte `.rgba16Float`, halving drawable memory and compositing cleanly with `visibleCanvasRect`:
+`prefersCompactDrawable` defaults to `true`, allocating a 4-byte-per-pixel `.bgra8Unorm` (Display P3) drawable instead of 8-byte `.rgba16Float`, halving drawable memory and combining with `visibleCanvasRect`:
 
 ```swift
 lyricsView.prefersCompactDrawable = false // Opt into 16-bit float output
