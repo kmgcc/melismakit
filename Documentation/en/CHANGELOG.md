@@ -6,6 +6,10 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed an entry-point conflict on macOS and a missing entry point on iOS when Xcode builds the internal `MelismaKitParity` tool as part of the whole package. The six public libraries are unchanged.
+
 ## [1.3.0] - 2026-12-28
 
 ### Added

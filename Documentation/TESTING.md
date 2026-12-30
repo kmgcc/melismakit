@@ -29,6 +29,8 @@ bash script/verify.sh release  # Release 严格构建、性能门禁与确定性
 bash script/verify.sh all      # 完整本地验证
 ```
 
+macOS 与 iOS 模式还会用 Xcode 构建整包方案 `MelismaKit-Package`，和 Swift Package Index 使用同一方案。它会链接内部命令行工具；只构建公开库无法覆盖这一步。
+
 验证报告默认写入 `.local/verify/<mode>-<commit>-<时间>/report.md`，记录实际验证的 Commit SHA、macOS/Xcode/Swift 工具链与目标平台、执行命令、测试数量/失败/跳过项、未覆盖范围以及日志和产物路径。可通过 `VERIFY_LOG_DIR` 修改目录，或用 `--report PATH` 指定报告。报告不提交到仓库；PR 中填写等价摘要。
 
 日常开发可按改动范围选择本地、远程或组合验证。正式发布、重大架构重构与公共 API 变更优先考虑本地和 CI 双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付；未覆盖的验证范围必须明确写出。以下单项命令用于定向调试，统一入口会调用同一套底层检查。

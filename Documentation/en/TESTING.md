@@ -29,6 +29,8 @@ bash script/verify.sh release  # Release strict build, benchmark gate, determini
 bash script/verify.sh all      # Complete local verification
 ```
 
+Both modes also build the Xcode `MelismaKit-Package` scheme used by the Swift Package Index. It links the internal executables as well as the public libraries, catching failures that individual library builds miss.
+
 Reports are written to `.local/verify/<mode>-<commit>-<timestamp>/report.md` (untracked; summarize in PR descriptions) recording Commit SHA, OS/Xcode/Swift toolchain, target platform, commands, test counts/failures/skips, uncovered scope, and artifact paths. Override with `VERIFY_LOG_DIR` or `--report PATH`.
 
 ### macOS Individual Commands (SwiftPM)
