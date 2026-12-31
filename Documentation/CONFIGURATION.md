@@ -148,6 +148,10 @@ config.performance.fpsCap = 60
 
 ### 间奏布局
 
+可用 `configuration.resolvedFocusLineY(for: viewportHeight)` 绘制与渲染器一致的焦点线。传入缩放前的歌词视口高度（pt）；结果允许在视口外。顶部、中线和底部指歌词组的布局边界，包括上下留白、换行、译文与展开的伴唱，不是主歌词字形的墨迹边界。手动滚动或弹簧运动时，显示位置可暂时偏离这条目标线。
+
+停在长前奏开头时，只要三点尚未开始淡入，第一组歌词就对齐焦点线。开始播放后为三点预留空间；暂停在已可见的三点上会保留间距，曲中间奏的占位规则不变。
+
 Playground 的「动效与弹簧 → 间奏布局」使用三段式胶囊选择器。点按选项即可同时更新两项配置。
 
 | 档位 | `focusesInterludeSlot` | `compactsInterludeSlot` | 效果 |

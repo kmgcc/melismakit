@@ -8,6 +8,7 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ### Fixed
 
+- Pausing at the start of a long intro no longer lets invisible dots push the first lyric off the focus guide. The Playground and renderer share `resolvedFocusLineY(for:)`; an offscreen guide no longer appears pinned to the edge.
 - Fixed an entry-point conflict on macOS and a missing entry point on iOS when Xcode builds the internal `MelismaKitParity` tool as part of the whole package. The six public libraries are unchanged.
 
 ## [1.3.0] - 2026-12-28

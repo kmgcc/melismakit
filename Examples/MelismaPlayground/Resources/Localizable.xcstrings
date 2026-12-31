@@ -1714,19 +1714,19 @@
         }
       }
     },
-    "决定当前行的顶部、中线或底部对齐到焦点线。": {
+    "将歌词组（含留白、译文和伴唱）的顶部、中线或底部对齐到焦点线；间奏时由间奏占位跟随。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aligns the active line's top, center, or bottom edge to the focus line."
+            "value": "Aligns the top, center, or bottom of the lyric group, including padding, translations and backing vocals. During a focused interlude, the marker slot takes its place."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "决定当前行的顶部、中线或底部对齐到焦点线。"
+            "value": "将歌词组（含留白、译文和伴唱）的顶部、中线或底部对齐到焦点线；间奏时由间奏占位跟随。"
           }
         }
       }

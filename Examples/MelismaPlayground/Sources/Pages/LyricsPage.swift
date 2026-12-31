@@ -214,13 +214,12 @@ struct LyricsPage: View {
     private var focusGuideOverlay: some View {
         GeometryReader { proxy in
             let layout = state.lyricsConfiguration.layout
-            let pos = (layout.focusPosition?.isFinite == true)
-                ? min(1, max(0, layout.focusPosition!))
-                : 0.32
-            let offset = layout.focusOffset.isFinite ? layout.focusOffset : 0
-            // Matches `LyricsView.swift` focus origin: `bounds.height * focusPosition - focusOffset`
-            let rawY = Double(proxy.size.height) * pos - offset
-            let clampedY = min(Double(proxy.size.height) - 1, max(1, rawY))
+            let offset = layout.focusOffset.isFinite ? layout.focusOffset : LyricsConfiguration.Layout().focusOffset
+            // Both the Metal stage and plain surface use this logical (unscaled) viewport.
+            let guideY = state.lyricsConfiguration.resolvedFocusLineY(for: proxy.size.height)
+            let isOnscreen = (0...Double(proxy.size.height)).contains(guideY)
+            let preferredLabelY = guideY > 36 ? guideY - 16 : guideY + 16
+            let labelY = min(max(16, proxy.size.height - 16), max(16, preferredLabelY))
             let anchorText: String = {
                 switch layout.focusAnchor {
                 case .top: return String(localized: "顶部对齐")
@@ -229,32 +228,36 @@ struct LyricsPage: View {
                 }
             }()
             let offsetLabel = abs(offset) >= 0.5
-                ? " (\(offset > 0 ? "+" : "")\(Int(offset.rounded())) pt)"
+                ? " (\(offset.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0)))) pt)"
                 : ""
             let isLight = stageColorScheme == .light
             let lineColor = isLight ? Color.black.opacity(0.62) : Color.white.opacity(0.78)
             let pillFill = isLight ? Color.black.opacity(0.76) : Color.black.opacity(0.56)
 
             ZStack(alignment: .topLeading) {
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: clampedY))
-                    path.addLine(to: CGPoint(x: proxy.size.width, y: clampedY))
+                if isOnscreen {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: guideY))
+                        path.addLine(to: CGPoint(x: proxy.size.width, y: guideY))
+                    }
+                    .stroke(lineColor, style: StrokeStyle(lineWidth: 1.25, dash: [6, 5]))
                 }
-                .stroke(
-                    lineColor,
-                    style: StrokeStyle(lineWidth: 1.25, dash: [6, 5])
-                )
 
-                Text("焦点线 \(anchorText)\(offsetLabel)")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(pillFill, in: Capsule())
-                    .position(
-                        x: proxy.size.width - 96,
-                        y: clampedY > 36 ? clampedY - 16 : clampedY + 16
-                    )
+                HStack(spacing: 4) {
+                    if !isOnscreen {
+                        Image(systemName: guideY < 0 ? "arrow.up" : "arrow.down")
+                    }
+                    Text("焦点线 \(anchorText)\(offsetLabel)")
+                }
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(pillFill, in: Capsule())
+                .position(
+                    x: proxy.size.width - 96,
+                    y: labelY
+                )
             }
         }
         .opacity(state.isFocusGuideVisible ? 1 : 0)

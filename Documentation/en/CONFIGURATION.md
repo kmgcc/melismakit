@@ -148,6 +148,10 @@ Type: `LyricsConfiguration.Motion`. System Reduce Motion automatically disables 
 
 ### Interlude Layout
 
+Use `configuration.resolvedFocusLineY(for: viewportHeight)` to draw the same focus guide as the renderer. Pass the lyric viewport height in unscaled points; the result may be offscreen. Top, center and bottom refer to the lyric group’s layout bounds, including padding, wrapped lines, translations and expanded backing vocals, not the primary glyphs’ ink. Manual browsing and spring transitions may temporarily move the presentation away from the target.
+
+When paused at the start of a long intro, the first group stays on the guide until the dots begin to fade in. Playback reserves space for the dots; pausing once they are visible preserves that space. Mid-song interlude slots are unchanged.
+
 In MelismaPlayground, **Motion & Springs -> Interlude Layout** presents a three-segment capsule updating both flags together:
 
 | Mode | `focusesInterludeSlot` | `compactsInterludeSlot` | Visual Effect |
