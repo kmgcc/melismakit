@@ -1,4 +1,5 @@
 import Foundation
+import MelismaFormats
 
 /// A single local song bundle discovered inside a user-selected test songs folder.
 ///
@@ -8,7 +9,7 @@ import Foundation
 ///   <SongSubfolder>/
 ///     audio.mp3 (or .m4a / .flac / .wav / .aac)
 ///     cover.jpg (or .png / .webp / .heic)
-///     lyrics.ttml (or .lrc / .yrc / .qrc / .lys / .lyl / .lqe)
+///     lyrics.ttml (or .lrc / .yrc / .qrc / .lys / .lyl / .lqe / .krc / .spl / .srt / .vtt)
 /// ```
 struct PlaygroundSongFolderItem: Identifiable, Hashable {
     let id: String
@@ -41,8 +42,18 @@ enum PlaygroundSongFolderLoader {
         "jpg", "jpeg", "png", "webp", "heic", "tiff",
     ]
     private static let lyricPriority: [String] = [
-        "ttml", "xml", "lrc", "yrc", "qrc", "lys", "lyl", "lqe",
+        "ttml", "xml", "lrc", "yrc", "qrc", "lys", "lyl", "lqe", "krc", "spl", "srt", "vtt",
     ]
+
+    // A line-only KRC is indistinguishable from Lyricify Lines, and SPL intentionally overlaps LRC.
+    // Only these ambiguous profiles need a hint; preserve content detection for all legacy imports.
+    static func lyricHint(for url: URL) -> LyricsFormat? {
+        switch url.pathExtension.lowercased() {
+        case "spl": .spl
+        case "krc": .krc
+        default: nil
+        }
+    }
 
     static func scan(rootURL: URL) -> [PlaygroundSongFolderItem] {
         let fm = FileManager.default

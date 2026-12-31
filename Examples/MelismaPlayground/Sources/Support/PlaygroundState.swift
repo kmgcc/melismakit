@@ -281,11 +281,15 @@ final class PlaygroundState {
         var loadedDoc: LyricsDocument?
         if let lyricsURL = item.lyricsURL {
             do {
-                let data = try Data(contentsOf: lyricsURL)
-                if let result = try? LyricsPipeline(.standard).process(data) {
+                let data = try Data(contentsOf: lyricsURL, options: .mappedIfSafe)
+                var config = LyricsPipelineConfiguration.standard
+                config.parse.format = PlaygroundSongFolderLoader.lyricHint(for: lyricsURL)
+                if let result = try? LyricsPipeline(config).process(data) {
                     loadedDoc = result.document
                 } else {
-                    loadedDoc = try LyricsPipeline(.raw).process(data).document
+                    var raw = LyricsPipelineConfiguration.raw
+                    raw.parse.format = config.parse.format
+                    loadedDoc = try LyricsPipeline(raw).process(data).document
                 }
             } catch {
                 statusBanner = String(localized: "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)")
@@ -409,8 +413,10 @@ final class PlaygroundState {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
-            let result = try LyricsPipeline(.standard).process(data)
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            var config = LyricsPipelineConfiguration.standard
+            config.parse.format = PlaygroundSongFolderLoader.lyricHint(for: url)
+            let result = try LyricsPipeline(config).process(data)
             let title = result.document.resolvedTitle ?? url.deletingPathExtension().lastPathComponent
             let duration = result.document.mediaDuration ?? ((result.document.lastKnownLyricTime ?? 30) + 5)
             installDocument(result.document, title: title, mediaDuration: duration, initialTime: 0)

@@ -140,6 +140,9 @@ struct FormatsAudit: Sendable {
     // Associate raw groups with UTF-16 editor ranges before any transformations.
     // A single timestamp-only terminator yields no group; repeated tags can yield several.
     private static func sourceRanges(_ source: NSString, format: LyricsFormat) -> [NSRange] {
+        // Block subtitles and non-adjacent SPL translations cannot be mapped by reparsing each
+        // physical line. Disable source highlighting rather than pointing to the wrong input.
+        if [.srt, .webVTT, .spl].contains(format) { return [] }
         if format == .ttml {
             let pattern = #"(?s)<(?:[\w.-]+:)?p(?=[\s>])[^>]*?(?:/>|>.*?</(?:[\w.-]+:)?p\s*>)"#
             guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }

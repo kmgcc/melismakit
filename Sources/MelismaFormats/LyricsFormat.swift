@@ -13,6 +13,14 @@ public enum LyricsFormat: String, CaseIterable, Hashable, Codable, Sendable {
     case yrc
     /// QQ Music word-timed QRC (`[start,dur]text(wStart,wDur)`, including `<QrcInfos>` XML containers).
     case qrc
+    /// KuGou word-timed text. Protected binary containers are detected but not decoded.
+    case krc
+    /// Salt Player Lyrics profile. Request explicitly when its LRC syntax is ambiguous.
+    case spl
+    /// SubRip text cues.
+    case srt
+    /// WebVTT cues, including in-cue timestamps. Display styling is not rendered.
+    case webVTT = "webvtt"
     /// Lyricify Syllable (`[prop]text(wStart,wDur)`).
     case lys
     /// Lyricify Lines (`[start,end]text`).
@@ -28,6 +36,10 @@ public enum LyricsFormat: String, CaseIterable, Hashable, Codable, Sendable {
         case .lrcA2: return ["lrc"]
         case .yrc: return ["yrc"]
         case .qrc: return ["qrc"]
+        case .krc: return ["krc"]
+        case .spl: return ["spl", "lrc"]
+        case .srt: return ["srt"]
+        case .webVTT: return ["vtt"]
         case .lys: return ["lys"]
         case .lyl: return ["lyl"]
         case .lqe: return ["lqe"]
@@ -37,9 +49,9 @@ public enum LyricsFormat: String, CaseIterable, Hashable, Codable, Sendable {
     /// Whether the format syntax natively defines per-word timestamps.
     public var supportsWordTiming: Bool {
         switch self {
-        case .ttml, .lrcA2, .yrc, .qrc, .lys, .lqe:
+        case .ttml, .lrcA2, .yrc, .qrc, .krc, .spl, .webVTT, .lys, .lqe:
             return true
-        case .lrc, .lyl:
+        case .lrc, .lyl, .srt:
             return false
         }
     }
@@ -53,6 +65,12 @@ public enum LyricsFormatError: Error, LocalizedError, Equatable, Hashable, Senda
     case missingTimeline
     case unrecognizedFormat
     case emptyLyrics
+    /// A protected binary envelope was supplied instead of the format's text representation.
+    case unsupportedBinaryContainer(LyricsFormat)
+    /// An explicitly identified format contains an invalid structural or timing field.
+    case malformedInput(LyricsFormat)
+    /// A line, cue or expansion exceeded the format parser's resource budget.
+    case structureLimitExceeded(LyricsFormat)
     case ttmlDecoding(TTMLDecodingError)
     case unsupportedExportFormat(LyricsFormat)
 
@@ -68,6 +86,12 @@ public enum LyricsFormatError: Error, LocalizedError, Equatable, Hashable, Senda
             return "Lyrics text does not contain any recognizable timestamps."
         case .unrecognizedFormat:
             return "Lyrics text contains timestamps in an unrecognized format."
+        case .unsupportedBinaryContainer(let format):
+            return "Protected binary \(format.rawValue.uppercased()) is unsupported. Import an authorized plain-text export."
+        case .malformedInput(let format):
+            return "Malformed \(format.rawValue.uppercased()) lyric data."
+        case .structureLimitExceeded(let format):
+            return "\(format.rawValue.uppercased()) data exceeds the supported structural limits."
         case .emptyLyrics:
             return "Lyrics input did not contain any usable lyric lines."
         case .ttmlDecoding(let error):

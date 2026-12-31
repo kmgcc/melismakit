@@ -60,7 +60,7 @@ final class FormatDetectorAndTextDecoderTests: XCTestCase {
 
     // MARK: - Format Detection & Overlap Priority
 
-    func testDetectsAllEightFormats() {
+    func testDetectsUnambiguousFormats() {
         let samples: [(String, LyricsFormat)] = [
             (#"<tt xmlns="http://www.w3.org/ns/ttml"><body></body></tt>"#, .ttml),
             (#"<tt:tt xmlns:tt="http://www.w3.org/ns/ttml"><tt:body/></tt:tt>"#, .ttml),

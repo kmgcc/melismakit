@@ -41,6 +41,7 @@ private enum FormatsPipelinePreset: String, CaseIterable {
 struct FormatsInput: Equatable, Sendable {
     var text = PlaygroundLyricSample.dirtyFormatSamples[0].content
     var sourceTitle = String(localized: String.LocalizationValue(PlaygroundLyricSample.dirtyFormatSamples[0].title))
+    var formatHint: LyricsFormat?
     var config = FormatsPipelinePreset.playback.config
 }
 
@@ -71,16 +72,15 @@ struct FormatsPage: View {
                     let url = try result.get()
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    guard let decoded = LyricsTextDecoder.decode(try Data(contentsOf: url)) else {
-                        importError = String(localized: "无法识别文件编码，已保留当前原文。")
-                        return
-                    }
-                    load(decoded, title: url.lastPathComponent)
+                    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    let decoded = try LyricsTextDecoder.decode(data, maximumBytes: input.config.parse.maxInputBytes)
+                    load(decoded, title: url.lastPathComponent, hint: PlaygroundSongFolderLoader.lyricHint(for: url))
                 } catch { importError = error.localizedDescription }
             }
     }
 
-    private func load(_ text: String, title: String) {
+    private func load(_ text: String, title: String, hint: LyricsFormat? = nil) {
+        input.formatHint = hint
         input.sourceTitle = title
         input.text = text
         importError = nil
@@ -130,6 +130,13 @@ struct FormatsPage: View {
                 Button("导入文件", systemImage: "square.and.arrow.down") { showFileImporter = true }
                     .controlSize(.small)
             }
+            Picker("输入格式", selection: $input.formatHint) {
+                Text("自动识别").tag(nil as LyricsFormat?)
+                Text(verbatim: "KRC").tag(Optional(LyricsFormat.krc))
+                Text(verbatim: "SPL").tag(Optional(LyricsFormat.spl))
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
             Menu {
                 ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { _, sample in
                     let sampleTitle = String(localized: String.LocalizationValue(sample.title))
@@ -390,7 +397,9 @@ struct FormatsPage: View {
         do {
             try await Task.sleep(for: .milliseconds(100))
             let output = try await Task.detached(priority: .userInitiated) {
-                try FormatsAudit(request.text, configuration: request.config)
+                var config = request.config
+                config.parse.format = request.formatHint
+                return try FormatsAudit(request.text, configuration: config)
             }.value
             guard !Task.isCancelled, request == input else { return }
             audit = output

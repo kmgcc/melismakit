@@ -1,10 +1,10 @@
 # ``MelismaFormats``
 
-Pure-Swift lyric detection, parsing, repair, cleaning, side-track merging, and export across eight formats.
+Pure-Swift lyric detection, parsing, repair, cleaning, side-track merging, and export across multiple timed-text formats.
 
 ## Overview
 
-`MelismaFormats` processes `TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, and `LQE` lyrics using Foundation only—suitable for apps, extensions, background importers, and CLI tools. Use ``LyricsPipeline`` for playback preparation and ``LyricsConverter`` for one-step format conversion with structured loss diagnostics.
+`MelismaFormats` processes `TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`, plain-text KRC, SPL, SRT and WebVTT lyrics using Foundation only—suitable for apps, extensions, background importers, and CLI tools. Use ``LyricsPipeline`` for playback preparation and ``LyricsConverter`` for one-step format conversion with structured loss diagnostics.
 
 ## Topics
 

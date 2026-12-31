@@ -56,15 +56,7 @@ public struct LyricsParser: Sendable {
         _ data: Data,
         options: LyricsParseOptions = .init()
     ) throws -> LyricsParseResult {
-        if data.count > options.maxInputBytes {
-            throw LyricsFormatError.inputTooLarge(byteCount: data.count, limit: options.maxInputBytes)
-        }
-        guard !data.isEmpty else {
-            throw LyricsFormatError.emptyInput
-        }
-        guard let decoded = LyricsTextDecoder.decode(data) else {
-            throw LyricsFormatError.unreadableEncoding
-        }
+        let decoded = try LyricsTextDecoder.decode(data, maximumBytes: options.maxInputBytes)
         return try parseNormalized(decoded, options: options)
     }
 
@@ -147,6 +139,12 @@ public struct LyricsParser: Sendable {
             document = try YRCParser.parse(text)
         case .qrc:
             document = try QRCParser.parse(text)
+        case .krc:
+            document = try KRCParser.parse(text)
+        case .spl:
+            document = try SPLParser.parse(text)
+        case .srt, .webVTT:
+            document = try SubtitleParser.parse(text, format: format)
         case .lys:
             document = try LYSParser.parse(text)
         case .lyl:

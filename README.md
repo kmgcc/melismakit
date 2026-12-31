@@ -15,7 +15,7 @@
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库，提供逐字歌词渲染、封面流动渐变背景、弹簧动效播放控件，以及 8 种歌词格式的解析与转换。
+> 面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 的原生 Swift 音乐界面组件库，提供逐字歌词渲染、封面流动渐变背景、弹簧动效播放控件，以及 12 种歌词格式的解析与转换。
 >
 > 基于 Core Text、Metal 与 Core Animation 原生构建，渲染节奏跟随显示刷新率（在支持的设备上最高 120 Hz ProMotion）。六个公开模块可按需单独链接，零第三方包依赖，不发起网络请求。
 
@@ -66,7 +66,7 @@ MelismaKit 仍处于早期发展阶段。我们希望通过持续维护和改进
 
 ### 多格式歌词处理与单画布舞台
 
-- **多格式解析与转换**：纯 Foundation 实现，可直接用于主应用、系统扩展与命令行工具。支持 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 共 8 种格式的自动识别、时间与结构修复、制作信息清洗、双语/音译辅轨合并以及结构化诊断导出。
+- **多格式解析与转换**：纯 Foundation 实现，可直接用于主应用、系统扩展与命令行工具。支持 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE、明文 KRC、SRT、WebVTT，以及显式指定的 SPL。支持时间与结构修复、制作信息清洗、双语/音译辅轨合并以及结构化诊断导出。
 - **单画布合体舞台**：将流动背景与逐字歌词合入同一块 Metal 画布与单条命令流中渲染，支持可配置的背景帧步长（默认每两帧重绘一次）。
 
 ## 六个公开模块
@@ -75,7 +75,7 @@ MelismaKit 仍处于早期发展阶段。我们希望通过持续维护和改进
 |---|---|
 | `MelismaKit` | 歌词计时、Core Text 排版、Metal 渲染与 SwiftUI / AppKit / UIKit 入口 |
 | `MelismaModel` | 格式无关的歌词值模型、时间与元数据语义 |
-| `MelismaFormats` | 8 种格式的检测、解析、修复、清洗、合并、导出与一步转换 |
+| `MelismaFormats` | 12 种格式的检测、解析、修复、清洗、合并、导出与一步转换 |
 | `MelismaBackground` | 封面驱动的流动背景与可复用 `BackdropRenderPass` |
 | `MelismaControls` | 播放/暂停形变按钮、切歌动画与 `TransportControls` |
 | `MelismaStage` | 背景与歌词共享 `CAMetalLayer` 的单画布舞台 |
@@ -124,7 +124,7 @@ dependencies: [
 | [歌词配置参考](Documentation/CONFIGURATION.md) | 排版、色彩、动效、效果与双端默认配置说明 |
 | [流动背景指南](Documentation/BACKGROUND.md) | 封面背景视图、调色分级与音频能量驱动 |
 | [播放控件指南](Documentation/CONTROLS.md) | 播控按钮、尺寸规范、混合模式与动效定制 |
-| [多格式处理指南](Documentation/FORMATS.md) | 8 种格式解析、清洗修复管线、辅轨合并与导出 |
+| [多格式处理指南](Documentation/FORMATS.md) | 12 种格式解析、清洗修复管线、辅轨合并与导出 |
 | [数据模型参考](Documentation/MODEL.md) | 格式无关歌词数据结构与时间语义 |
 | [单画布舞台指南](Documentation/STAGE.md) | 背景与歌词合体舞台的使用方式与渲染步长 |
 | [播放器时钟与交互集成](Documentation/PLAYBACK_INTEGRATION.md) | 播放时钟同步、倍速、跳转动效与音频分析桥接 |

@@ -7,7 +7,7 @@ import Foundation
 public enum LyricsFormatDetector {
     /// Deterministic detection priority resolving overlapping format signatures.
     public static let detectionOrder: [LyricsFormat] = [
-        .ttml, .lqe, .yrc, .qrc, .lys, .lyl, .lrcA2, .lrc,
+        .webVTT, .ttml, .lqe, .krc, .yrc, .qrc, .lys, .lyl, .srt, .lrcA2, .lrc,
     ]
 
     /// Detects the lyric format from text content, or returns `nil` if unrecognized.
@@ -23,7 +23,7 @@ public enum LyricsFormatDetector {
     /// Distinguishes plain unsynced lyrics (`.missingTimeline`) from timed payloads
     /// in an unsupported syntax (`.unrecognizedFormat`).
     public static func containsTimeTags(_ text: String) -> Bool {
-        anyTimeTag.matches(text)
+        anyTimeTag.matches(text) || srtSignature.matches(text) || vttCueTiming.matches(text)
     }
 
     /// Single-pass UTF-8 tag scanner recognizing `<tt>` and `<prefix:tt>` (case-insensitive).
@@ -94,6 +94,14 @@ public enum LyricsFormatDetector {
 
     private static func matches(_ format: LyricsFormat, in text: String) -> Bool {
         switch format {
+        case .webVTT:
+            return webVTTHeader.matches(text)
+        case .srt:
+            return srtSignature.matches(text)
+        case .krc:
+            return krcSignature.matches(text)
+        case .spl:
+            return false // LRC-compatible languages do not have a reliable, unique signature.
         case .ttml:
             return looksLikeTTML(text)
         case .lqe:
@@ -118,6 +126,10 @@ public enum LyricsFormatDetector {
     private static let lrcA2Signature = LyricsPattern(
         #"(?m)^\s*"# + lrcTag + #".*<"# + LyricsTimestamp.lrcTimePattern + #">"#
     )
+    private static let webVTTHeader = LyricsPattern(#"^(?:\uFEFF)?WEBVTT(?:[\t ]|[\r\n]|$)"#)
+    private static let vttCueTiming = LyricsPattern(#"(?m)^(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}[\t ]+-->"#)
+    private static let srtSignature = LyricsPattern(#"(?m)^"# + SubtitleParser.srtClock + #"[\t ]+-->[\t ]+"# + SubtitleParser.srtClock + #"(?:[\t ]|$)"#)
+    private static let krcSignature = LyricsPattern(#"(?m)^[\t ]*\[[0-9]{1,10},[0-9]{1,10}\][\t ]*<[0-9]{1,10},[0-9]{1,10},[0-9]{1,10}>"#)
     private static let yrcSignature = LyricsPattern(#"(?m)^\s*\[\d+,\d+\]\s*\(\d+,\d+,\d+\)"#)
     private static let qrcSignature = LyricsPattern(#"(?m)^\s*\[\d+,\d+\].*\(\d+,\d+\)"#)
     private static let lysSignature = LyricsPattern(#"(?m)^\s*\[\d\].*\(\d+,\d+\)"#)
