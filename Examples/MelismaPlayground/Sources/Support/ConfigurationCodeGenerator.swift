@@ -103,6 +103,7 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || l.focusAnchor != bl.focusAnchor { lines.append("configuration.layout.focusAnchor = .\(l.focusAnchor.rawValue)") }
         if includeDefaults || l.focusOffset != bl.focusOffset { lines.append("configuration.layout.focusOffset = \(fmtDouble(l.focusOffset))") }
         if includeDefaults || l.horizontalPadding != bl.horizontalPadding { lines.append("configuration.layout.horizontalPadding = \(fmtOptDouble(l.horizontalPadding))") }
+        if includeDefaults || l.horizontalAlignment != bl.horizontalAlignment { lines.append("configuration.layout.horizontalAlignment = .\(l.horizontalAlignment.rawValue)") }
         if includeDefaults || l.lineWrapping != bl.lineWrapping { lines.append("configuration.layout.lineWrapping = .\(l.lineWrapping.rawValue)") }
         if includeDefaults || l.hidesPassedLines != bl.hidesPassedLines { lines.append("configuration.layout.hidesPassedLines = \(l.hidesPassedLines)") }
         if includeDefaults || l.alwaysPostpositionsBackground != bl.alwaysPostpositionsBackground { lines.append("configuration.layout.alwaysPostpositionsBackground = \(l.alwaysPostpositionsBackground)") }

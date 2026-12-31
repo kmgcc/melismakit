@@ -48,6 +48,7 @@ config.performance.fpsCap = 60
 | `focusAnchor` | `LyricsFocusAnchor` | `.top` | 焦点行对齐到 `focusPosition` 的锚点，可选 `.top`、`.center`、`.bottom` |
 | `focusOffset` | `Double` | `64.0` | 在焦点和滚动几何计算后叠加的固定纵向偏移（pt），正值使内容上移；非有限值回退为 `64.0` |
 | `horizontalPadding` | `Double?` | `nil` | 左右内边距（pt），下限 `0`；`nil` 时宽度 `<= 500` 为 `20.0`，否则取 `max(10, 主字号)` |
+| `horizontalAlignment` | `LyricsHorizontalAlignment` | `.left` | 每个折行分别左对齐、居中或右对齐（`.left` / `.center` / `.right`）。按物理边定位，不改变从右至左文字的书写方向或逐字时间。主行、译文、音译和伴唱共用规则；逐字音译和 Ruby 随所属词移动。含对唱的文档优先保留原有演唱者左右位置。 |
 | `lineWrapping` | `LyricsLineWrapping` | `.automatic` | 换行策略：`.automatic` 在宽度 `<= 500` pt 使用自然换行、宽视口使用均衡换行；另可选 `.natural`、`.balanced` |
 | `hidesPassedLines` | `Bool` | `false` | 播放过程中隐藏已经唱完的歌词行 |
 | `alwaysPostpositionsBackground` | `Bool` | `true` | 始终将伴唱行排在主句下方 |
@@ -270,7 +271,7 @@ macOS、iOS 和 iPadOS 均支持此开关。可在任意线程准备配置，在
 
 - 仅修改 `behavior.timing.highlightAdvance` 只更新扫亮采样相位，不重建时间轴，也不打断正在运行的弹簧。
 - 修改 `behavior.timing` 其余字段会重建时间轴；修改 `behavior.outro` 仅重算尾奏资格。
-- 修改 `typography`、`layout.horizontalPadding`、`layout.lineWrapping`、`effects.wordFadeWidth`、`effects.isEmphasisEnabled`、`effects.groupsEmphasisByWord`、`appearance.compositing.isOpaqueSurface` 或 `content` 中除 `footerText` 外的开关会触发分帧增量重排；修改 `typography` 还会清空文本布局缓存。
+- 修改 `typography`、`layout.horizontalPadding`、`layout.horizontalAlignment`、`layout.lineWrapping`、`effects.wordFadeWidth`、`effects.isEmphasisEnabled`、`effects.groupsEmphasisByWord`、`appearance.compositing.isOpaqueSurface` 或 `content` 中除 `footerText` 外的开关会触发分帧增量重排；修改 `typography` 还会清空文本布局缓存。
 - 修改 `performance.renderScale` 会重置 Metal 字形图集，其余颜色或效果开关仅影响后续帧渲染。
 
 需要同时修改多项参数时，先在本地副本完成全部变更再一次性赋值：

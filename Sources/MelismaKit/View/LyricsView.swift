@@ -84,7 +84,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                     updatingTypography = true
                 }
                 layoutDirty = true
-                contentToggleReflowPending = dirty.contains(.contentToggle)
+                animatedContentReflowPending = dirty.contains(.contentToggle)
+                    || configuration.layout.horizontalAlignment != oldValue.layout.horizontalAlignment
             }
             if dirty.contains(.rasterReset) {
                 // A full atlas reset is only needed when the rasterisation
@@ -282,7 +283,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var hostMediaDuration: Double?
     private var outroController = OutroController()
     private var prepared: [PreparedGroup] = []
-    private var preparedIsDuet: [Bool] = []
     private var preparedBackgroundFirst: [Bool] = []
     private var timeline = LyricsTimeline(bounds: [], advanceStrategy: .adaptive)
     private var clock = LyricsClock()
@@ -309,7 +309,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var pendingReflowIndices: [Int] = []
     private var pendingReflowCursor = 0
     private var reflowInProgress = false
-    private var contentToggleReflowPending = false
+    private var animatedContentReflowPending = false
     private var reflowAnimatesContent = false
     private let reflowBatchLimit = 4
     private let reflowFrameBudget: Double = 0.004
@@ -514,7 +514,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let previousOutro = outroController.state
         outroController.reset()
         prepared.removeAll()
-        preparedIsDuet.removeAll()
         preparedBackgroundFirst.removeAll()
         timeline = LyricsTimeline(
             bounds: [],
@@ -700,7 +699,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private func rebuildTimeline(invalidateLayout: Bool = true) {
         guard let document else { return }
         prepared = TimingPolicy.prepare(document, configuration, mediaDurationOverride: hostMediaDuration)
-        preparedIsDuet = prepared.map(\.main.isDuet)
         preparedBackgroundFirst = prepared.map(\.backgroundFirst)
         timeline = LyricsTimeline(prepared: prepared, configuration: configuration)
         seekPending = true
@@ -1057,9 +1055,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let liveResizeReflow = platformInLiveResize
         var reflowed = false
         if needsReflow {
-            reflowAnimatesContent = contentToggleReflowPending && springEnabled
+            reflowAnimatesContent = animatedContentReflowPending && springEnabled
                 && groups.count == prepared.count && !widthChanged && scale == lastScale
-            contentToggleReflowPending = false
+            animatedContentReflowPending = false
             if groups.count != prepared.count {
                 prepareGroupShells(now: now)
                 beginIncrementalReflow(focus: snapshot.focus)
@@ -1425,8 +1423,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             let groupOpacity = group.opacity.value(now)
             let groupBounds = CGRect(x: 0, y: 0, width: bounds.width, height: heights[i])
             let blur = group.blur.value(now)
-            let duet = i < preparedIsDuet.count ? preparedIsDuet[i] : false
-            let x = duet ? bounds.width - pad - group.layout.main.width : pad
+            let anchorX = Curves.clamp(group.horizontalAnchor.value(now))
+            let x = pad + (bounds.width - 2 * pad - group.layout.main.width) * anchorX
             leadingXs.append(x)
             let bgFirst = (i < preparedBackgroundFirst.count ? preparedBackgroundFirst[i] : false) && !configuration.layout.alwaysPostpositionsBackground
             let alphaTarget = Curves.clamp(group.focus.value(now))
@@ -1449,8 +1447,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 || (y + heights[i] >= -overscan && y <= bounds.height + overscan)
             group.blurRadius = blur
             if group.isVisible {
-                let mainAnchorInRoot = CGPoint(x: x + (duet ? group.layout.main.width : 0), y: mainY + group.layout.main.height / 2)
-                group.main.presentationAnchor = CGPoint(x: duet ? 1 : 0, y: 0.5)
+                let mainAnchorInRoot = CGPoint(x: x + group.layout.main.width * anchorX, y: mainY + group.layout.main.height / 2)
+                group.main.presentationAnchor = CGPoint(x: anchorX, y: 0.5)
                 group.main.presentationPosition = mainAnchorInRoot
                 group.main.presentationScale = ms
             }
@@ -1518,8 +1516,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                         ? mainTop - group.layout.gap - background.layout.height * backingScale
                         : mainBottom + group.layout.gap
                     group.backgroundPosition = CGPoint(x: x, y: by + slide)
-                    background.presentationAnchor = CGPoint(x: duet ? 1 : 0, y: 0)
-                    background.presentationPosition = CGPoint(x: duet ? background.layout.width : 0, y: 0)
+                    background.presentationAnchor = CGPoint(x: anchorX, y: 0)
+                    background.presentationPosition = CGPoint(x: background.layout.width * anchorX, y: 0)
                     background.presentationScale = backingScale
                     group.backgroundOpacity = min(group.backgroundOpacity, alphaTarget * alphaTarget)
                     background.opacity = 1
@@ -1995,16 +1993,13 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let leadingX = leadingXs.indices.contains(nextIndex)
             ? leadingXs[nextIndex]
             : configuration.resolvedHorizontalPadding(for: bounds.width)
-        let nextLineIsDuet = prepared.indices.contains(nextIndex)
-            && prepared[nextIndex].main.isDuet
+        let nextGroup = groups[nextIndex]
+        let anchorX = Curves.clamp(nextGroup.horizontalAnchor.value(now))
         let dotWidth = size + step * 2
         let dotHeight = interludeMarkerHeight
         let peakScale = 0.7 * 1.05
-        let pad = configuration.resolvedHorizontalPadding(for: bounds.width)
-        let alignmentEdgeX = nextLineIsDuet ? bounds.width - pad : leadingX
-        let dotX = nextLineIsDuet
-            ? alignmentEdgeX - dotWidth * (1 + peakScale) / 2
-            : alignmentEdgeX + dotWidth * (peakScale - 1) / 2
+        let lineAnchorX = leadingX + nextGroup.layout.main.width * anchorX
+        let dotCenterX = lineAnchorX + (0.5 - anchorX) * dotWidth * peakScale
 
         let nextTop = frames[nextIndex].y
         let centerY: Double
@@ -2017,7 +2012,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         } else {
             centerY = introMarkerY ?? (nextTop - interludeSlotHeight / 2)
         }
-        let layerPosition = CGPoint(x: dotX + dotWidth / 2, y: centerY)
+        let layerPosition = CGPoint(x: dotCenterX, y: centerY)
         let layerAnchor = CGPoint(x: dotWidth / 2, y: dotHeight / 2)
 
         var draws: [ShapeDraw] = []
@@ -2054,7 +2049,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         return LyricsInterludeFrame(
             anchor: gap.anchor,
             range: gap.range,
-            x: dotX,
+            x: dotCenterX - dotWidth / 2,
             y: centerY,
             width: dotWidth,
             height: dotHeight,

@@ -30,6 +30,7 @@ Audio playback, lyric fetching, and persistence remain the host application's re
 - ``LyricsColor``
 - ``LyricsFontWeight``
 - ``LyricsFocusAnchor``
+- ``LyricsHorizontalAlignment``
 - ``LyricsLineWrapping``
 - ``LyricsRenderPass``
 - ``LyricsBlendMode``

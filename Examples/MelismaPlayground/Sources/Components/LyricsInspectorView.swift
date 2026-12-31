@@ -380,6 +380,19 @@ struct LyricsInspectorView: View {
             )
 
             CapsulePickerRow(
+                title: "水平对齐",
+                options: Array(LyricsHorizontalAlignment.allCases),
+                selection: configBinding.layout.horizontalAlignment,
+                info: "分别对齐每一行歌词、译文和音译。对唱保留原来的左右位置。"
+            ) { alignment in
+                switch alignment {
+                case .left: return String(localized: "左对齐")
+                case .center: return String(localized: "居中")
+                case .right: return String(localized: "右对齐")
+                }
+            }
+
+            CapsulePickerRow(
                 title: "折行策略",
                 options: Array(LyricsLineWrapping.allCases),
                 selection: configBinding.layout.lineWrapping,
