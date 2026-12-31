@@ -1,3 +1,5 @@
+[简体中文](TESTING.md) | [English](en/TESTING.md)
+
 # 测试指南
 
 MelismaKit 的验证体系覆盖 macOS 与 iOS / iPadOS 双端，分为四层：核心解码与逻辑单元测试、跨平台渲染状态回归、macOS Demo / Probe / Bench 工具链，以及稳定行缓存与重新滤波的像素一致性诊断。性能实测与门禁详情见 [性能与基准](PERFORMANCE.md)。
@@ -27,6 +29,8 @@ bash script/verify.sh release  # Release 严格构建、性能门禁与确定性
 bash script/verify.sh all      # 完整本地验证
 ```
 
+macOS 与 iOS 模式还会用 Xcode 构建整包方案 `MelismaKit-Package`，和 Swift Package Index 使用同一方案。它会链接内部命令行工具；只构建公开库无法覆盖这一步。
+
 验证报告默认写入 `.local/verify/<mode>-<commit>-<时间>/report.md`，记录实际验证的 Commit SHA、macOS/Xcode/Swift 工具链与目标平台、执行命令、测试数量/失败/跳过项、未覆盖范围以及日志和产物路径。可通过 `VERIFY_LOG_DIR` 修改目录，或用 `--report PATH` 指定报告。报告不提交到仓库；PR 中填写等价摘要。
 
 日常开发可按改动范围选择本地、远程或组合验证。正式发布、重大架构重构与公共 API 变更优先考虑本地和 CI 双环境验证，但不得因 Runner 等基础设施不可用而无条件阻塞交付；未覆盖的验证范围必须明确写出。以下单项命令用于定向调试，统一入口会调用同一套底层检查。
@@ -45,9 +49,15 @@ swift test --package-path Examples/ConsumerSmoke --configuration debug -Xswiftc 
 # 运行 macOS 单元测试
 swift test --configuration debug
 
-# 公共 API 兼容性与文档链接检查
+# 公共 API 兼容性、文档链接、架构与供应链静态检查
 bash script/check_api_compatibility.sh
 python3 script/check_docs.py
+bash script/check-architecture.sh --strict
+
+# 校验六个公开模块的 DocC 文档目录
+for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
+  xcodebuild docbuild -scheme "$product" -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -quiet || exit 1
+done
 
 # 运行 AppKit Demo
 swift run MelismaKitDemo
@@ -83,7 +93,8 @@ Xcode 共享方案 `MelismaKitTests` 的 Build for Testing 与 Testables 都应�
 | 文件 | 平台 | 覆盖内容 |
 |---|---|---|
 | `DecoderTests` | 双端 | TTML 基础结构、媒体绝对时间、W3C 相对时间、元数据、Ruby、翻译、罗马音、对唱与伴唱 |
-| `DecoderRobustnessTests` | 双端 | 畸形 XML、命名空间、外部实体防御、异常时间属性与边界输入 |
+| `DecoderRobustnessTests` | 双端 | 畸形 XML、命名空间、外部实体防御、异常时间属性、边界输入与确定性 XML 变异模糊测试 |
+| `RobustnessAndPerformanceTests` | 双端 | 字节上限保护、结构化并发取消、超大时间戳与跨 8 种格式的确定性随机/语法模糊测试及管线不变量校验 |
 | `TimelineTests` | 双端 | 播放集合、高亮集合、滚动焦点、间奏检测、结尾态与 Seek |
 | `TimingPolicyTests` | 双端 | 提前量、近切换、重叠修正、倒流保护、短间隙桥接与行尾补齐 |
 | `LyricsCueSheetTests` | 双端 | 时间表与原生视图预处理一致性、原始/显示时间、跳转时间、间奏/尾奏、异常时间、配置隔离与后台构造 |
@@ -132,7 +143,7 @@ CI 只能证明对应提交在指定构建机、模拟器和可用的 Metal 能�
 
 三个 job 都调用 `script/verify.sh` 的对应模式，和本地使用同一套底层检查：
 
-- **`macOS`**（`script/verify.sh macos`）：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构检查、文档链接检查、API 兼容性比较（拉取完整标签历史，对照最新 stable 标签）、独立 Swift 6 客户端 Release 构建与消费者测试。
+- **`macOS`**（`script/verify.sh macos`）：manifest、全产品与测试目标的 warnings-as-errors 构建、`swift test`、`MelismaKitBench --verify-fixtures`、架构/隐私/供应链静态检查（含零第三方依赖、零网络框架导入、Required Reason API、`PrivacyInfo.xcprivacy`、`.spi.yml` 与 Actions commit SHA 锁定）、文档与双语配对检查、API 兼容性比较（拉取完整标签历史，对照最新 stable 标签）、独立 Swift 6 客户端 Release 构建与消费者测试。
 - **`iOS`**（`script/verify.sh ios`）：manifest、六个公开产物的通用 iOS 构建（warnings-as-errors）、iOS 18+ 模拟器共享方案测试、独立 Swift 6 客户端 Release 构建与消费者测试。客户端由其 SwiftPM 包直接构建并运行测试；全局 warnings-as-errors 只用于公开产物构建，避免 Xcode 给包依赖附加的 `-suppress-warnings` 造成选项冲突。
 - **`Release candidate`**（`script/verify.sh release`）：仅在 `v*` 标签或手工 dispatch 时运行；先校验版本与 CHANGELOG，再确认 Metal 可用并执行 Release 严格构建、性能阈值门禁和确定性渲染探针，上传 JSON 与渲染证据。手工 dispatch（填写已写入 CHANGELOG 的候选版本号）会运行 macOS/iOS job 以及 Release 构建、性能门禁与渲染探针，**不会创建或移动任何标签**；正式版本仍由维护者按发布流程创建 annotated tag。
 

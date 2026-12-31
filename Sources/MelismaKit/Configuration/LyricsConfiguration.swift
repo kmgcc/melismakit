@@ -59,8 +59,32 @@ public enum LyricsFontWeight: Equatable, Hashable, Codable, Sendable {
     }
 }
 
+/// Vertical anchor edge of the active lyric row aligned to `layout.focusPosition`.
 public enum LyricsFocusAnchor: String, CaseIterable, Hashable, Codable, Sendable {
-    case top, center, bottom
+    /// Aligns the top edge of the active row to `focusPosition`.
+    case top
+    /// Aligns the vertical center of the active row to `focusPosition`.
+    case center
+    /// Aligns the bottom edge of the active row to `focusPosition`.
+    case bottom
+}
+
+/// Physical alignment of each wrapped lyric row, independent of writing direction.
+/// A duet document retains its authored left and right vocal lanes.
+public enum LyricsHorizontalAlignment: String, CaseIterable, Hashable, Codable, Sendable {
+    case left, center, right
+
+    var unitAnchor: Double {
+        switch self {
+        case .left: return 0
+        case .center: return 0.5
+        case .right: return 1
+        }
+    }
+
+    func rowOrigin(width: Double, in columnWidth: Double) -> Double {
+        max(0, columnWidth - width) * unitAnchor
+    }
 }
 
 /// Line-wrapping strategy for lyric rows.
@@ -80,6 +104,7 @@ public enum LyricsRenderPass: String, CaseIterable, Hashable, Codable, Sendable 
     case highlight
 }
 
+/// Surface or ink-channel compositing blend mode for Metal and SwiftUI rendering.
 public enum LyricsBlendMode: String, CaseIterable, Hashable, Codable, Sendable {
     case normal
     case plusLighter
@@ -156,14 +181,25 @@ public struct LyricsCompositing: Equatable, Hashable, Codable, Sendable {
     }
 }
 
+/// Highlight progression style for word-timed lyrics.
 public enum LyricsHighlightMode: String, CaseIterable, Hashable, Codable, Sendable {
-    case smooth, discrete
+    /// Continuous gradient sweep across each word.
+    case smooth
+    /// Discrete step illumination per word without a moving sweep edge.
+    case discrete
 }
 
+/// Masking mode applied to words flagged with `LyricWord.isObscene`.
 public enum LyricsObscenityFilter: String, CaseIterable, Hashable, Codable, Sendable {
-    case disabled, full, partial
+    /// Display words unmodified.
+    case disabled
+    /// Replace every character of the word with `content.obscenityMaskCharacter`.
+    case full
+    /// Keep the first and last characters and mask the interior.
+    case partial
 }
 
+/// Lead-in timing preprocessing strategy for upcoming lyric lines.
 public enum LyricsAdvanceStrategy: String, CaseIterable, Hashable, Codable, Sendable {
     /// Adaptive reverse-pass lead-in that smooths near switches without creating overlaps.
     case adaptive
@@ -171,8 +207,14 @@ public enum LyricsAdvanceStrategy: String, CaseIterable, Hashable, Codable, Send
     case conservative
 }
 
+/// Scroll choreography used when synchronizing an explicit seek (`seek: true`).
 public enum LyricsSeekMotion: String, CaseIterable, Hashable, Codable, Sendable {
-    case immediate, cascade, preview
+    /// Jump the timeline and spring directly to the target row.
+    case immediate
+    /// Bidirectional staggered wave across visible rows (recommended for lyric row taps).
+    case cascade
+    /// Critically damped, bounce-free preview that temporarily clears blur while scrubbing.
+    case preview
 }
 
 /// Complete, orthogonal 8-group configuration for `LyricsView` and `LyricsPlayer`.
@@ -180,6 +222,7 @@ public enum LyricsSeekMotion: String, CaseIterable, Hashable, Codable, Sendable 
 /// Default values are immediately usable out of the box across macOS, iPadOS, and iOS,
 /// adapting typography, spacing, and light/dark contrast automatically.
 public struct LyricsConfiguration: Equatable, Codable, Sendable {
+    /// Font family, size, and weight settings for primary, secondary, and background lyric rows.
     public struct Typography: Equatable, Hashable, Codable, Sendable {
         /// Primary Latin/default font family for main lyrics (including duet lead lines); `nil` uses the system font (SF Pro).
         public var fontFamily: String? = nil
@@ -227,6 +270,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Viewport focus alignment, insets, line wrapping, and interlude spacing settings.
     public struct Layout: Equatable, Hashable, Codable, Sendable {
         /// Relative vertical focus line position (`0...1`); `nil` adapts to viewport dimensions (`0.32`).
         public var focusPosition: Double? = nil
@@ -236,6 +280,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var focusOffset: Double = 64.0
         /// Horizontal leading/trailing padding in points (`>= 0`); `nil` adapts responsively (`20pt` for `<= 500pt`, `max(10, resolvedFontSize)` otherwise).
         public var horizontalPadding: Double? = nil
+        /// Aligns main, backing, translation and romanization rows; defaults to the left edge.
+        /// Does not alter text direction, authored timing or the two vocal lanes of a duet.
+        public var horizontalAlignment: LyricsHorizontalAlignment = .left
         public var lineWrapping: LyricsLineWrapping = .automatic
         /// Hides lines that have already finished during playback.
         public var hidesPassedLines: Bool = false
@@ -263,8 +310,31 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.alwaysPostpositionsBackground = alwaysPostpositionsBackground
             self.interludeDotScale = interludeDotScale
         }
+
+        /// Creates a layout with a physical horizontal alignment and otherwise default settings.
+        public init(horizontalAlignment: LyricsHorizontalAlignment) {
+            self.init()
+            self.horizontalAlignment = horizontalAlignment
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                focusPosition: try values.decodeIfPresent(Double.self, forKey: .focusPosition),
+                focusAnchor: try values.decode(LyricsFocusAnchor.self, forKey: .focusAnchor),
+                focusOffset: try values.decode(Double.self, forKey: .focusOffset),
+                horizontalPadding: try values.decodeIfPresent(Double.self, forKey: .horizontalPadding),
+                lineWrapping: try values.decode(LyricsLineWrapping.self, forKey: .lineWrapping),
+                hidesPassedLines: try values.decode(Bool.self, forKey: .hidesPassedLines),
+                alwaysPostpositionsBackground: try values.decode(Bool.self, forKey: .alwaysPostpositionsBackground),
+                interludeDotScale: try values.decode(Double.self, forKey: .interludeDotScale)
+            )
+            // 1.x presets predate horizontal alignment. Other fields keep their decoding contract.
+            horizontalAlignment = try values.decodeIfPresent(LyricsHorizontalAlignment.self, forKey: .horizontalAlignment) ?? .left
+        }
     }
 
+    /// Ink palette, surface opacity, backdrop fill, and compositing blend settings.
     public struct Appearance: Equatable, Hashable, Codable, Sendable {
         /// Automatic ink follows the window, except on additive shared surfaces
         /// where it uses the light ink of the dark palette.
@@ -293,6 +363,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Spring physics, cascade stagger, interlude slot choreography, and exit transition timings.
     public struct Motion: Equatable, Hashable, Codable, Sendable {
         public var isSpringEnabled: Bool = true
         /// Perceived position spring duration in seconds (`0.2...1.5`).
@@ -389,6 +460,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Sweep feathering, edge fades, depth-of-field blur, inactive row scale, emphasis lift, and glow settings.
     public struct Effects: Equatable, Hashable, Codable, Sendable {
         public var highlightMode: LyricsHighlightMode = .smooth
         /// Soft sweep gradient width as a multiple of primary font size (`0.05...2.0`).
@@ -539,6 +611,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Translation, romanization, Ruby, obscenity filtering, and footer visibility settings.
     public struct Content: Equatable, Hashable, Codable, Sendable {
         public var showsTranslation: Bool = true
         public var showsRomanization: Bool = true
@@ -573,6 +646,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Timing offset, lead-in, gap bridging, and parallel-line highlight rules.
     public struct TimingBehavior: Equatable, Hashable, Codable, Sendable {
         /// Enables presentation lead-in preprocessing (does not disable `bridgeShortGap`).
         public var isLeadInEnabled: Bool = true
@@ -651,6 +725,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Manual browse auto-resume, macOS hover feedback, and tap highlight behavior.
     public struct InteractionBehavior: Equatable, Hashable, Codable, Sendable {
         /// Delay in seconds after manual scrolling ends before auto-resuming follow mode; `nil` disables auto-resume.
         public var browseResumeDelay: Double? = 4.0
@@ -674,6 +749,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Long instrumental outro auto-hide threshold, hold delay, and fade duration.
     public struct OutroBehavior: Equatable, Hashable, Codable, Sendable {
         /// Automatically moves the lyrics out (upward travel and fade) during a qualifying long instrumental outro.
         public var autoHide: Bool = true
@@ -697,6 +773,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Timing, interaction, and outro behavior rules.
     public struct Behavior: Equatable, Hashable, Codable, Sendable {
         public var timing = TimingBehavior()
         public var interaction = InteractionBehavior()
@@ -713,6 +790,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// Glyph cache budget, overscan margin, rasterization scale, and frame-rate cap.
     public struct Performance: Equatable, Hashable, Codable, Sendable {
         /// Glyph bitmap cache byte budget (`512 KB ... 64 MB`).
         public var cacheBudgetBytes: Int = 6 * 1024 * 1024
@@ -781,6 +859,7 @@ extension LyricsConfiguration {
         }
         if typography != old.typography
             || layout.horizontalPadding != old.layout.horizontalPadding
+            || layout.horizontalAlignment != old.layout.horizontalAlignment
             || layout.lineWrapping != old.layout.lineWrapping
             || effects.wordFadeWidth != old.effects.wordFadeWidth
             || effects.isEmphasisEnabled != old.effects.isEmphasisEnabled

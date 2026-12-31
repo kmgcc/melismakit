@@ -1,0 +1,37 @@
+name: Playground
+
+# Keep the example build separate from release verification. No signing or publishing.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Examples/MelismaPlayground/**'
+      - 'Sources/MelismaFormats/**'
+      - 'Package.swift'
+      - '.github/workflows/playground.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build macOS and iOS example
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build macOS Playground
+        run: |
+          xcodebuild build -project Examples/MelismaPlayground/MelismaPlayground.xcodeproj \
+            -scheme MelismaPlayground -destination 'generic/platform=macOS' -quiet CODE_SIGNING_ALLOWED=NO
+      - name: Build iOS Playground
+        run: |
+          xcodebuild build -project Examples/MelismaPlayground/MelismaPlayground.xcodeproj \
+            -scheme MelismaPlayground -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO

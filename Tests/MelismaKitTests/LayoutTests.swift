@@ -97,11 +97,16 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(config.resolvedBackgroundFontWeight, .semibold)
         #endif
         config.typography.fontWeight = .css(521)
+        XCTAssertEqual(config.resolvedFontWeight, .css(521))
         XCTAssertEqual(config.resolvedBackgroundFontWeight, .css(521))
         config.typography.secondaryFontWeight = .css(200)
         config.typography.backgroundFontWeight = .css(652.5)
         let data = try JSONEncoder().encode(config)
-        XCTAssertEqual(try JSONDecoder().decode(LyricsConfiguration.self, from: data), config)
+        let restored = try JSONDecoder().decode(LyricsConfiguration.self, from: data)
+        XCTAssertEqual(restored, config)
+        XCTAssertEqual(restored.resolvedFontWeight, .css(521))
+        XCTAssertEqual(restored.resolvedSecondaryFontWeight, .css(200))
+        XCTAssertEqual(restored.resolvedBackgroundFontWeight, .css(652.5))
     }
 
     func testNumericWeightsReachActualLatinAndCJKGlyphs() throws {
@@ -218,8 +223,8 @@ final class LayoutTests: XCTestCase {
     }
 
 #if os(iOS)
-    /// Default typography uses system font (SF Pro) with semibold weight
-    /// and a translation at 0.55 of the resolved main size, without hardcoding regional CJK fonts.
+    /// On iOS the system font is bold for main lyrics and semibold for translations.
+    /// Translation size follows the main size, with regional CJK fallback left to the system.
     func testDefaultFontsUseSystemFontAndNeutralFallback() throws {
         let latin = LyricWord(sourceID: "latin", text: "Sun ", range: .init(0, 1))
         let cjk = LyricWord(sourceID: "cjk", text: "太阳", range: .init(1, 2))

@@ -1,4 +1,4 @@
-[English](README.en.md) | [简体中文](README.md)
+**Language / 语言:** **English** | [简体中文](README.md)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kmgcc/melismakit/ci.yml?branch=main&style=flat-square)](https://github.com/kmgcc/melismakit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kmgcc/melismakit?display_name=tag&sort=semver&style=flat-square)](https://github.com/kmgcc/melismakit/releases)
@@ -15,13 +15,15 @@
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> Bring Apple Music–style word-timed lyrics, artwork-driven fluid backdrops, tactile spring transport controls, and 8-format lyric processing to macOS 15+, iOS 18+, and iPadOS 18+.
+> Native Swift UI components for macOS 15+, iOS 18+, and iPadOS 18+: word-timed lyrics rendering, artwork-driven fluid gradient backdrops, spring-animated transport controls, and multi-format lyric parsing and conversion.
 >
-> Built natively with Swift, Core Text, Metal, and Core Animation. Renders at the display refresh rate, up to 120 Hz on supported ProMotion devices. Six public products compose on demand, with ready-to-use views and configurable details.
+> Built with Swift, Core Text, Metal, and Core Animation. Renders at the display refresh rate (up to 120 Hz on supported ProMotion devices). Six public products link independently, with zero third-party package dependencies and no network requests.
 
 <p align="center">
   <img src="Documentation/images/playback.gif" width="688" alt="Side-by-side animated playback preview of MelismaKit showing word-level sweep, duet alignment, translations, fluid backdrop, and depth-of-field blur">
 </p>
+
+MelismaKit is still in its early stages. Through steady maintenance and iteration, we aim to grow it into a reliable, approachable native music UI toolkit for Apple platforms. Plenty of rough edges remain—feedback, bug reports, real-world integration stories, and pull requests are all welcome. Thank you to everyone following the project and helping it improve.
 
 ## Highlights
 
@@ -42,7 +44,7 @@ Laid out with Core Text and rendered through a single Metal pipeline at the disp
 
 ### Fluid Artwork Backdrop
 
-A Metal fluid-mesh and downsampled Gaussian blur pipeline that extracts rich palettes from album artwork to render silk-like animated gradients.
+A Metal fluid-mesh and downsampled Gaussian blur pipeline that extracts palettes from album artwork to render flowing gradient backdrops.
 
 - Crossfades between covers with perceptual tone and contrast controls to help foreground lyrics remain legible over bright artwork.
 - Responds to 4-band real-time audio energy and stops its render loop once paused transitions settle.
@@ -64,7 +66,7 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 
 ### Multi-Format Lyric Pipeline & Single-Canvas Stage
 
-- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export across 8 formats (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, and `LQE`).
+- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Use `LyricsImporter` for the wider input set. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export for TTML, LRC, LRC-A2, YRC, QRC, LYS, LYL, LQE, plain-text KRC, SRT and WebVTT. Select the SPL profile explicitly for Salt Player lyrics.
 - **Single-Canvas Stage**: Composites the fluid backdrop and word-timed lyrics into a single Metal layer and command stream, with a configurable backdrop frame stride (default: redraw every second frame).
 
 ## Six Public Products
@@ -73,12 +75,12 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 |---|---|
 | `MelismaKit` | Lyric timing, Core Text layout, Metal rendering, and SwiftUI / AppKit / UIKit entry points |
 | `MelismaModel` | Format-agnostic lyric value model, timing semantics, and metadata |
-| `MelismaFormats` | Detection, parsing, repair, cleaning, merging, export, and one-step conversion for 8 formats |
+| `MelismaFormats` | Detection, parsing, repair, cleaning, merging, export, and one-step conversion for 12 input formats |
 | `MelismaBackground` | Artwork-driven fluid backdrop and reusable `BackdropRenderPass` |
 | `MelismaControls` | Morphing play/pause and skip controls plus `TransportControls` |
 | `MelismaStage` | Single-canvas stage sharing one `CAMetalLayer` between backdrop and lyrics |
 
-Link only the products your target needs. See [Getting Started](Documentation/GETTING_STARTED.en.md) for dependencies and minimal integration examples.
+Link only the products your target needs. See [Getting Started](Documentation/en/GETTING_STARTED.md) for dependencies and minimal integration examples.
 
 ## Installation
 
@@ -90,48 +92,60 @@ dependencies: [
 ]
 ```
 
-Add `.product(name: "MelismaKit", package: "melismakit")` and any other required products to your target. Full installation, product selection, and integration code are in [Getting Started](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md).
+Add `.product(name: "MelismaKit", package: "melismakit")` and any other required products to your target. Full installation, product selection, and integration code are in [Getting Started](Documentation/en/GETTING_STARTED.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md).
 
 ## Platform Support and API Stability
 
-- Supports macOS 15+, iOS 18+, and iPadOS 18+ with Swift 6.1+ (Xcode 16.3+).
-- 1.x targets Swift source compatibility and follows SemVer. Breaking changes go only into the next major release; published tags are never moved.
-- Lyrics and backdrop rendering require Metal. Actual refresh rate depends on the device, system, and workload; CI and simulators do not replace physical-device 120 Hz verification.
-- See [API Stability and Release Policy](Documentation/API_STABILITY.md) (Chinese) for the public API boundary, deprecation rules, release process, and Swift Package Index requirements.
+| Area | Details |
+|---|---|
+| Platforms | macOS 15+, iOS 18+, iPadOS 18+ |
+| Toolchain | Swift 6.1+ (Xcode 16.3+) |
+| System frameworks | Metal for lyrics and backdrop; Core Animation for controls; Foundation only for models and format parsing |
+| Third-party dependencies | None (Apple system frameworks only) |
+| Privacy & permissions | No network requests, no telemetry, no system permissions; all six public modules bundle `PrivacyInfo.xcprivacy` |
+| API compatibility | 1.x targets Swift source compatibility under SemVer; breaking changes wait for the next major release and published tags never move |
+
+### Current Status and Known Limitations
+
+- **Metal requirement**: Lyrics and backdrop views do not have a CPU rendering fallback; they remain blank in headless or non-Metal VMs. For pure parsing, link `MelismaFormats` or `MelismaModel` alone.
+- **Display-space blending hardware**: Reading live backdrop pixels inside `MelismaStage` (for `Plus Lighter` and adaptive glow) requires Apple GPU family 7 (A14 / M1 or newer); simulators and older GPUs fall back to an approximation.
+- **Resizing `lyricsFrame` while scrolling on iOS**: Changing `MelismaStage`'s `lyricsFrame` width or height during an active iOS drag or momentum scroll interrupts the scroll in 1.2.x; keep `lyricsFrame` steady while toolbars collapse or expand.
+- **Verification and cadence**: Actual refresh rates depend on device, OS, and workload; CI and simulators cannot replace physical-device 120 Hz checks. MelismaKit is currently maintained by an independent maintainer—see the [Roadmap](Documentation/en/ROADMAP.md) for current priorities and [API Stability and Release Policy](Documentation/en/API_STABILITY.md) for versioning and release rules.
 
 ## Documentation & Examples
 
-Installation, product selection, and complete minimal integration are documented in the documentation directory. The full module guides are maintained in Chinese:
+Installation, module guides, references, and complete integration examples are available in both English and Simplified Chinese:
 
 | Document | Coverage |
 |---|---|
-| [Getting Started (EN)](Documentation/GETTING_STARTED.en.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Requirements, SPM / Xcode installation, module selection, and minimal examples |
-| [Documentation Index (ZH)](Documentation/README.md) | Full catalog of public guides and references |
-| [LYRICS.md](Documentation/LYRICS.md) | Lyric views, interaction, outro state, and view-independent cue sheets |
-| [CONFIGURATION.md](Documentation/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
-| [BACKGROUND.md](Documentation/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
-| [CONTROLS.md](Documentation/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
-| [FORMATS.md](Documentation/FORMATS.md) | 8-format parser, repair/clean pipeline, side-track merge, and export |
-| [MODEL.md](Documentation/MODEL.md) | Format-agnostic lyric data structures and timing semantics |
-| [STAGE.md](Documentation/STAGE.md) | Single-canvas backdrop + lyrics stage and frame stride |
-| [PLAYBACK_INTEGRATION.md](Documentation/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, and audio metering |
-| [ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
-| [PERFORMANCE.md](Documentation/PERFORMANCE.md) | Frame budgets, benchmark methodology, and local regression checks |
-| [TESTING.md](Documentation/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
-| [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
-| [Contributing (ZH)](CONTRIBUTING.md) | Development setup, branches and PRs, testing, docs, and licensing |
-| [Security Policy (ZH)](SECURITY.md) | Supported versions and private vulnerability reporting |
-| [Code of Conduct (ZH)](CODE_OF_CONDUCT.md) | Community expectations and reporting |
-| [API Stability and Release Policy (ZH)](Documentation/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
+| [Getting Started](Documentation/en/GETTING_STARTED.md) / [快速开始 (ZH)](Documentation/GETTING_STARTED.md) | Requirements, SPM / Xcode installation, module selection, and minimal examples |
+| [Documentation Index](Documentation/en/README.md) / [文档总览 (ZH)](Documentation/README.md) | Full catalog of public guides and references |
+| [Lyrics Guide](Documentation/en/LYRICS.md) | Lyric views, interaction, outro state, and view-independent cue sheets |
+| [Configuration Reference](Documentation/en/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
+| [Background Guide](Documentation/en/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
+| [Controls Guide](Documentation/en/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
+| [Formats Guide](Documentation/en/FORMATS.md) | multi-format parser, repair/clean pipeline, side-track merge, and export |
+| [Data Model Reference](Documentation/en/MODEL.md) | Format-agnostic lyric data structures and timing semantics |
+| [Stage Guide](Documentation/en/STAGE.md) | Single-canvas backdrop + lyrics stage and frame stride |
+| [Playback Integration](Documentation/en/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, and audio metering |
+| [Architecture](Documentation/en/ARCHITECTURE.md) | Decoding, layout, Metal pipeline, glyph atlas, and caching design |
+| [Performance & Benchmarks](Documentation/en/PERFORMANCE.md) | Frame budgets, benchmark methodology, and local regression checks |
+| [Testing Guide](Documentation/en/TESTING.md) | Unit tests, deterministic render probes, and parity verification |
+| [Changelog](Documentation/en/CHANGELOG.md) / [变更记录 (ZH)](CHANGELOG.md) | Release history and notable changes |
+| [Contributing](CONTRIBUTING.md#contributing) | Development setup, branches and PRs, testing, docs, and licensing (bilingual, English & Chinese welcome) |
+| [Security Policy](SECURITY.md#security-policy) | Supported versions and private vulnerability reporting (bilingual) |
+| [Code of Conduct](CODE_OF_CONDUCT.md#code-of-conduct) | Community expectations and reporting (bilingual) |
+| [API Stability & Release Policy](Documentation/en/API_STABILITY.md) | Public API boundary, SemVer, deprecation, release steps, and SPI requirements |
+| [Roadmap](Documentation/en/ROADMAP.md) / [公开路线图 (ZH)](Documentation/ROADMAP.md) | Current priorities, mid-term exploration, and explicit non-goals (no unconfirmed release dates) |
 
-- **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.md) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively.
+- **Interactive Playground**: Open `MelismaPlayground.xcodeproj` under [Examples/MelismaPlayground](Examples/MelismaPlayground/README.en.md) ([简体中文](Examples/MelismaPlayground/README.md)) to preview all modules live on macOS, iOS, and iPadOS and tune settings interactively. The UI is localized in English and Simplified Chinese and follows the system language by default.
 
 ## Projects Using MelismaKit
 
 - **[Muci](https://player.kmgccc.cn)** ([GitHub](https://github.com/kmgcc/Muci)): Native local music player for macOS powered by MelismaKit for word-timed lyrics, fluid cover backdrops, and transport controls.
 - **[MeloX](https://melox.luoxe.cn)** ([GitHub](https://github.com/youshen2/MeloX)): Native third-party NetEase Cloud Music client for iOS and macOS using MelismaKit for word-timed lyrics rendering.
 
-If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and usage notes.
+If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and integration notes—real-world feedback also helps prioritize fixes and edge cases.
 
 ## Related Projects
 

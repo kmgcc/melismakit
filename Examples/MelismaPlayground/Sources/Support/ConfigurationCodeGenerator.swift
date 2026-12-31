@@ -17,13 +17,25 @@ enum CandidateComparisonPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .standard: return String(localized: "AM 移动端")
+        case .muciRef: return String(localized: "Muci 参考")
+        }
+    }
+
     var configuration: LyricsConfiguration {
         var config = LyricsConfiguration()
         switch self {
         case .standard:
             config.typography.fontFamily = " "
+            #if os(iOS)
+            config.typography.fontWeight = .css(700)
+            config.typography.secondaryFontWeight = .css(700)
+            #else
             config.typography.fontWeight = .css(600)
             config.typography.secondaryFontWeight = .css(500)
+            #endif
             config.layout.focusOffset = 120
             config.motion.exitFadeDelay = 0.05
             config.motion.exitBlurDelay = 0.05
@@ -91,6 +103,7 @@ enum LyricsConfigurationCodeGenerator {
         if includeDefaults || l.focusAnchor != bl.focusAnchor { lines.append("configuration.layout.focusAnchor = .\(l.focusAnchor.rawValue)") }
         if includeDefaults || l.focusOffset != bl.focusOffset { lines.append("configuration.layout.focusOffset = \(fmtDouble(l.focusOffset))") }
         if includeDefaults || l.horizontalPadding != bl.horizontalPadding { lines.append("configuration.layout.horizontalPadding = \(fmtOptDouble(l.horizontalPadding))") }
+        if includeDefaults || l.horizontalAlignment != bl.horizontalAlignment { lines.append("configuration.layout.horizontalAlignment = .\(l.horizontalAlignment.rawValue)") }
         if includeDefaults || l.lineWrapping != bl.lineWrapping { lines.append("configuration.layout.lineWrapping = .\(l.lineWrapping.rawValue)") }
         if includeDefaults || l.hidesPassedLines != bl.hidesPassedLines { lines.append("configuration.layout.hidesPassedLines = \(l.hidesPassedLines)") }
         if includeDefaults || l.alwaysPostpositionsBackground != bl.alwaysPostpositionsBackground { lines.append("configuration.layout.alwaysPostpositionsBackground = \(l.alwaysPostpositionsBackground)") }

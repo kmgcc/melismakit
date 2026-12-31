@@ -215,13 +215,13 @@ struct PerformanceHUDView: View {
                 tint: frameTimeColor(s.gpuMilliseconds, warn: 2.0, hot: 4.16)
             )
             row("歌词绘制调用", "\(s.drawCalls)")
-            row("字形图集", formatBytes(s.glyphAtlasBytes) + " / \(s.glyphAtlasPages) 页")
+            row("字形图集", String(localized: "\(formatBytes(s.glyphAtlasBytes)) / \(s.glyphAtlasPages) 页"))
             row("字形缓存", formatBytes(s.glyphCacheBytes), tint: cacheColor)
             row("缓存未命中", "\(s.glyphCacheMisses)", tint: s.glyphCacheMisses > 200 ? .orange : .primary)
             row("排版次数", "\(s.layoutCount)")
             row("可见行 / 激活行", "\(s.visibleRows) / \(s.activeRows)")
             row("阶段", s.phase.rawValue, tint: s.phase == .outro ? .purple : .primary)
-            row("跟随", s.following ? "是" : "否", tint: s.following ? .green : .orange)
+            row("跟随", s.following ? String(localized: "是") : String(localized: "否"), tint: s.following ? .green : .orange)
             row("整体不透明度", String(format: "%.2f", s.contentOpacity))
 
             if config.effects.isBlurEnabled {
@@ -264,7 +264,7 @@ struct PerformanceHUDView: View {
         .modifier(PerformanceHUDGlass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
     }
 
-    private func row(_ label: String, _ value: String, tint: Color = .primary) -> some View {
+    private func row(_ label: LocalizedStringKey, _ value: String, tint: Color = .primary) -> some View {
         HStack(spacing: 8) {
             Text(label)
                 .font(.caption2)
@@ -294,16 +294,25 @@ private struct PerformanceHUDGlass: ViewModifier {
     let shape: RoundedRectangle
 
     func body(content: Content) -> some View {
+        // Xcode 16's SDK has no glassEffect symbol, even behind a runtime #available.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, iOS 26.0, *) {
             content
                 .background(Color.black.opacity(0.42), in: shape)
                 .glassEffect(.clear, in: shape)
         } else {
-            content
-                .background(Color.black.opacity(0.52), in: shape)
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+            materialFallback(content)
         }
+        #else
+        materialFallback(content)
+        #endif
+    }
+
+    private func materialFallback(_ content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.52), in: shape)
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
     }
 }

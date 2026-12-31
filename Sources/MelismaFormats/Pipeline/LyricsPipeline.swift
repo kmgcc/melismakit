@@ -3,9 +3,13 @@ import MelismaModel
 
 /// An optional side track (translation or romanization) supplied to `LyricsPipeline`.
 public struct LyricsSideTrackInput: Equatable, Hashable, Sendable {
+    /// Input payload for a translation or romanization side track.
     public enum Source: Equatable, Hashable, Sendable {
+        /// Raw lyric text decoded with the supplied parse options.
         case text(String, parseOptions: LyricsParseOptions = .init())
+        /// Raw lyric bytes decoded with automatic encoding detection.
         case data(Data, parseOptions: LyricsParseOptions = .init())
+        /// Pre-parsed `LyricsDocument` ready for merging.
         case document(LyricsDocument)
     }
 
@@ -75,7 +79,7 @@ public struct LyricsSkippedSideTrack: Equatable, Hashable, Sendable {
 public enum LyricsContent: Equatable, Hashable, Sendable {
     /// Lyrics to show; the document has at least one group.
     case lyrics(LyricsDocument)
-    /// The source only says that the track is instrumental (e.g. `纯音乐，请欣赏`).
+    /// The source only says that the track is instrumental (e.g. `"Instrumental"` or `"纯音乐，请欣赏"`).
     case instrumentalPlaceholder
     /// Nothing is left after cleaning.
     case empty
@@ -84,7 +88,15 @@ public enum LyricsContent: Equatable, Hashable, Sendable {
 /// Aggregated output of `LyricsPipeline`, including the final `LyricsDocument` and audit reports from each stage.
 public struct LyricsPipelineResult: Equatable, Hashable, Sendable {
     public var document: LyricsDocument
-    public var detectedFormat: LyricsFormat?
+    /// Original 1.x format, or `nil` for extended imports and bare in-memory documents.
+    public var detectedFormat: LyricsFormat? {
+        didSet { extendedFormat = nil }
+    }
+    fileprivate var extendedFormat: LyricsInputFormat?
+    /// Exact input profile for parsed text, bytes or an explicit import; `nil` for bare documents.
+    public var inputFormat: LyricsInputFormat? {
+        detectedFormat.map(LyricsInputFormat.init) ?? extendedFormat
+    }
     public var repairReport: LyricsRepairReport
     public var cleanReport: LyricsCleanReport
     /// One report per side track, in input order. A skipped track has an all-zero report.
@@ -149,6 +161,19 @@ public struct LyricsPipeline: Sendable {
             detectedFormat: parsed.detectedFormat,
             sideTracks: sideTracks
         )
+    }
+
+    /// Processes an import without reparsing or dropping its source format. To merge side tracks
+    /// in an additional format, import them first and pass their documents as `.document` sources.
+    public func process(
+        imported input: LyricsImportResult,
+        sideTracks: [LyricsSideTrackInput] = []
+    ) throws -> LyricsPipelineResult {
+        var result = try runStages(
+            document: input.document, detectedFormat: input.format.legacyFormat, sideTracks: sideTracks
+        )
+        if input.format.legacyFormat == nil { result.extendedFormat = input.format }
+        return result
     }
 
     /// Runs repair, cleaning, and side-track merging on an already-parsed in-memory `LyricsDocument`.

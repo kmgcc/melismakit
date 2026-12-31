@@ -1,13 +1,15 @@
+[简体中文](README.md) | [English](en/README.md)
+
 # MelismaKit 文档索引
 
-本索引汇总 MelismaKit 1.x 的公开文档，按入门、模块指南、播放集成与工程参考分类。目标支持平台为 macOS 15+、iOS 18+ 与 iPadOS 18+（Swift 6.1+ 工具链）。完整模块指南以中文维护，英文入口见 [README.en.md](../README.en.md) 与 [Getting Started](GETTING_STARTED.en.md)。
+本索引汇总 MelismaKit 1.x 的公开文档，按入门、模块指南、播放集成与工程参考分类。目标支持平台为 macOS 15+、iOS 18+ 与 iPadOS 18+（Swift 6.1+ 工具链）。完整英文文档见 [English Documentation](en/README.md)。
 
 ## 入门
 
 | 文档 | 内容 |
 |---|---|
 | [项目主页 (README)](../README.md) / [English](../README.en.md) | 工具包定位、效果预览、模块总览与最小示例 |
-| [快速开始](GETTING_STARTED.md) / [Getting Started (EN)](GETTING_STARTED.en.md) | SwiftPM 与 Xcode 安装、按场景选模块、首个 SwiftUI 接入与常见排障 |
+| [快速开始](GETTING_STARTED.md) / [English](en/GETTING_STARTED.md) | SwiftPM 与 Xcode 安装、按场景选模块、首个 SwiftUI 接入与常见排障 |
 
 ## 模块指南
 
@@ -26,7 +28,7 @@
 | 文档 / 工程 | 内容 |
 |---|---|
 | [播放器时钟与交互集成](PLAYBACK_INTEGRATION.md) | 时钟外推与校准、倍速播放、Seek 级联动画、多视图控制器管理与音频分析桥接 |
-| [MelismaPlayground 示例应用](../Examples/MelismaPlayground/README.md) | macOS / iOS / iPadOS 五页交互调参、Now Playing 演示与性能 HUD |
+| [MelismaPlayground 示例应用](../Examples/MelismaPlayground/README.md) / [English](../Examples/MelismaPlayground/README.en.md) | macOS / iOS / iPadOS 五页交互调参、Now Playing 演示、中英文本地化与性能 HUD |
 | [ConsumerSmoke 契约工程](../Examples/ConsumerSmoke) | 独立包名的外部依赖示例，验证 6 个公开产物在 Swift 6 下的公开符号可用性与 `LyricsCueSheet` 调用 |
 
 ## 架构、性能与测试
@@ -37,14 +39,15 @@
 | [性能与基准](PERFORMANCE.md) | 离屏 GPU、窗口呈现耗时指标与本地回归测试方法 |
 | [测试指南](TESTING.md) | macOS 与 iOS 统一验证入口、单元测试、确定性渲染探针、基准工具与像素一致性校验 |
 | [API 稳定性与发布规范](API_STABILITY.md) | 公开 API 范围、SemVer、废弃流程、发布步骤与 Swift Package Index 收录条件 |
-| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、测试门禁、分支与提交约定、文档和许可证责任 |
+| [公开路线图](ROADMAP.md) / [English](en/ROADMAP.md) | 近期维护重点、中期探索方向与非目标范围（不含未确定的发布日期） |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境配置、首次贡献指引、代码审查清单、测试门禁、分支与提交约定、文档和许可证责任 |
 
 ## 版本与许可
 
 | 文档 | 内容 |
 |---|---|
-| [变更记录](../CHANGELOG.md) | 各版本功能新增、修复与行为变更 |
+| [变更记录](../CHANGELOG.md) / [English](en/CHANGELOG.md) | 各版本功能新增、修复与行为变更 |
 | [许可证 (LICENSE)](../LICENSE) | GNU Affero General Public License v3.0 完整条款 |
 | [版权与归属声明 (NOTICE)](../NOTICE) | AMLL 上游来源、修改说明与第三方声明 |
-| [安全策略](../SECURITY.md) | 支持版本、私密漏洞报告与处理范围 |
-| [行为准则](../CODE_OF_CONDUCT.md) | 社区协作标准与举报方式 |
+| [安全策略](../SECURITY.md) | 支持版本、私密漏洞报告与处理范围（中英双语） |
+| [行为准则](../CODE_OF_CONDUCT.md) | 社区协作标准与举报方式（中英双语） |

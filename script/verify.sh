@@ -9,8 +9,8 @@ usage() {
   cat <<'EOF'
 用法: script/verify.sh <macos|ios|release|all> [--report PATH]
 
-  macos    Debug 严格构建与测试、语料、架构、文档链接、公共 API 兼容性和 macOS 独立消费者构建与测试
-  ios      六个公开产物的 iOS 构建、iOS 模拟器测试、iOS 独立消费者构建与测试
+  macos    Xcode 整包构建、SwiftPM Debug 严格构建与测试、语料、架构、文档链接、公共 API 兼容性和 macOS 独立消费者构建与测试
+  ios      Xcode 整包及六个公开产物的 iOS 构建、iOS 模拟器测试、iOS 独立消费者构建与测试
   release  Release 严格构建、性能门禁和确定性渲染探针（需要 Metal）
   all      依次执行 macos、ios、release
 
@@ -126,6 +126,8 @@ run_step() {
 verify_macos() {
   targets+=("macOS ($arch)")
   run_step macos-manifest bash -c 'swift package dump-package >/dev/null'
+  run_step macos-package-xcode xcodebuild build -scheme MelismaKit-Package \
+    -destination "platform=macOS,arch=$arch" -quiet CODE_SIGNING_ALLOWED=NO
   run_step macos-build swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
   run_step macos-tests swift test --configuration debug --skip-build
   run_step macos-fixtures swift run --quiet MelismaKitBench --verify-fixtures
@@ -138,6 +140,8 @@ verify_macos() {
 
 verify_ios() {
   run_step ios-manifest bash -c 'swift package dump-package >/dev/null'
+  run_step ios-package-xcode xcodebuild build -scheme MelismaKit-Package \
+    -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
   local product
   for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
     run_step "ios-build-$product" xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' \

@@ -5,8 +5,11 @@ import Foundation
 /// Uses a single source of truth (`Content`) so plain-text and word-timed
 /// layers can never drift out of sync.
 public struct LyricTextLayer: Equatable, Hashable, Codable, Sendable {
+    /// Storage representation of a translation or romanization layer.
     public enum Content: Equatable, Hashable, Codable, Sendable {
+        /// Whole-line plain text without per-word timestamps.
         case plain(String)
+        /// Word-timed sequence of `LyricWord` tokens.
         case timed([LyricWord])
     }
 

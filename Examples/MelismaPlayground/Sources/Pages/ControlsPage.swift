@@ -9,6 +9,14 @@ enum ControlMetricsChoice: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .compact: return String(localized: "紧凑")
+        case .regular: return String(localized: "标准")
+        case .large: return String(localized: "大号")
+        }
+    }
+
     var metrics: ControlMetrics {
         switch self {
         case .compact: return .compact
@@ -25,6 +33,15 @@ enum ControlTintChoice: String, CaseIterable, Identifiable {
     case amber = "暖琥珀"
 
     var id: String { rawValue }
+
+    var localizedTitle: String {
+        switch self {
+        case .primary: return String(localized: "系统主色")
+        case .pureWhite: return String(localized: "纯白")
+        case .rose: return String(localized: "玫瑰粉")
+        case .amber: return String(localized: "暖琥珀")
+        }
+    }
 
     var color: ControlColor {
         switch self {
@@ -143,12 +160,12 @@ struct ControlsPage: View {
                         canSkipPrevious: options.canSkipPrevious,
                         canSkipNext: options.canSkipNext,
                         configuration: options.effectiveConfiguration,
-                        onPrevious: { options.log("上一曲 触发") },
+                        onPrevious: { options.log(String(localized: "上一曲 触发")) },
                         onPlayPause: {
                             options.isPlaying.toggle()
-                            options.log(options.isPlaying ? "切换至播放" : "切换至暂停")
+                            options.log(options.isPlaying ? String(localized: "切换至播放") : String(localized: "切换至暂停"))
                         },
-                        onNext: { options.log("下一曲 触发") }
+                        onNext: { options.log(String(localized: "下一曲 触发")) }
                     )
                     .controlFeedback(options.externalFeedback)
                     .padding(.horizontal, 28)
@@ -167,7 +184,7 @@ struct ControlsPage: View {
                             configuration: options.effectiveConfiguration
                         ) {
                             options.isPlaying.toggle()
-                            options.log("播放/暂停 -> \(options.isPlaying ? "播放" : "暂停")")
+                            options.log(options.isPlaying ? String(localized: "播放/暂停 -> 播放") : String(localized: "播放/暂停 -> 暂停"))
                         }
                         .controlFeedback(options.externalFeedback)
                     }
@@ -181,7 +198,7 @@ struct ControlsPage: View {
                             isEnabled: options.isEnabled && options.canSkipNext,
                             configuration: options.effectiveConfiguration
                         ) {
-                            options.log("切歌按钮 触发")
+                            options.log(String(localized: "切歌按钮 触发"))
                         }
                         .controlFeedback(options.externalFeedback)
                     }
@@ -224,13 +241,13 @@ struct ControlsInspectorView: View {
                     title: "预览背景",
                     options: Array(StageBackdropMode.allCases),
                     selection: $options.backdropMode
-                ) { $0.rawValue }
+                ) { $0.localizedTitle }
 
                 CapsulePickerRow(
                     title: "尺寸档位",
                     options: Array(ControlMetricsChoice.allCases),
                     selection: $options.metricsChoice
-                ) { $0.rawValue }
+                ) { $0.localizedTitle }
 
                 SnapSliderRow(
                     title: "等比缩放",
@@ -267,21 +284,21 @@ struct ControlsInspectorView: View {
                     HStack(spacing: 6) {
                         Button("上一曲") {
                             options.externalFeedback = .previous()
-                            options.log("外部按键: 上一曲")
+                            options.log(String(localized: "外部按键: 上一曲"))
                         }
                         Button("播放/暂停") {
                             options.isPlaying.toggle()
-                            options.log("外部按键: 切换至\(options.isPlaying ? "播放" : "暂停")")
+                            options.log(options.isPlaying ? String(localized: "外部按键: 切换至播放") : String(localized: "外部按键: 切换至暂停"))
                         }
                         Button("下一曲") {
                             options.externalFeedback = .next()
-                            options.log("外部按键: 下一曲")
+                            options.log(String(localized: "外部按键: 下一曲"))
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     Button("模拟自动播完下一曲（无动画）") {
-                        options.log("自动播完 -> 下一曲（不触发切歌动画）")
+                        options.log(String(localized: "自动播完 -> 下一曲（不触发切歌动画）"))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
@@ -295,7 +312,7 @@ struct ControlsInspectorView: View {
                     Spacer()
                     Picker("", selection: $options.tintChoice) {
                         ForEach(ControlTintChoice.allCases) { tint in
-                            Text(tint.rawValue).tag(tint)
+                            Text(tint.localizedTitle).tag(tint)
                         }
                     }
                     .labelsHidden()
@@ -356,7 +373,7 @@ struct ControlsInspectorView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(showsSprings ? "已展开" : "已折叠")
+                .accessibilityValue(showsSprings ? LocalizedStringKey("已展开") : LocalizedStringKey("已折叠"))
 
                 if showsSprings {
                     let defaults = ControlMotionConfiguration.standard
@@ -389,7 +406,7 @@ struct ControlsInspectorView: View {
     }
 
     @ViewBuilder
-    private func springRows(_ title: String, _ spring: Binding<ControlSpringParameters>,
+    private func springRows(_ title: LocalizedStringKey, _ spring: Binding<ControlSpringParameters>,
                             _ defaults: ControlSpringParameters) -> some View {
         let radius = min(0.20, 0.60 - defaults.bounce)
         Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -403,17 +420,17 @@ struct ControlsInspectorView: View {
 
     private func controlBlendModeLabel(_ mode: ControlBlendMode) -> String {
         switch mode {
-        case .normal: return "正常"
-        case .plusLighter: return "提亮叠色"
-        case .plusDarker: return "压暗叠色"
-        case .screen: return "滤色"
-        case .overlay: return "叠加"
-        case .softLight: return "柔光"
+        case .normal: return String(localized: "正常")
+        case .plusLighter: return String(localized: "提亮叠色")
+        case .plusDarker: return String(localized: "压暗叠色")
+        case .screen: return String(localized: "滤色")
+        case .overlay: return String(localized: "叠加")
+        case .softLight: return String(localized: "柔光")
         default: return mode.rawValue
         }
     }
 
-    private func controlSwitchRow(_ title: String, isOn: Binding<Bool>) -> some View {
+    private func controlSwitchRow(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(title)
                 .font(.caption)

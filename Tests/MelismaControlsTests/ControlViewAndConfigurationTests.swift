@@ -277,11 +277,12 @@ final class ControlViewAndConfigurationTests: XCTestCase {
         XCTAssertEqual(enterScaleAnim?.fillMode, .backwards)
         XCTAssertGreaterThan(enterScaleAnim?.beginTime ?? 0, 0)
 
-        // Rapid press inside the 40ms window strips .backwards cleanly and re-presses pause layer.
+        // The stage takes the press; both glyphs keep their handoff under it.
         XCTAssertEqual(button.simulatePointerDown(at: center), .beginPress)
-        let pressAnim = button.pauseLayer.animation(forKey: "symbol.scale") as? CASpringAnimation
+        let pressAnim = button.stageLayer.animation(forKey: "symbol.scale") as? CASpringAnimation
         XCTAssertNotNil(pressAnim)
         XCTAssertNotEqual(pressAnim?.fillMode, .backwards)
+        XCTAssertEqual(button.pauseLayer.animation(forKey: "symbol.scale")?.beginTime, enterScaleAnim?.beginTime)
         XCTAssertEqual(button.playLayer.opacity, 0)
 
         // Rapid reversal release flips back to play symbol.
@@ -318,7 +319,8 @@ final class ControlViewAndConfigurationTests: XCTestCase {
         XCTAssertNil(button.pauseLayer.animation(forKey: "symbol.scale"))
         let enterOpacity = button.pauseLayer.animation(forKey: "symbol.opacity") as? CASpringAnimation
         XCTAssertNotNil(enterOpacity)
-        XCTAssertEqual(enterOpacity?.beginTime ?? -1, 0, accuracy: 1e-6)
+        XCTAssertLessThanOrEqual(enterOpacity?.beginTime ?? .infinity, button.pauseLayer.convertTime(CACurrentMediaTime(), from: nil))
+        XCTAssertNotEqual(enterOpacity?.fillMode, .backwards)
     }
 
     func testDelayedActionCommitCancelsWhenDisabled() {
@@ -555,7 +557,7 @@ final class ControlViewAndConfigurationTests: XCTestCase {
 
         controls.triggerFeedback(.playPause)
         XCTAssertNil(controls.playPauseButton.support.highlightLayer)
-        XCTAssertNotNil(controls.playPauseButton.playLayer.animation(forKey: "symbol.scale") as? CAKeyframeAnimation)
+        XCTAssertNotNil(controls.playPauseButton.stageLayer.animation(forKey: "symbol.scale") as? CAKeyframeAnimation)
         XCTAssertTrue(events.isEmpty)
 
         // Enabling only showsPressHighlight must not flash highlight on external triggers.
@@ -618,8 +620,8 @@ final class ControlViewAndConfigurationTests: XCTestCase {
 
         let play = PlayPauseButtonView(isPlaying: false, configuration: config)
         play.triggerPressFeedback()
-        XCTAssertNil(play.playLayer.animation(forKey: "symbol.scale"))
-        XCTAssertNotNil(play.playLayer.animation(forKey: "symbol.opacity") as? CAKeyframeAnimation)
+        XCTAssertNil(play.stageLayer.animation(forKey: "symbol.scale"))
+        XCTAssertNotNil(play.stageLayer.animation(forKey: "symbol.opacity") as? CAKeyframeAnimation)
 
         // ControlFeedbackEvent equality distinguishes consecutive identical actions.
         let first = ControlFeedbackEvent.next()

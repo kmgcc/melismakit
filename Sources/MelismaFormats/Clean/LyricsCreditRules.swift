@@ -6,14 +6,17 @@ import Foundation
 /// Keywords ignore case, character width, spaces, and punctuation. The rules have no effect when
 /// `stripCreditLines` is `false`.
 public struct LyricsCreditRules: Equatable, Hashable, Sendable {
-    /// Extra labels that mark a credit line, anywhere in the song: `"编舞"` removes `编舞：某某`,
-    /// `编舞指导：某某`, and a line reading only `编舞`. A keyword of one character must be the whole label.
+    /// Extra labels that mark a credit line anywhere in the song: for example, `"Choreography"` (or `"编舞"`)
+    /// removes `"Choreography: Name"`, `"Choreography Director: Name"`, and a standalone `"Choreography"` line.
+    /// A single-character keyword must match the entire label.
     public var additionalKeywords: [String]
-    /// Built-in keywords to stop using: `"和声"` keeps `和声：啦啦啦` while `和声编写：某某` is still
-    /// removed. `additionalKeywords` wins when both contain a keyword.
+    /// Built-in keywords to disable: for example, excluding `"Chorus"` (or `"和声"`) keeps `"Chorus: la la la"`
+    /// while still removing role compounds such as `"Chorus Arrangement: Name"`. `additionalKeywords` wins when
+    /// both lists contain the same keyword.
     public var excludedKeywords: [String]
-    /// Whether to remove platform notices such as `本歌词由 AI 生成`, `歌词仅供参考`, or
-    /// `10亿现金激励，千亿流量扶持！` (default `true`).
+    /// Whether to remove built-in platform notices such as AI-generation disclaimers, "lyrics for reference only",
+    /// promotional banners (e.g. `本歌词由 AI 生成`, `歌词仅供参考`, `10亿现金激励，千亿流量扶持！`), and
+    /// contact-email lines (default `true`).
     public var removePlatformNotices: Bool
     /// Extra notice texts; a line containing one of them is removed. Applies regardless of `removePlatformNotices`.
     public var additionalNoticePhrases: [String]

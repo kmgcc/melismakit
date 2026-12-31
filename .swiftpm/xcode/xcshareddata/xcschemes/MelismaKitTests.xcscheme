@@ -19,6 +19,10 @@
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry buildForTesting = "YES" buildForRunning = "NO" buildForProfiling = "NO" buildForArchiving = "NO" buildForAnalyzing = "NO">
+            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "PlaygroundFormatsTests" BuildableName = "PlaygroundFormatsTests" BlueprintName = "PlaygroundFormatsTests" ReferencedContainer = "container:">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry buildForTesting = "YES" buildForRunning = "NO" buildForProfiling = "NO" buildForArchiving = "NO" buildForAnalyzing = "NO">
             <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "MelismaBackgroundTests" BuildableName = "MelismaBackgroundTests" BlueprintName = "MelismaBackgroundTests" ReferencedContainer = "container:">
             </BuildableReference>
          </BuildActionEntry>
@@ -48,6 +52,10 @@
          </TestableReference>
          <TestableReference skipped = "NO">
             <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "MelismaFormatsTests" BuildableName = "MelismaFormatsTests" BlueprintName = "MelismaFormatsTests" ReferencedContainer = "container:">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference skipped = "NO">
+            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "PlaygroundFormatsTests" BuildableName = "PlaygroundFormatsTests" BlueprintName = "PlaygroundFormatsTests" ReferencedContainer = "container:">
             </BuildableReference>
          </TestableReference>
          <TestableReference skipped = "NO">

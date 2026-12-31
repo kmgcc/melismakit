@@ -29,6 +29,7 @@ public final class SkipButtonView: ControlPlatformView {
     internal private(set) var pressStateMachine = ControlPressStateMachine()
     internal let support: ControlButtonSupport
 
+    private var relay: SkipRelayTransition?
     private var basePath: CGPath = CGMutablePath()
     private var anchors: [CGFloat] = SkipRelayGeometry.anchors(for: .next)
     private var lastStageSize: CGFloat = -1
@@ -108,31 +109,24 @@ public final class SkipButtonView: ControlPlatformView {
     ///
     /// When Reduce Motion is active, the path relay is skipped per accessibility guidelines.
     public func triggerRelayAnimation() {
-        guard !isReduceMotionActive else { return }
+        guard isEnabled, !isReduceMotionActive else { return }
         let stageBounds = containerLayer.bounds
         guard stageBounds.width > 0 else { return }
 
         let spring = ControlSpring(parameters: configuration.motion.skipRelay)
         let stageSize = stageBounds.width
-        let currentDirection = direction
-        let currentAnchors = anchors
-        let (duration, sampledPoses) = SkipRelayGeometry.sampleRelay(
-            spring: spring, stageSize: stageSize, direction: currentDirection
-        )
-
-        let restPoses = SkipRelayGeometry.poses(
-            progress: 1,
-            stageSize: stageSize,
-            direction: currentDirection
-        )
+        let now = containerLayer.convertTime(CACurrentMediaTime(), from: nil)
+        let next = SkipRelayTransition(spring: spring, size: stageSize, direction: direction,
+                                       at: now, interrupting: relay?.sample(at: now))
+        relay = next
+        let sampledPoses = next.frames
+        let duration = next.duration
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        applyPoses(restPoses)
-
         for (index, arrowLayer) in arrowLayers.enumerated() {
-            let anchor = currentAnchors[index]
+            let anchor = SkipRelayGeometry.centerAnchorRatio
             let pathValues: [CGPath] = sampledPoses.map { framePoses in
                 SkipRelayGeometry.transformedPath(
                     basePath: basePath,
@@ -145,7 +139,11 @@ public final class SkipButtonView: ControlPlatformView {
                 Float(framePoses[index].opacity)
             }
 
+            arrowLayer.path = pathValues.last
+            arrowLayer.opacity = opacityValues.last ?? 0
+
             let pathAnimation = CAKeyframeAnimation(keyPath: "path")
+            pathAnimation.beginTime = now
             pathAnimation.values = pathValues
             pathAnimation.duration = duration
             pathAnimation.calculationMode = .linear
@@ -153,6 +151,7 @@ public final class SkipButtonView: ControlPlatformView {
             arrowLayer.add(pathAnimation, forKey: Self.relayPathKey)
 
             let opacityAnimation = CAKeyframeAnimation(keyPath: "opacity")
+            opacityAnimation.beginTime = now
             opacityAnimation.values = opacityValues
             opacityAnimation.duration = duration
             opacityAnimation.calculationMode = .linear
@@ -169,7 +168,12 @@ public final class SkipButtonView: ControlPlatformView {
     /// Do not call this for automatic track changes (such as advancing when a track finishes naturally).
     /// When `includesHighlight` is `nil`, follows `configuration.style.showsExternalPressHighlight` (default `false`).
     public func triggerPressFeedback(includesHighlight: Bool? = nil) {
-        guard isEnabled, !pressStateMachine.isPressing else { return }
+        guard isEnabled else { return }
+        if pressStateMachine.isPressing {
+            // Keep the physical press envelope while acknowledging the independent skip event.
+            triggerRelayAnimation()
+            return
+        }
         let reduced = isReduceMotionActive
         let shouldHighlight = includesHighlight ?? configuration.style.showsExternalPressHighlight
         if shouldHighlight {
@@ -269,6 +273,10 @@ public final class SkipButtonView: ControlPlatformView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        support.observeBackground(for: window?.windowScene) { [weak self] in
+            self?.activeTouch = nil
+            self?.cancelActiveInteraction(cancelPendingActions: true)
+        }
         if window == nil {
             activeTouch = nil
             cancelActiveInteraction(cancelPendingActions: true)
@@ -367,10 +375,8 @@ public final class SkipButtonView: ControlPlatformView {
     }
 
     internal func prepareForDismantle() {
-        support.resetHighlight()
         onTrigger = nil
-        support.cancelPendingActionCommits()
-        _ = pressStateMachine.cancel()
+        cancelActiveInteraction(cancelPendingActions: true)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         containerLayer.removeAllAnimations()
@@ -451,7 +457,7 @@ public final class SkipButtonView: ControlPlatformView {
         #elseif os(iOS)
         isOpaque = false
         backgroundColor = .clear
-        isExclusiveTouch = true
+        isExclusiveTouch = false
         isMultipleTouchEnabled = false
         layer.masksToBounds = false
         isAccessibilityElement = true
@@ -502,6 +508,7 @@ public final class SkipButtonView: ControlPlatformView {
         support.layoutHighlight(behind: containerLayer, configuration: configuration, color: resolvedFillColor)
 
         if geometryChanged {
+            relay = nil
             lastStageSize = stageSize
             lastLayoutDirection = direction
             basePath = ControlSymbols.skipArrowPath(in: stageBounds, mirrored: direction == .previous)
@@ -699,7 +706,26 @@ public final class SkipButtonView: ControlPlatformView {
 
     private func cancelActiveInteraction(cancelPendingActions: Bool) {
         if cancelPendingActions {
+            #if os(iOS)
+            activeTouch = nil
+            #endif
             support.cancelPendingActionCommits()
+            _ = pressStateMachine.cancel()
+            relay = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            containerLayer.removeAnimation(forKey: Self.pressScaleKey)
+            containerLayer.removeAnimation(forKey: Self.pressOpacityKey)
+            containerLayer.transform = CATransform3DIdentity
+            containerLayer.opacity = 1
+            support.resetHighlight()
+            for arrow in arrowLayers {
+                arrow.removeAnimation(forKey: Self.relayPathKey)
+                arrow.removeAnimation(forKey: Self.relayOpacityKey)
+            }
+            applyPoses(SkipRelayGeometry.poses(progress: 1, stageSize: lastStageSize, direction: direction))
+            CATransaction.commit()
+            return
         }
         let effect = pressStateMachine.cancel()
         if effect == .cancelPress {

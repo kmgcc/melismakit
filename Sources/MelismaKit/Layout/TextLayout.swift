@@ -46,7 +46,9 @@ struct LineTextLayout {
     var isDynamic: Bool
     var mainLineCount: Int = 1
     var sublineCount: Int = 0
-    /// Distance from the alignment edge to the furthest shaped glyph.
+    var horizontalAlignment: LyricsHorizontalAlignment = .left
+    /// Width needed about the chosen anchor to enclose every shaped glyph.
+    /// Includes overhang, so an out-of-column glyph is not hidden by merely measuring its span.
     var inkWidth: Double = 0
 }
 
@@ -97,14 +99,14 @@ final class TextLayoutEngine {
     private var runCache: [MeasureKey: [(text: String, font: CTFont)]] = [:]
     private var widthCache: [MeasureKey: Double] = [:]
 
-    /// 新文档装载前调用：清空文本级缓存（key 随歌词内容变化，旧歌的文本不再命中），
-    /// 保留字体级缓存（key 空间小，跨歌可复用）。
+    /// Called before installing a new document: clears text-level caches (whose keys vary
+    /// per song) while retaining font-level caches for reuse across track switches.
     func beginInstall() {
         runCache.removeAll(keepingCapacity: false)
         widthCache.removeAll(keepingCapacity: false)
     }
 
-    /// 清空文本级缓存并释放底层哈希桶空间
+    /// Clears text-level measurement caches and releases backing hash storage.
     func clear() {
         runCache.removeAll(keepingCapacity: false)
         widthCache.removeAll(keepingCapacity: false)
@@ -117,13 +119,22 @@ final class TextLayoutEngine {
         return trimmed
     }
 
-    /// The tallest ascent among the configured Latin and CJK faces. Every run
-    /// in a row shares this baseline; top-aligning each run's mask box would
-    /// instead offset the baseline by the difference between the faces.
-    private func lineBaselineAscent(_ config: LyricsConfiguration, size: Double) -> Double {
+    private struct RowMetrics {
+        var halfLeading: Double
+        var baseline: Double
+    }
+
+    /// Keep one baseline across scripts and successive lines, independent of
+    /// which particular glyphs happen to have ascenders, descenders, or accents.
+    /// The row advance already includes leading: distribute it above and below
+    /// the shared typographic box instead of leaving all of it under the ink.
+    private func rowMetrics(_ config: LyricsConfiguration, size: Double, advance: Double) -> RowMetrics {
         let latin = font(config, size: size, text: "A")
         let cjk = font(config, size: size, text: "中")
-        return max(Double(CTFontGetAscent(latin)), Double(CTFontGetAscent(cjk)))
+        let ascent = Double(max(CTFontGetAscent(latin), CTFontGetAscent(cjk)))
+        let descent = Double(max(CTFontGetDescent(latin), CTFontGetDescent(cjk)))
+        let halfLeading = (advance - ascent - descent) / 2
+        return RowMetrics(halfLeading: halfLeading, baseline: halfLeading + ascent)
     }
 
     /// Convert a row's shared baseline into the top-origin used by glyph masks
@@ -154,6 +165,12 @@ final class TextLayoutEngine {
             content = max(10, hasDuet ? inner * 0.85 - size * 0.2 : inner - size * 0.4)
         }
         let naturalWrap = config.usesNaturalWrapping(for: width)
+        // Alignment is physical, not a reversal of glyphs or timed spans. If either
+        // singer uses the opposite lane, preserve both original lane alignments.
+        func alignment(for line: LyricLine) -> LyricsHorizontalAlignment {
+            if line.isDuet { return .right }
+            return hasDuet ? .left : config.layout.horizontalAlignment
+        }
         let backgroundLayout: LineTextLayout? = group.background.map { bgLine in
             var bgConfig = config
             let bgFamily = normalizedFamily(config.typography.backgroundFontFamily)
@@ -161,10 +178,10 @@ final class TextLayoutEngine {
             bgConfig.typography.cjkFontFamily = bgFamily ?? config.typography.cjkFontFamily
             bgConfig.typography.fontWeight = config.resolvedBackgroundFontWeight
             let bgSize = config.resolvedBackgroundFontSize(for: width)
-            return line(bgLine, authored: group.source.background, width: content, viewportWidth: width, config: bgConfig, dynamic: dynamic, fontSize: bgSize, naturalWrap: naturalWrap)
+            return line(bgLine, alignment: alignment(for: bgLine), authored: group.source.background, width: content, viewportWidth: width, config: bgConfig, dynamic: dynamic, fontSize: bgSize, naturalWrap: naturalWrap)
         }
         return GroupTextLayout(
-            main: line(group.main, authored: group.source.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
+            main: line(group.main, alignment: alignment(for: group.main), authored: group.source.main, width: content, viewportWidth: width, config: config, dynamic: dynamic, fontSize: size, naturalWrap: naturalWrap),
             background: backgroundLayout,
             padding: size * 0.4,
             gap: size * 0.3,
@@ -437,7 +454,7 @@ final class TextLayoutEngine {
         return layers.first
     }
 
-    private func line(_ original: LyricLine, authored: LyricLine?, width: Double, viewportWidth: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
+    private func line(_ original: LyricLine, alignment: LyricsHorizontalAlignment, authored: LyricLine?, width: Double, viewportWidth: Double, config: LyricsConfiguration, dynamic: Bool, fontSize: Double, naturalWrap: Bool = false) -> LineTextLayout {
         var line = original
         var subConfig = config
         let secondaryFamily = normalizedFamily(config.typography.secondaryFontFamily)
@@ -490,9 +507,26 @@ final class TextLayoutEngine {
         let hasRuby = atoms.contains { !$0.word.ruby.isEmpty }
         let romanSize = max(10, fontSize * 0.5)
         let romanGap = romanSize * 0.3
-        let mainBaseline = lineBaselineAscent(config, size: fontSize)
         let hasRoman = romanUnderWords && line.words.contains { !$0.romanization.isEmpty }
-        let romanBaseline = hasRuby || hasRoman ? lineBaselineAscent(config, size: romanSize) : 0
+        let secondaryTexts = [romanUnderWords ? nil : roman?.text, config.content.showsTranslation
+            ? selectLayer(line.translations, preferred: config.content.preferredTranslationLanguage, fallbackToLocale: true)?.text : nil]
+            .compactMap { $0 }.filter { $0.contains { !$0.isWhitespace } }
+        let mainAdvance = fontSize * GroupTextLayout.lineHeightFactor
+        let annotationAdvance = fontSize * 0.5
+        let secondaryAdvance = subSize * GroupTextLayout.lineHeightFactor
+        let trailingInset = fontSize * (original.isBackground ? 0.4 : GroupTextLayout.mainBottomInsetFactor)
+        let mainMetrics = rowMetrics(config, size: fontSize, advance: mainAdvance)
+        let annotations = hasRuby || hasRoman ? rowMetrics(config, size: romanSize, advance: annotationAdvance) : nil
+        let secondary = secondaryTexts.isEmpty ? nil : rowMetrics(subConfig, size: subSize, advance: secondaryAdvance)
+        // With sublines, trailingInset is an interior gap; without them it is
+        // outside the last baseline. Balance the whole block's outer margins
+        // without moving a single row boundary, wrap, hover rect or focus target.
+        let topMargin = (hasRuby ? annotations : nil)?.halfLeading ?? mainMetrics.halfLeading
+        let lastMainMargin = (hasRoman ? annotations : nil)?.halfLeading ?? mainMetrics.halfLeading
+        let bottomMargin = secondary?.halfLeading ?? (lastMainMargin + trailingInset)
+        let blockOffset = (bottomMargin - topMargin) / 2
+        let mainBaseline = mainMetrics.baseline + blockOffset
+        let romanBaseline = (annotations?.baseline ?? 0) + blockOffset
         // Split only an atom that cannot fit on an empty row. Keep ordinary
         // runs intact for shaping, and retain the original clock for motion.
         func baseWidth(of atom: TextAtom) -> Double {
@@ -543,7 +577,7 @@ final class TextLayoutEngine {
         var firstAtomOfSource: [Int: Int] = [:]
         for i in atoms.indices where firstAtomOfSource[atoms[i].source] == nil { firstAtomOfSource[atoms[i].source] = i }
         var words: [WordPlacement] = []
-        let rowHeight = fontSize * GroupTextLayout.lineHeightFactor + (hasRuby ? fontSize * 0.5 : 0) + (hasRoman ? fontSize * 0.5 : 0)
+        let rowHeight = mainAdvance + (hasRuby ? annotationAdvance : 0) + (hasRoman ? annotationAdvance : 0)
         struct RomanRun { var first: Int; var last: Int; var text: String; var extra: Double }
         /// A syllable paired with its character sits under that character.
         /// Other romanization runs once per authored word within a row and
@@ -580,42 +614,56 @@ final class TextLayoutEngine {
             return runs
         }
         func makeRows(_ advances: [Double]) -> [[Int]] {
-            // Adjacent timed spans can form a single unspaced token. Prefer
-            // their existing boundaries when that token exceeds the column.
-            var chunks: [[Int]] = []
-            var widths: [Double] = []
+            func wrapParagraph(_ indices: Range<Int>) -> [[Int]] {
+                // Adjacent timed spans can form a single unspaced token. Prefer
+                // their existing boundaries when that token exceeds the column.
+                var chunks: [[Int]] = []
+                var widths: [Double] = []
+                for i in indices {
+                    if i > indices.lowerBound, atoms[i - 1].chunk == atoms[i].chunk,
+                       widths[widths.count - 1] + advances[i] <= width {
+                        chunks[chunks.count - 1].append(i)
+                        widths[widths.count - 1] += advances[i]
+                    } else {
+                        chunks.append([i])
+                        widths.append(advances[i])
+                    }
+                }
+                let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
+                let breaks = naturalWrap
+                    ? naturalBreaks(widths:widths,texts:texts,width:width)
+                    : balancedBreaks(widths:widths,texts:texts,width:width)
+                var rows: [[Int]] = [[]]
+                for i in chunks.indices {
+                    if breaks.contains(i) && !rows[rows.count-1].isEmpty { rows.append([]) }
+                    rows[rows.count-1].append(contentsOf:chunks[i])
+                }
+                var trimmedRows: [[Int]] = []
+                for var row in rows {
+                    while let first = row.first, atoms[first].word.text.allSatisfy(\.isWhitespace) {
+                        row.removeFirst()
+                    }
+                    while let last = row.last, atoms[last].word.text.allSatisfy(\.isWhitespace) {
+                        row.removeLast()
+                    }
+                    if !row.isEmpty {
+                        trimmedRows.append(row)
+                    }
+                }
+                return trimmedRows.isEmpty ? [[]] : trimmedRows
+            }
+            var wrapped: [[Int]] = []
+            var start = atoms.startIndex
             for i in atoms.indices {
-                if i > 0, atoms[i - 1].chunk == atoms[i].chunk,
-                   widths[widths.count - 1] + advances[i] <= width {
-                    chunks[chunks.count - 1].append(i)
-                    widths[widths.count - 1] += advances[i]
-                } else {
-                    chunks.append([i])
-                    widths.append(advances[i])
-                }
+                let text = atoms[i].word.text
+                guard text.contains(where: \.isNewline), text.allSatisfy(\.isWhitespace) else { continue }
+                wrapped.append(contentsOf: wrapParagraph(start..<i))
+                for _ in text.filter(\.isNewline).dropFirst() { wrapped.append([]) }
+                start = i + 1
             }
-            let texts = chunks.map { $0.map { atoms[$0].word.text }.joined() }
-            let breaks = naturalWrap
-                ? naturalBreaks(widths:widths,texts:texts,width:width)
-                : balancedBreaks(widths:widths,texts:texts,width:width)
-            var rows: [[Int]] = [[]]
-            for i in chunks.indices {
-                if breaks.contains(i) && !rows[rows.count-1].isEmpty { rows.append([]) }
-                rows[rows.count-1].append(contentsOf:chunks[i])
-            }
-            var trimmedRows: [[Int]] = []
-            for var row in rows {
-                while let first = row.first, atoms[first].word.text.allSatisfy(\.isWhitespace) {
-                    row.removeFirst()
-                }
-                while let last = row.last, atoms[last].word.text.allSatisfy(\.isWhitespace) {
-                    row.removeLast()
-                }
-                if !row.isEmpty {
-                    trimmedRows.append(row)
-                }
-            }
-            return trimmedRows.isEmpty ? [[]] : trimmedRows
+            if wrapped.isEmpty { return wrapParagraph(start..<atoms.endIndex) }
+            wrapped.append(contentsOf: wrapParagraph(start..<atoms.endIndex))
+            return wrapped
         }
         // Rows wrap on the lyric alone, so turning romanization on keeps the
         // same line breaks. Only a row the syllables push past the column is
@@ -636,11 +684,10 @@ final class TextLayoutEngine {
             var extraAfter: [Int: Double] = [:], runAt: [Int: RomanRun] = [:]
             for run in rowRuns[r] { extraAfter[run.last, default: 0] += run.extra; runAt[run.first] = run }
             let rowWidth = widthOfRow(r)
-            var x = line.isDuet ? max(0,width-rowWidth) : 0
+            var x = alignment.rowOrigin(width: rowWidth, in: width)
             var hasPlacedContentInRow = false
             for i in row {
                 let atom = atoms[i]
-                if atom.word.text == "\n" { y += rowHeight; x = 0; hasPlacedContentInRow = false; continue }
                 let w = atomWidths[i]
                 let text = atom.word.text.trimmingCharacters(in:.whitespacesAndNewlines)
                 if text.isEmpty {
@@ -652,7 +699,7 @@ final class TextLayoutEngine {
                 // 复用 measuredWidth 的缓存：同一文本的预测量（atomWidths）与本处
                 // 的居中宽度只做一次 Core Text 整形。
                 let baseX = max(0, (w - baseWidth(of: atom)) / 2)
-                let mainY = hasRuby ? fontSize*0.5 : 0
+                let mainY = hasRuby ? annotationAdvance : 0
                 var pieces: [GlyphPlacement] = []
                 if atom.emphasis != nil && config.effects.isEmphasisEnabled {
                     // 逐字符保持字形身份与时间；同一 run 内只解析一次字体，
@@ -714,7 +761,7 @@ final class TextLayoutEngine {
                             text: piece.text,
                             origin: CGPoint(
                                 x: rx,
-                                y: glyphOriginY(top: mainY + fontSize * 1.2, baselineAscent: romanBaseline, font: piece.font)
+                                y: glyphOriginY(top: mainY + mainAdvance, baselineAscent: romanBaseline, font: piece.font)
                             ),
                             width: runWidth,
                             font: piece.font
@@ -730,12 +777,12 @@ final class TextLayoutEngine {
             y += rowHeight
         }
         // The core's -1em margin cancels most of the product's 1.05em bottom padding.
-        y += original.isBackground ? fontSize * 0.4 : fontSize * GroupTextLayout.mainBottomInsetFactor
+        y += trailingInset
         var sublines: [GlyphPlacement] = []
         var sublineRowCount = 0
         func append(_ text: String) {
-            guard !text.isEmpty else { return }
-            let subBaseline = lineBaselineAscent(subConfig, size: subSize)
+            guard let secondary else { return }
+            let subBaseline = secondary.baseline + blockOffset
             let string = NSMutableAttributedString()
             for run in fontRuns(text, config: subConfig, size: subSize) {
                 string.append(NSAttributedString(string: run.text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): run.font]))
@@ -757,7 +804,7 @@ final class TextLayoutEngine {
                 let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 let runs = fontRuns(trimmed, config: subConfig, size: subSize)
                 let lineWidth = runs.reduce(0) { $0 + Self.width($1.text, font: $1.font) }
-                var x = line.isDuet ? max(0,width-lineWidth) : 0
+                var x = alignment.rowOrigin(width: lineWidth, in: width)
                 for run in runs {
                     let runWidth = Self.width(run.text, font: run.font)
                     sublines.append(.init(
@@ -768,19 +815,21 @@ final class TextLayoutEngine {
                     ))
                     x += runWidth
                 }
-                offset += count; y += subSize * 1.42; sublineRowCount += 1
+                offset += count; y += secondaryAdvance; sublineRowCount += 1
             }
         }
         // Pronunciation reads directly under the lyric, ahead of the translation.
-        if let roman, !romanUnderWords { append(roman.text) }
-        if config.content.showsTranslation {
-            append(selectLayer(line.translations, preferred: config.content.preferredTranslationLanguage, fallbackToLocale: true)?.text ?? "")
+        for text in secondaryTexts {
+            append(text)
         }
-        let anchorX = line.isDuet ? width : 0
         var inkWidth = 0.0
+        let anchorX = width * alignment.unitAnchor
         func includeInk(at x: Double, width: Double) {
-            let farEdge = line.isDuet ? x : x + width
-            inkWidth = max(inkWidth, abs(anchorX - farEdge))
+            switch alignment {
+            case .left: inkWidth = max(inkWidth, abs(x + width - anchorX))
+            case .right: inkWidth = max(inkWidth, abs(anchorX - x))
+            case .center: inkWidth = max(inkWidth, 2 * max(abs(x - anchorX), abs(x + width - anchorX)))
+            }
         }
         for word in words {
             for piece in word.pieces {
@@ -793,7 +842,8 @@ final class TextLayoutEngine {
         return LineTextLayout(
             words: words, sublines: sublines, height: max(fontSize*1.2, y),
             width: width, fontSize: fontSize, isDynamic: dynamic,
-            mainLineCount: max(1, rows.count), sublineCount: sublineRowCount, inkWidth: inkWidth
+            mainLineCount: max(1, rows.count), sublineCount: sublineRowCount, horizontalAlignment: alignment,
+            inkWidth: inkWidth
         )
     }
 }
