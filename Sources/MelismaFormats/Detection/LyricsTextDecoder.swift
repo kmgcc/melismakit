@@ -17,11 +17,11 @@ public enum LyricsTextDecoder {
 
     /// Decodes at most `maximumBytes` bytes without interpreting binary containers as legacy text.
     /// Used by the parser and by editors that need to show the original text before parsing.
-    /// - Throws: `LyricsFormatError` for oversized, empty, binary-container or unreadable data.
+    /// - Throws: `LyricsFormatError` for oversized, empty or unreadable data, or ``LyricsImportError`` for a binary container.
     public static func decode(_ data: Data, maximumBytes: Int) throws -> String {
         guard data.count <= maximumBytes else { throw LyricsFormatError.inputTooLarge(byteCount: data.count, limit: maximumBytes) }
         guard !data.isEmpty else { throw LyricsFormatError.emptyInput }
-        if data.starts(with: KRCParser.binarySignature) { throw LyricsFormatError.unsupportedBinaryContainer(.krc) }
+        if data.starts(with: KRCParser.binarySignature) { throw LyricsImportError.unsupportedBinaryContainer(.krc) }
         guard let text = decode(data) else { throw LyricsFormatError.unreadableEncoding }
         return text
     }

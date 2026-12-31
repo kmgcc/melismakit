@@ -56,7 +56,15 @@ public struct LyricsParser: Sendable {
         _ data: Data,
         options: LyricsParseOptions = .init()
     ) throws -> LyricsParseResult {
-        let decoded = try LyricsTextDecoder.decode(data, maximumBytes: options.maxInputBytes)
+        if data.count > options.maxInputBytes {
+            throw LyricsFormatError.inputTooLarge(byteCount: data.count, limit: options.maxInputBytes)
+        }
+        guard !data.isEmpty else {
+            throw LyricsFormatError.emptyInput
+        }
+        guard let decoded = LyricsTextDecoder.decode(data) else {
+            throw LyricsFormatError.unreadableEncoding
+        }
         return try parseNormalized(decoded, options: options)
     }
 
@@ -98,7 +106,7 @@ public struct LyricsParser: Sendable {
         return result
     }
 
-    private func parseNormalized(
+    internal func parseNormalized(
         _ text: String,
         options: LyricsParseOptions
     ) throws -> LyricsParseResult {
@@ -139,12 +147,6 @@ public struct LyricsParser: Sendable {
             document = try YRCParser.parse(text)
         case .qrc:
             document = try QRCParser.parse(text)
-        case .krc:
-            document = try KRCParser.parse(text)
-        case .spl:
-            document = try SPLParser.parse(text)
-        case .srt, .webVTT:
-            document = try SubtitleParser.parse(text, format: format)
         case .lys:
             document = try LYSParser.parse(text)
         case .lyl:
@@ -153,17 +155,24 @@ public struct LyricsParser: Sendable {
             document = try LQEParser.parse(text)
         }
 
-        if format != .ttml, document.isEmpty {
+        return LyricsParseResult(
+            document: try Self.finalize(document, format: LyricsInputFormat(format)),
+            detectedFormat: format
+        )
+    }
+
+    /// Apply the same document-level invariants to both import entry points.
+    static func finalize(_ parsed: LyricsDocument, format: LyricsInputFormat) throws -> LyricsDocument {
+        var document = parsed
+        if format.legacyFormat != .ttml, document.isEmpty {
             throw LyricsFormatError.emptyLyrics
         }
-
         if document.metadata[LyricsMetadataKey.sourceFormat]?.isEmpty ?? true {
-            document.metadata[LyricsMetadataKey.sourceFormat] = [format.rawValue]
+            document.metadata[LyricsMetadataKey.sourceFormat] = [format.identifier]
         }
         if document.title == nil, let metaTitle = document.metadata[LyricsMetadataKey.title]?.first {
             document.title = metaTitle
         }
-
-        return LyricsParseResult(document: document, detectedFormat: format)
+        return document
     }
 }

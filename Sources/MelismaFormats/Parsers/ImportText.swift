@@ -17,17 +17,17 @@ internal enum ImportText {
     struct Budget {
         private var remaining = 200_000
         private var expandedBytes = 16 * 1024 * 1024
-        mutating func chargeBytes(_ count: Int, _ format: LyricsFormat) throws {
-            guard count <= expandedBytes else { throw LyricsFormatError.structureLimitExceeded(format) }
+        mutating func chargeBytes(_ count: Int, _ format: LyricsInputFormat) throws {
+            guard count <= expandedBytes else { throw LyricsImportError.structureLimitExceeded(format) }
             expandedBytes -= count
         }
-        mutating func use(_ count: Int, _ format: LyricsFormat) throws {
-            guard count <= remaining else { throw LyricsFormatError.structureLimitExceeded(format) }
+        mutating func use(_ count: Int, _ format: LyricsInputFormat) throws {
+            guard count <= remaining else { throw LyricsImportError.structureLimitExceeded(format) }
             remaining -= count
         }
     }
 
-    static func checkLine(_ line: Substring, _ format: LyricsFormat) throws {
-        guard line.utf8.count <= 256 * 1024 else { throw LyricsFormatError.structureLimitExceeded(format) }
+    static func checkLine(_ line: Substring, _ format: LyricsInputFormat) throws {
+        guard line.utf8.count <= 256 * 1024 else { throw LyricsImportError.structureLimitExceeded(format) }
     }
 }

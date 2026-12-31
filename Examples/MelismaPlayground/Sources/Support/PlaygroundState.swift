@@ -282,14 +282,11 @@ final class PlaygroundState {
         if let lyricsURL = item.lyricsURL {
             do {
                 let data = try Data(contentsOf: lyricsURL, options: .mappedIfSafe)
-                var config = LyricsPipelineConfiguration.standard
-                config.parse.format = PlaygroundSongFolderLoader.lyricHint(for: lyricsURL)
-                if let result = try? LyricsPipeline(config).process(data) {
+                let imported = try LyricsImporter(format: PlaygroundSongFolderLoader.lyricHint(for: lyricsURL)).parse(data)
+                if let result = try? LyricsPipeline(.standard).process(imported: imported) {
                     loadedDoc = result.document
                 } else {
-                    var raw = LyricsPipelineConfiguration.raw
-                    raw.parse.format = config.parse.format
-                    loadedDoc = try LyricsPipeline(raw).process(data).document
+                    loadedDoc = try LyricsPipeline(.raw).process(imported: imported).document
                 }
             } catch {
                 statusBanner = String(localized: "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)")
@@ -414,9 +411,8 @@ final class PlaygroundState {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            var config = LyricsPipelineConfiguration.standard
-            config.parse.format = PlaygroundSongFolderLoader.lyricHint(for: url)
-            let result = try LyricsPipeline(config).process(data)
+            let imported = try LyricsImporter(format: PlaygroundSongFolderLoader.lyricHint(for: url)).parse(data)
+            let result = try LyricsPipeline(.standard).process(imported: imported)
             let title = result.document.resolvedTitle ?? url.deletingPathExtension().lastPathComponent
             let duration = result.document.mediaDuration ?? ((result.document.lastKnownLyricTime ?? 30) + 5)
             installDocument(result.document, title: title, mediaDuration: duration, initialTime: 0)

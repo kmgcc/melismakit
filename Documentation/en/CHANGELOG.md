@@ -12,7 +12,7 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ### Lyric formats
 
-- Import plain-text KRC, SPL, SRT and WebVTT, including KRC translations and timed romanization, deferred SPL words and inline WebVTT timestamps. Protected binary KRC is not decoded.
+- Added `LyricsImporter` for plain-text KRC, SPL, SRT and WebVTT without changing the 1.x format or error enums. Supports KRC translations and timed romanization, deferred SPL words and inline WebVTT timestamps. Protected binary KRC is not decoded.
 
 ## [1.3.0] - 2026-12-28
 

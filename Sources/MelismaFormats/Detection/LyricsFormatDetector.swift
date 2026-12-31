@@ -7,7 +7,7 @@ import Foundation
 public enum LyricsFormatDetector {
     /// Deterministic detection priority resolving overlapping format signatures.
     public static let detectionOrder: [LyricsFormat] = [
-        .webVTT, .ttml, .lqe, .krc, .yrc, .qrc, .lys, .lyl, .srt, .lrcA2, .lrc,
+        .ttml, .lqe, .yrc, .qrc, .lys, .lyl, .lrcA2, .lrc,
     ]
 
     /// Detects the lyric format from text content, or returns `nil` if unrecognized.
@@ -18,12 +18,36 @@ public enum LyricsFormatDetector {
         return detectionOrder.first { matches($0, in: text) }
     }
 
+    /// Content detection order used by ``LyricsImporter``. Ambiguous SPL must be requested explicitly.
+    public static let inputDetectionOrder: [LyricsInputFormat] = [
+        .webVTT, .init(.ttml), .init(.lqe), .krc, .init(.yrc), .init(.qrc),
+        .init(.lys), .init(.lyl), .srt, .init(.lrcA2), .init(.lrc),
+    ]
+
+    /// Identifies a text input across all supported import formats, without relying on a filename.
+    public static func detectInputFormat(in text: String) -> LyricsInputFormat? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return inputDetectionOrder.first { format in
+            switch format.kind {
+            case .legacy(let legacy): return matches(legacy, in: text)
+            case .webVTT: return webVTTHeader.matches(text)
+            case .srt: return srtSignature.matches(text)
+            case .krc: return krcSignature.matches(text)
+            case .spl: return false
+            }
+        }
+    }
+
+    static func containsInputTimeTags(_ text: String) -> Bool {
+        containsTimeTags(text) || srtSignature.matches(text) || vttCueTiming.matches(text)
+    }
+
     /// Returns whether the text contains any known timestamp syntax.
     ///
     /// Distinguishes plain unsynced lyrics (`.missingTimeline`) from timed payloads
     /// in an unsupported syntax (`.unrecognizedFormat`).
     public static func containsTimeTags(_ text: String) -> Bool {
-        anyTimeTag.matches(text) || srtSignature.matches(text) || vttCueTiming.matches(text)
+        anyTimeTag.matches(text)
     }
 
     /// Single-pass UTF-8 tag scanner recognizing `<tt>` and `<prefix:tt>` (case-insensitive).
@@ -94,14 +118,6 @@ public enum LyricsFormatDetector {
 
     private static func matches(_ format: LyricsFormat, in text: String) -> Bool {
         switch format {
-        case .webVTT:
-            return webVTTHeader.matches(text)
-        case .srt:
-            return srtSignature.matches(text)
-        case .krc:
-            return krcSignature.matches(text)
-        case .spl:
-            return false // LRC-compatible languages do not have a reliable, unique signature.
         case .ttml:
             return looksLikeTTML(text)
         case .lqe:

@@ -66,7 +66,7 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 
 ### Multi-Format Lyric Pipeline & Single-Canvas Stage
 
-- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export for TTML, LRC, LRC-A2, YRC, QRC, LYS, LYL, LQE, plain-text KRC, SRT and WebVTT. Select the SPL profile explicitly for Salt Player lyrics.
+- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Use `LyricsImporter` for the wider input set. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export for TTML, LRC, LRC-A2, YRC, QRC, LYS, LYL, LQE, plain-text KRC, SRT and WebVTT. Select the SPL profile explicitly for Salt Player lyrics.
 - **Single-Canvas Stage**: Composites the fluid backdrop and word-timed lyrics into a single Metal layer and command stream, with a configurable backdrop frame stride (default: redraw every second frame).
 
 ## Six Public Products

@@ -34,18 +34,19 @@ struct FormatsAudit: Sendable {
     var offsetTag: NSRange?
     var sourceMapped: Bool = false
 
-    init(_ text: String, configuration: LyricsPipelineConfiguration) throws {
-        let parsed = try LyricsParser().parse(text, options: configuration.parse)
-        let original = parsed.document.groups
-        var indexed = parsed.document
+    init(_ text: String, configuration: LyricsPipelineConfiguration, formatHint: LyricsInputFormat? = nil) throws {
+        var indexed = try LyricsImporter(
+            format: formatHint ?? configuration.parse.format.map(LyricsInputFormat.init),
+            ttmlProfile: configuration.parse.ttmlProfile, maxInputBytes: configuration.parse.maxInputBytes
+        ).parse(text)
+        let original = indexed.document.groups
         // Use temporary identities on this copy only. Timestamps and text are
         // neither unique nor stable through sorting, offsets and vocal inference.
         for i in original.indices {
-            indexed.groups[i].main.sourceID = String(i)
-            indexed.groups[i].background?.sourceID = "\(i)-bg"
+            indexed.document.groups[i].main.sourceID = String(i)
+            indexed.document.groups[i].background?.sourceID = "\(i)-bg"
         }
-        result = try LyricsPipeline(configuration).process(indexed)
-        result.detectedFormat = parsed.detectedFormat
+        result = try LyricsPipeline(configuration).process(imported: indexed)
         let repair = result.repairReport
         let clean = result.cleanReport
         let offset = repair.appliedOffsetSeconds
@@ -57,7 +58,7 @@ struct FormatsAudit: Sendable {
         if clean.truncatedInterludeLineCount > 0 {
             var probe = configuration
             probe.repair.closeOpenLines = false
-            let groups = try LyricsPipeline(probe).process(indexed).document.groups
+            let groups = try LyricsPipeline(probe).process(imported: indexed).document.groups
             truncated = Set(groups.compactMap { $0.main.isEndEstimated ? $0.main.sourceID : nil })
         }
         for i in result.document.groups.indices {
@@ -125,7 +126,7 @@ struct FormatsAudit: Sendable {
             let tag = source.range(of: #"(?i)\[offset\s*:[^\]]+\]"#, options: .regularExpression)
             if tag.location != NSNotFound { offsetTag = tag }
         }
-        ranges = Self.sourceRanges(source, format: parsed.detectedFormat)
+        ranges = Self.sourceRanges(source, format: indexed.format)
         sourceMapped = ranges.count == original.count
     }
 
@@ -139,17 +140,17 @@ struct FormatsAudit: Sendable {
 
     // Associate raw groups with UTF-16 editor ranges before any transformations.
     // A single timestamp-only terminator yields no group; repeated tags can yield several.
-    private static func sourceRanges(_ source: NSString, format: LyricsFormat) -> [NSRange] {
+    private static func sourceRanges(_ source: NSString, format: LyricsInputFormat) -> [NSRange] {
         // Block subtitles and non-adjacent SPL translations cannot be mapped by reparsing each
         // physical line. Disable source highlighting rather than pointing to the wrong input.
         if [.srt, .webVTT, .spl].contains(format) { return [] }
-        if format == .ttml {
+        if format.legacyFormat == .ttml {
             let pattern = #"(?s)<(?:[\w.-]+:)?p(?=[\s>])[^>]*?(?:/>|>.*?</(?:[\w.-]+:)?p\s*>)"#
             guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
             return regex.matches(in: source as String, range: NSRange(location: 0, length: source.length)).map(\.range)
         }
         var ranges = [NSRange]()
-        var current: LyricsFormat? = format == .lqe ? nil : format
+        var current: LyricsInputFormat? = format.legacyFormat == .lqe ? nil : format
         var start = 0
         while start < source.length {
             var end = 0, next = 0
@@ -158,15 +159,15 @@ struct FormatsAudit: Sendable {
             start = next
             guard range.length > 0 else { continue }
             let line = source.substring(with: range)
-            if format == .lqe {
+            if format.legacyFormat == .lqe {
                 let header = line.trimmingCharacters(in: .whitespaces).lowercased()
                 if header.hasPrefix("[lyrics:") {
-                    current = header.contains("format@lrc") ? .lrc : .lys
+                    current = header.contains("format@lrc") ? .init(.lrc) : .init(.lys)
                     continue
                 }
                 if header.hasPrefix("[translation:") || header.hasPrefix("[pronunciation:") { current = nil }
             }
-            guard let current, let parsed = try? LyricsParser().parse(line, options: .init(format: current)) else { continue }
+            guard let current, let parsed = try? LyricsImporter(format: current).parse(line) else { continue }
             ranges.append(contentsOf: repeatElement(range, count: parsed.document.groups.count))
         }
         return ranges

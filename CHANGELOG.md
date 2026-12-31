@@ -12,7 +12,7 @@
 
 ### 歌词格式
 
-- 明文 KRC、SPL、SRT 和 WebVTT 导入。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
+- 新增 `LyricsImporter`，支持明文 KRC、SPL、SRT 和 WebVTT。原有格式与错误枚举保持不变。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
 
 ## [1.3.0] - 2026-12-28
 

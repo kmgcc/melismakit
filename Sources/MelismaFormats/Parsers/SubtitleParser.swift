@@ -10,7 +10,7 @@ internal enum SubtitleParser {
     private static let tag = LyricsPattern(#"<([^<>\n]+)>"#)
     private static let internalClock = LyricsPattern(#"^"# + vttClock + #"$"#)
 
-    static func parse(_ text: String, format: LyricsFormat) throws -> LyricsDocument {
+    static func parse(_ text: String, format: LyricsInputFormat) throws -> LyricsDocument {
         let vtt = format == .webVTT
         let timing = vtt ? vttLine : srtLine
         var first = true, header = false, block: [String] = [], blockBytes = 0
@@ -68,7 +68,7 @@ internal enum SubtitleParser {
                 first = false
                 if vtt {
                     guard value == "WEBVTT" || value.hasPrefix("WEBVTT ") || value.hasPrefix("WEBVTT\t") else {
-                        throw LyricsFormatError.malformedInput(format)
+                        throw LyricsImportError.malformedInput(format)
                     }
                     header = true
                     return
@@ -77,11 +77,11 @@ internal enum SubtitleParser {
             if value.trimmingCharacters(in: .whitespaces).isEmpty { header = false; try flush(); return }
             guard !header else { return }
             blockBytes += value.utf8.count + 1
-            guard blockBytes <= 256 * 1024 else { throw LyricsFormatError.structureLimitExceeded(format) }
+            guard blockBytes <= 256 * 1024 else { throw LyricsImportError.structureLimitExceeded(format) }
             block.append(value)
         }
         try flush()
-        if groups.isEmpty, dropped { throw LyricsFormatError.malformedInput(format) }
+        if groups.isEmpty, dropped { throw LyricsImportError.malformedInput(format) }
         let diagnostics: [LyricsDiagnostic] = dropped ? [.init(severity: .warning, code: "subtitle.skippedCue", message: "Skipped a cue with invalid timing or no displayable text.")] : []
         return .init(groups: groups, diagnostics: diagnostics)
     }

@@ -41,7 +41,7 @@ private enum FormatsPipelinePreset: String, CaseIterable {
 struct FormatsInput: Equatable, Sendable {
     var text = PlaygroundLyricSample.dirtyFormatSamples[0].content
     var sourceTitle = String(localized: String.LocalizationValue(PlaygroundLyricSample.dirtyFormatSamples[0].title))
-    var formatHint: LyricsFormat?
+    var formatHint: LyricsInputFormat?
     var config = FormatsPipelinePreset.playback.config
 }
 
@@ -79,7 +79,7 @@ struct FormatsPage: View {
             }
     }
 
-    private func load(_ text: String, title: String, hint: LyricsFormat? = nil) {
+    private func load(_ text: String, title: String, hint: LyricsInputFormat? = nil) {
         input.formatHint = hint
         input.sourceTitle = title
         input.text = text
@@ -123,17 +123,17 @@ struct FormatsPage: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("原始歌词").font(.headline)
-                if let format = audit?.result.detectedFormat {
-                    badge(format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased(), .secondary)
+                if let format = audit?.result.inputFormat {
+                    badge(format.legacyFormat == .lrcA2 ? "LRC-A2" : format.identifier.uppercased(), .secondary)
                 }
                 Spacer()
                 Button("导入文件", systemImage: "square.and.arrow.down") { showFileImporter = true }
                     .controlSize(.small)
             }
             Picker("输入格式", selection: $input.formatHint) {
-                Text("自动识别").tag(nil as LyricsFormat?)
-                Text(verbatim: "KRC").tag(Optional(LyricsFormat.krc))
-                Text(verbatim: "SPL").tag(Optional(LyricsFormat.spl))
+                Text("自动识别").tag(nil as LyricsInputFormat?)
+                Text(verbatim: "KRC").tag(Optional(LyricsInputFormat.krc))
+                Text(verbatim: "SPL").tag(Optional(LyricsInputFormat.spl))
             }
             .pickerStyle(.menu)
             .controlSize(.small)
@@ -344,7 +344,7 @@ struct FormatsPage: View {
             CapsuleSegmentedPicker(options: [.ttml, .lrc, .lrcA2, nil],
                                    selection: $exportFormat, horizontalPadding: 3, expandsToFill: true) { format in
                 guard let format else { return String(localized: "Lyrics") }
-                return format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased()
+                return format.legacyFormat == .lrcA2 ? "LRC-A2" : format.identifier.uppercased()
             }
             if exportFormat == nil {
                 if let doc = audit?.result.document, !doc.groups.isEmpty {
@@ -397,9 +397,7 @@ struct FormatsPage: View {
         do {
             try await Task.sleep(for: .milliseconds(100))
             let output = try await Task.detached(priority: .userInitiated) {
-                var config = request.config
-                config.parse.format = request.formatHint
-                return try FormatsAudit(request.text, configuration: config)
+                try FormatsAudit(request.text, configuration: request.config, formatHint: request.formatHint)
             }.value
             guard !Task.isCancelled, request == input else { return }
             audit = output

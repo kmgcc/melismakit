@@ -43,7 +43,7 @@ internal enum KRCParser {
             guard let header = row.firstMatch(in: line),
                   let origin = UInt32(header[1]), let duration = UInt32(header[2]) else {
                 if raw.dropFirst().first?.isNumber == true {
-                    throw LyricsFormatError.malformedInput(.krc)
+                    throw LyricsImportError.malformedInput(.krc)
                 }
                 _ = LyricsTimestamp.extractMetadata(from: line, into: &document.metadata)
                 return
@@ -58,7 +58,7 @@ internal enum KRCParser {
                 switch token {
                 case .match(let parts):
                     guard let offset = UInt32(parts[1]), let length = UInt32(parts[2]) else {
-                        throw LyricsFormatError.malformedInput(.krc)
+                        throw LyricsImportError.malformedInput(.krc)
                     }
                     let wordMs = Double(origin) + Double(offset)
                     timing = LyricRange(start: wordMs / 1000, end: (wordMs + Double(length)) / 1000)
@@ -66,7 +66,7 @@ internal enum KRCParser {
                 case .text(let value):
                     // Angle brackets can also be literal text. Only a malformed timing-like tag is rejected.
                     if value.range(of: #"<[0-9]+,"#, options: .regularExpression) != nil {
-                        throw LyricsFormatError.malformedInput(.krc)
+                        throw LyricsImportError.malformedInput(.krc)
                     }
                     try budget.use(1, .krc)
                     words.append(.init(text: value, range: timing))

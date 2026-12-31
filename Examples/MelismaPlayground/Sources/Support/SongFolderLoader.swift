@@ -47,7 +47,7 @@ enum PlaygroundSongFolderLoader {
 
     // A line-only KRC is indistinguishable from Lyricify Lines, and SPL intentionally overlaps LRC.
     // Only these ambiguous profiles need a hint; preserve content detection for all legacy imports.
-    static func lyricHint(for url: URL) -> LyricsFormat? {
+    static func lyricHint(for url: URL) -> LyricsInputFormat? {
         switch url.pathExtension.lowercased() {
         case "spl": .spl
         case "krc": .krc
