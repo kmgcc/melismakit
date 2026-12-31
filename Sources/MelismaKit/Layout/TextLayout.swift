@@ -798,7 +798,9 @@ final class TextLayoutEngine {
             }
         }
         // Pronunciation reads directly under the lyric, ahead of the translation.
-        for text in secondaryTexts { append(text) }
+        for text in secondaryTexts {
+            append(text)
+        }
         let anchorX = line.isDuet ? width : 0
         var inkWidth = 0.0
         func includeInk(at x: Double, width: Double) {
