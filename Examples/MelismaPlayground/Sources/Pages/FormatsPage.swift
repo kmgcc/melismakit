@@ -344,7 +344,7 @@ struct FormatsPage: View {
             CapsuleSegmentedPicker(options: [.ttml, .lrc, .lrcA2, nil],
                                    selection: $exportFormat, horizontalPadding: 3, expandsToFill: true) { format in
                 guard let format else { return String(localized: "Lyrics") }
-                return format.legacyFormat == .lrcA2 ? "LRC-A2" : format.identifier.uppercased()
+                return format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased()
             }
             if exportFormat == nil {
                 if let doc = audit?.result.document, !doc.groups.isEmpty {
