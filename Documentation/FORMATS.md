@@ -2,7 +2,7 @@
 
 # MelismaFormats
 
-`MelismaFormats` 是纯 Swift 歌词解析、修复、清洗、副轨合并与导出模块，面向命令行转换工具、后台曲库导入服务和播放器。它将 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE 八种歌词格式统一解码为 `LyricsDocument`，并支持导出为 TTML、LRC 与 LRC-A2。
+`MelismaFormats` 是纯 Swift 歌词解析、修复、清洗、副轨合并与导出模块，面向命令行转换工具、后台曲库导入服务和播放器。它将 TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE、明文 KRC、SPL、SRT、WebVTT 统一解码为 `LyricsDocument`，并支持导出为 TTML、LRC 与 LRC-A2。
 
 模块仅依赖 Foundation、`MelismaModel` 与内部 TTML 解码实现，不依赖 SwiftUI、AppKit、UIKit、Metal 或 AVFoundation。在 macOS 15+、iOS 18+ 与 iPadOS 18+ 上行为完全一致，无 GPU 环境也可独立运行。
 
@@ -44,19 +44,29 @@ import MelismaFormats
 
 ### 输入格式
 
-`LyricsFormat` 定义了全部 8 种可解析格式。`LyricsFormatDetector` 仅根据文本内容识别格式，不依赖文件扩展名（`LyricsFormat.fileExtensions` 仅供外部参考）。
+使用 `LyricsImporter` 可以导入全部 12 种输入。它根据内容识别格式；SPL 和只有行时间的 KRC 需要提示。原有 `LyricsParser.parse`、`LyricsFormat` 与 `LyricsFormatDetector.detect(in:)` 仍按 1.x 原来的 8 种格式工作，已有的完整 `switch` 不必修改。
 
-当多种格式的语法特征存在重叠时，`LyricsFormatDetector.detectionOrder` 按固定优先级判定：`[.ttml, .lqe, .yrc, .qrc, .lys, .lyl, .lrcA2, .lrc]`。
+```swift
+let imported = try LyricsImporter().parse(data) // 字节或字符串
+let prepared = try LyricsPipeline(.standard).process(imported: imported)
+let converted = try LyricsConverter().convert(imported: imported, to: .lrc)
+```
 
-| 格式 | `LyricsFormat` | 典型语法 | 常见扩展名 | `supportsWordTiming` |
+`imported.format` 和后两者的 `inputFormat` 给出实际输入类型。新增格式没有对应的旧枚举值，因此旧属性 `detectedFormat` 为 `nil`，不会误报成 LRC。若需合并新格式副轨，请先导入，再通过 `.document(side.document)` 传给管线。格式提示类型是可扩展的 `LyricsInputFormat`：老格式写作 `.init(.ttml)`，新增格式直接写作 `.krc` 等。
+
+| 格式 | 输入标识 | 典型语法 | 常见扩展名 | `supportsWordTiming` |
 |---|---|---|---|---|
 | TTML | `.ttml` | `<tt ...><body><div ...><p ...>`，支持 AMLL 绝对时间与 W3C 相对时间 | `.ttml`, `.xml` | `true` |
 | LQE | `.lqe` | `[Lyricify Quick Export]` 或 `[lyrics: format@...]` 多段容器，含翻译/音译段 | `.lqe` | `true` |
+| KRC | `.krc` | `[start,dur]<relativeStart,dur,flag>text`：行起点与词相对起点、时长均为毫秒 | `.krc` | `true` |
+| SPL | `.spl`（显式） | 方括号、尖括号混合逐字时间、延迟首词、译文及结束标记 | `.spl`、`.lrc` | `true` |
+| SubRip | `.srt` | 逐条字幕起止时间，多行正文保留换行 | `.srt` | `false` |
+| WebVTT | `.webVTT` | `WEBVTT` 文件头、字幕条目及行内时间戳 | `.vtt` | `true` |
 | YRC | `.yrc` | `[start,dur](wStart,wDur,0)text`（网易云逐字格式） | `.yrc` | `true` |
 | QRC | `.qrc` | `[start,dur]text(wStart,wDur)`，支持 `<QrcInfos>` XML 包装 | `.qrc` | `true` |
 | LYS | `.lys` | `[prop]text(wStart,wDur)`（Lyricify Syllable，含对唱/背景声部属性位） | `.lys` | `true` |
 | LYL | `.lyl` | `[startMs,endMs]text`（Lyricify Lines） | `.lyl` | `false` |
-| LRC-A2 | `.lrcA2` | `[mm:ss.xxx]<mm:ss.xxx>word<mm:ss.xxx>`（尖括号逐字增强 LRC） | `.lrc` | `true` |
+| LRC-A2 | `.lrcA2` | `[mm:ss.xxx]<mm:ss.xxx>word<mm:ss.xxx>`（尖括号逐字增强 LRC） | `.lrc`, `.alrc` | `true` |
 | LRC | `.lrc` | `[mm:ss.xx]line`、多时间戳复用 `[t1][t2]line`、行内方括号逐字 `[t1]w1[t2]w2[t3]` | `.lrc` | `false` |
 
 说明：`.lrc` 的 `supportsWordTiming` 为 `false`，表示标准 LRC 语法本身不保证逐字语义；但 `LRCParser` 在遇到行内方括号逐字语法（如 `[00:10.00]Hel[00:10.30]lo[00:11.00]`）时仍会解析出带词级时间范围的 `LyricWord` 并将该行 `isWordTimed` 设为 `true`。
@@ -68,9 +78,19 @@ import MelismaFormats
 ```swift
 import MelismaFormats
 
-let detected: LyricsFormat? = LyricsFormatDetector.detect(in: rawText)
-let hasTimestamps: Bool = LyricsFormatDetector.containsTimeTags(rawText)
+let detected = LyricsFormatDetector.detectInputFormat(in: rawText)
+let priority = LyricsFormatDetector.inputDetectionOrder
 ```
+
+#### 文件导入边界
+
+- **KRC**：直接导入明文或有权使用的文本导出。逐词标记可自动识别；若只有行时间，使用 `LyricsImporter(format: .krc)`，避免和 LYL 混淆。`language` 的 Base64 JSON 可恢复逐行翻译与逐词音译；无法确定行、词对应关系时保留原文并返回诊断。`krc1` 二进制容器会明确报错，不在线取词或解除保护。`offset` 保留给修复阶段处理，无需预先平移时间。
+- **[SPL](https://moriafly.com/standards/spl.html)**：显式使用 `.spl`（Playground 导入 `.spl` 时自动选择）。普通 LRC 仍按原规则处理，不会因为相同时间戳就合并对唱。SPL 识别同起点或紧邻的无时间戳译文、独立结束标记及延迟首词；忽略合法的独立 `awlrc` 兼容字段。不指定结束时间时采用下一句起点，最后一句保持开放。
+- **SRT / [WebVTT](https://www.w3.org/TR/webvtt1/)**：保留起止时间与换行，WebVTT 另保留段内递增时间戳。保留 WebVTT 正文中的空格行，解析 HTML 字符引用一次；不渲染样式、注释、区域和位置，也不把注音文本当作主歌词。只能导入，目标格式仍为 TTML、LRC 或 LRC-A2；检查 `exportResult.diagnostics` 了解目标格式的损失。
+- 文件过大、单行或单条字幕过大、重复标记展开过多时会停止解析。可用 `try LyricsTextDecoder.decode(data, maximumBytes: limit)` 在编辑器里预览相同的文本和错误。无法读取、超出输入大小等通用错误仍为 `LyricsFormatError`；受保护的容器、结构错误和展开超限则为 `LyricsImportError`。
+- **扩展名不等于方言**：按 [AMLL 格式清单](https://amll.dev/en/guides/lyric/quickstart)，Playground 将 `.alrc` 作为 LRC-A2 的文件名别名，不额外计算一种格式。未承诺完整兼容 ESLyric 或另行定义的历史 ALRC 方言。ID3 SYLT/USLT 属于音频标签，应先在宿主读取；帧单位不可直接当作毫秒。ASS/SSA、TRC/KSC 与仍在发展的 SXF 不在当前导入范围。
+
+Playground 的输入选择器和示例覆盖 `LyricsInputFormat.allCases` 中的所有格式；该列表包含需要手动指定的格式，和自动识别优先级不同。
 
 ### 输出格式
 

@@ -1,4 +1,5 @@
 import Foundation
+import MelismaFormats
 
 /// A single local song bundle discovered inside a user-selected test songs folder.
 ///
@@ -8,7 +9,7 @@ import Foundation
 ///   <SongSubfolder>/
 ///     audio.mp3 (or .m4a / .flac / .wav / .aac)
 ///     cover.jpg (or .png / .webp / .heic)
-///     lyrics.ttml (or .lrc / .yrc / .qrc / .lys / .lyl / .lqe)
+///     lyrics.ttml (or .lrc / .alrc / .yrc / .qrc / .lys / .lyl / .lqe / .krc / .spl / .srt / .vtt)
 /// ```
 struct PlaygroundSongFolderItem: Identifiable, Hashable {
     let id: String
@@ -24,7 +25,8 @@ struct PlaygroundSongFolderItem: Identifiable, Hashable {
             parts.append(audioURL.pathExtension.uppercased())
         }
         if let lyricsURL {
-            parts.append(lyricsURL.pathExtension.uppercased())
+            // No bytes have been read yet; show an extension, not a guessed format.
+            parts.append(".\(lyricsURL.pathExtension.lowercased())")
         }
         if artworkURL != nil {
             parts.append(String(localized: "封面"))
@@ -40,10 +42,6 @@ enum PlaygroundSongFolderLoader {
     private static let imageExtensions: Set<String> = [
         "jpg", "jpeg", "png", "webp", "heic", "tiff",
     ]
-    private static let lyricPriority: [String] = [
-        "ttml", "xml", "lrc", "yrc", "qrc", "lys", "lyl", "lqe",
-    ]
-
     static func scan(rootURL: URL) -> [PlaygroundSongFolderItem] {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
@@ -94,7 +92,7 @@ enum PlaygroundSongFolderLoader {
         } ?? imageCandidates.first
 
         var lyricsURL: URL?
-        for ext in lyricPriority {
+        for ext in PlaygroundFormats.fileExtensions {
             if let match = sorted.first(where: { $0.pathExtension.lowercased() == ext }) {
                 lyricsURL = match
                 break

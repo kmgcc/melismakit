@@ -39,8 +39,9 @@ private enum FormatsPipelinePreset: String, CaseIterable {
 }
 
 struct FormatsInput: Equatable, Sendable {
-    var text = PlaygroundLyricSample.dirtyFormatSamples[0].content
-    var sourceTitle = String(localized: String.LocalizationValue(PlaygroundLyricSample.dirtyFormatSamples[0].title))
+    var text = PlaygroundFormats.processingSamples[0].content
+    var sourceTitle = String(localized: String.LocalizationValue(PlaygroundFormats.processingSamples[0].title))
+    var formatHint: LyricsInputFormat?
     var config = FormatsPipelinePreset.playback.config
 }
 
@@ -71,16 +72,15 @@ struct FormatsPage: View {
                     let url = try result.get()
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    guard let decoded = LyricsTextDecoder.decode(try Data(contentsOf: url)) else {
-                        importError = String(localized: "无法识别文件编码，已保留当前原文。")
-                        return
-                    }
-                    load(decoded, title: url.lastPathComponent)
+                    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    let decoded = try LyricsTextDecoder.decode(data, maximumBytes: input.config.parse.maxInputBytes)
+                    load(decoded, title: url.lastPathComponent, hint: PlaygroundFormats.fileHint(for: url))
                 } catch { importError = error.localizedDescription }
             }
     }
 
-    private func load(_ text: String, title: String) {
+    private func load(_ text: String, title: String, hint: LyricsInputFormat? = nil) {
+        input.formatHint = hint
         input.sourceTitle = title
         input.text = text
         importError = nil
@@ -123,17 +123,45 @@ struct FormatsPage: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("原始歌词").font(.headline)
-                if let format = audit?.result.detectedFormat {
-                    badge(format == .lrcA2 ? "LRC-A2" : format.rawValue.uppercased(), .secondary)
+                if let format = audit?.result.inputFormat {
+                    badge(format.displayName, .secondary)
                 }
                 Spacer()
                 Button("导入文件", systemImage: "square.and.arrow.down") { showFileImporter = true }
                     .controlSize(.small)
             }
+            Picker("输入格式", selection: $input.formatHint) {
+                Text("自动识别").tag(nil as LyricsInputFormat?)
+                ForEach(LyricsInputFormat.allCases, id: \.self) { format in
+                    Text(verbatim: format.displayName).tag(Optional(format))
+                }
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            if input.formatHint == .krc {
+                Text("仅支持明文 KRC。").font(.caption).foregroundStyle(.secondary)
+            } else if input.formatHint == .spl {
+                Text("SPL 与 LRC 的语法有重叠；请保留 SPL 选项。").font(.caption).foregroundStyle(.secondary)
+            }
             Menu {
-                ForEach(Array(PlaygroundLyricSample.dirtyFormatSamples.enumerated()), id: \.offset) { _, sample in
-                    let sampleTitle = String(localized: String.LocalizationValue(sample.title))
-                    Button("[\(sample.format)] \(sampleTitle)") { load(sample.content, title: sampleTitle) }
+                Section("格式示例") {
+                    ForEach(PlaygroundFormats.samples, id: \.format) { sample in
+                        Button {
+                            load(sample.content, title: sample.format.displayName, hint: sample.format)
+                        } label: {
+                            Text(verbatim: sample.format.displayName)
+                        }
+                    }
+                }
+                Section("修复与清洗示例") {
+                    ForEach(PlaygroundFormats.processingSamples, id: \.title) { sample in
+                        let title = String(localized: String.LocalizationValue(sample.title))
+                        Button {
+                            load(sample.content, title: title, hint: sample.format)
+                        } label: {
+                            Text(verbatim: "[\(sample.format.displayName)] \(title)")
+                        }
+                    }
                 }
             } label: {
                 Label(input.sourceTitle, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
@@ -390,7 +418,7 @@ struct FormatsPage: View {
         do {
             try await Task.sleep(for: .milliseconds(100))
             let output = try await Task.detached(priority: .userInitiated) {
-                try FormatsAudit(request.text, configuration: request.config)
+                try FormatsAudit(request.text, configuration: request.config, formatHint: request.formatHint)
             }.value
             guard !Task.isCancelled, request == input else { return }
             audit = output

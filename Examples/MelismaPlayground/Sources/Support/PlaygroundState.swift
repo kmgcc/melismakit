@@ -281,11 +281,12 @@ final class PlaygroundState {
         var loadedDoc: LyricsDocument?
         if let lyricsURL = item.lyricsURL {
             do {
-                let data = try Data(contentsOf: lyricsURL)
-                if let result = try? LyricsPipeline(.standard).process(data) {
+                let data = try Data(contentsOf: lyricsURL, options: .mappedIfSafe)
+                let imported = try LyricsImporter(format: PlaygroundFormats.fileHint(for: lyricsURL)).parse(data)
+                if let result = try? LyricsPipeline(.standard).process(imported: imported) {
                     loadedDoc = result.document
                 } else {
-                    loadedDoc = try LyricsPipeline(.raw).process(data).document
+                    loadedDoc = try LyricsPipeline(.raw).process(imported: imported).document
                 }
             } catch {
                 statusBanner = String(localized: "解析歌词失败（\(item.displayTitle)）：\(error.localizedDescription)")
@@ -409,12 +410,13 @@ final class PlaygroundState {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
-            let result = try LyricsPipeline(.standard).process(data)
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let imported = try LyricsImporter(format: PlaygroundFormats.fileHint(for: url)).parse(data)
+            let result = try LyricsPipeline(.standard).process(imported: imported)
             let title = result.document.resolvedTitle ?? url.deletingPathExtension().lastPathComponent
             let duration = result.document.mediaDuration ?? ((result.document.lastKnownLyricTime ?? 30) + 5)
             installDocument(result.document, title: title, mediaDuration: duration, initialTime: 0)
-            let formatLabel = result.detectedFormat?.rawValue.uppercased() ?? "LYRICS"
+            let formatLabel = imported.format.displayName
             statusBanner = String(localized: "已导入 \(url.lastPathComponent)（\(formatLabel)）")
         } catch {
             statusBanner = String(localized: "导入歌词失败：\(error.localizedDescription)")

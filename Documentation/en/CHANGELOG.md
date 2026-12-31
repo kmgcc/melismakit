@@ -15,6 +15,10 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 - Fixed an entry-point conflict on macOS and a missing entry point on iOS when Xcode builds the internal `MelismaKitParity` tool as part of the whole package. The six public libraries are unchanged.
 - Center lyric typography inside its rounded interaction row without changing focus anchors, hit regions, or intro/interlude spacing.
 
+### Lyric formats
+
+- Added `LyricsImporter` for plain-text KRC, SPL, SRT and WebVTT without changing the 1.x format or error enums. Supports KRC translations and timed romanization, deferred SPL words and inline WebVTT timestamps. Protected binary KRC is not decoded.
+
 ## [1.3.0] - 2026-12-28
 
 ### Added

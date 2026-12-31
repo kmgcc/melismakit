@@ -15,7 +15,7 @@
 
 > **Native Music UI Toolkit for Apple Platforms**
 >
-> Native Swift UI components for macOS 15+, iOS 18+, and iPadOS 18+: word-timed lyrics rendering, artwork-driven fluid gradient backdrops, spring-animated transport controls, and 8-format lyric parsing and conversion.
+> Native Swift UI components for macOS 15+, iOS 18+, and iPadOS 18+: word-timed lyrics rendering, artwork-driven fluid gradient backdrops, spring-animated transport controls, and multi-format lyric parsing and conversion.
 >
 > Built with Swift, Core Text, Metal, and Core Animation. Renders at the display refresh rate (up to 120 Hz on supported ProMotion devices). Six public products link independently, with zero third-party package dependencies and no network requests.
 
@@ -66,7 +66,7 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 
 ### Multi-Format Lyric Pipeline & Single-Canvas Stage
 
-- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export across 8 formats (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, and `LQE`).
+- **Format Parsing & Conversion**: Pure Foundation implementation suitable for apps, extensions, and CLI tools. Use `LyricsImporter` for the wider input set. Supports auto-detection, timing/structure repair, credit cleaning, side-track merging, and diagnostic export for TTML, LRC, LRC-A2, YRC, QRC, LYS, LYL, LQE, plain-text KRC, SRT and WebVTT. Select the SPL profile explicitly for Salt Player lyrics.
 - **Single-Canvas Stage**: Composites the fluid backdrop and word-timed lyrics into a single Metal layer and command stream, with a configurable backdrop frame stride (default: redraw every second frame).
 
 ## Six Public Products
@@ -75,7 +75,7 @@ Includes a morphing play/pause button, three-arrow vector relay skip buttons, an
 |---|---|
 | `MelismaKit` | Lyric timing, Core Text layout, Metal rendering, and SwiftUI / AppKit / UIKit entry points |
 | `MelismaModel` | Format-agnostic lyric value model, timing semantics, and metadata |
-| `MelismaFormats` | Detection, parsing, repair, cleaning, merging, export, and one-step conversion for 8 formats |
+| `MelismaFormats` | Detection, parsing, repair, cleaning, merging, export, and one-step conversion for 12 input formats |
 | `MelismaBackground` | Artwork-driven fluid backdrop and reusable `BackdropRenderPass` |
 | `MelismaControls` | Morphing play/pause and skip controls plus `TransportControls` |
 | `MelismaStage` | Single-canvas stage sharing one `CAMetalLayer` between backdrop and lyrics |
@@ -124,7 +124,7 @@ Installation, module guides, references, and complete integration examples are a
 | [Configuration Reference](Documentation/en/CONFIGURATION.md) | Typography, palette, motion, effects, and platform defaults |
 | [Background Guide](Documentation/en/BACKGROUND.md) | Artwork backdrop views, color grading, and audio energy reactivity |
 | [Controls Guide](Documentation/en/CONTROLS.md) | Transport buttons, metrics, blend modes, and motion tuning |
-| [Formats Guide](Documentation/en/FORMATS.md) | 8-format parser, repair/clean pipeline, side-track merge, and export |
+| [Formats Guide](Documentation/en/FORMATS.md) | multi-format parser, repair/clean pipeline, side-track merge, and export |
 | [Data Model Reference](Documentation/en/MODEL.md) | Format-agnostic lyric data structures and timing semantics |
 | [Stage Guide](Documentation/en/STAGE.md) | Single-canvas backdrop + lyrics stage and frame stride |
 | [Playback Integration](Documentation/en/PLAYBACK_INTEGRATION.md) | Clock synchronization, playback rate, seek transitions, and audio metering |

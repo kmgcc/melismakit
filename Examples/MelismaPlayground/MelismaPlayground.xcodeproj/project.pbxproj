@@ -25,6 +25,7 @@
 		A10000100000000000000001 /* NowPlayingPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000100000000000000001 /* NowPlayingPage.swift */; };
 		A10000120000000000000001 /* PerformanceHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000120000000000000001 /* PerformanceHUDView.swift */; };
 		A10000130000000000000001 /* BuiltInSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000130000000000000001 /* BuiltInSamples.swift */; };
+		A10000830000000000000001 /* PlaygroundFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000830000000000000001 /* PlaygroundFormats.swift */; };
 		A10000140000000000000001 /* ConfigurationCodeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000140000000000000001 /* ConfigurationCodeGenerator.swift */; };
 		A10000150000000000000001 /* PlaygroundAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000150000000000000001 /* PlaygroundAudioEngine.swift */; };
 		A10000160000000000000001 /* PlaygroundState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000160000000000000001 /* PlaygroundState.swift */; };
@@ -58,6 +59,7 @@
 		A20000100000000000000001 /* NowPlayingPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingPage.swift; sourceTree = "<group>"; };
 		A20000120000000000000001 /* PerformanceHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceHUDView.swift; sourceTree = "<group>"; };
 		A20000130000000000000001 /* BuiltInSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuiltInSamples.swift; sourceTree = "<group>"; };
+		A20000830000000000000001 /* PlaygroundFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatCatalogue/PlaygroundFormats.swift; sourceTree = SOURCE_ROOT; };
 		A20000140000000000000001 /* ConfigurationCodeGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationCodeGenerator.swift; sourceTree = "<group>"; };
 		A20000150000000000000001 /* PlaygroundAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundAudioEngine.swift; sourceTree = "<group>"; };
 		A20000160000000000000001 /* PlaygroundState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundState.swift; sourceTree = "<group>"; };
@@ -155,6 +157,7 @@
 			isa = PBXGroup;
 			children = (
 				A20000130000000000000001 /* BuiltInSamples.swift */,
+				A20000830000000000000001 /* PlaygroundFormats.swift */,
 				A20000140000000000000001 /* ConfigurationCodeGenerator.swift */,
 				A20000150000000000000001 /* PlaygroundAudioEngine.swift */,
 				A20000160000000000000001 /* PlaygroundState.swift */,
@@ -258,6 +261,7 @@
 				A10000100000000000000001 /* NowPlayingPage.swift in Sources */,
 				A10000120000000000000001 /* PerformanceHUDView.swift in Sources */,
 				A10000130000000000000001 /* BuiltInSamples.swift in Sources */,
+				A10000830000000000000001 /* PlaygroundFormats.swift in Sources */,
 				A10000140000000000000001 /* ConfigurationCodeGenerator.swift in Sources */,
 				A10000150000000000000001 /* PlaygroundAudioEngine.swift in Sources */,
 				A10000160000000000000001 /* PlaygroundState.swift in Sources */,

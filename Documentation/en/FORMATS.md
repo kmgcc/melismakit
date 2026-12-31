@@ -2,7 +2,7 @@
 
 # MelismaFormats
 
-`MelismaFormats` is a pure-Swift lyric parsing, repair, cleaning, side-track merging, and export module built for CLI converters, background library importers, and music players. It decodes eight lyric formats (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, and `LQE`) into `LyricsDocument` and exports to `TTML`, `LRC`, and `LRC-A2`.
+`MelismaFormats` is a pure-Swift lyric parsing, repair, cleaning, side-track merging, and export module built for CLI converters, background library importers, and music players. It decodes twelve lyric formats (`TTML`, `LRC`, `LRC-A2`, `YRC`, `QRC`, `LYS`, `LYL`, `LQE`, plain-text KRC, SPL, SRT, and WebVTT) into `LyricsDocument` and exports to `TTML`, `LRC`, and `LRC-A2`.
 
 It depends only on Foundation, `MelismaModel`, and the internal TTML decoder—no SwiftUI, AppKit, UIKit, Metal, or AVFoundation—behaving identically across macOS 15+, iOS 18+, and iPadOS 18+, including headless environments.
 
@@ -40,20 +40,42 @@ import MelismaFormats
 
 ### Input Formats
 
-`LyricsFormatDetector` identifies all 8 formats purely by content (never by filename extension) in fixed priority order: `[.ttml, .lqe, .yrc, .qrc, .lys, .lyl, .lrcA2, .lrc]`.
+Use `LyricsImporter` for all twelve inputs. It detects formats by content; SPL and line-only KRC need a hint. The original `LyricsParser.parse`, `LyricsFormat` and `LyricsFormatDetector.detect(in:)` retain the eight 1.x formats and their detection order. Existing exhaustive switches still compile.
 
-| Format | `LyricsFormat` | Syntax Pattern | Typical Extensions | `supportsWordTiming` |
+```swift
+let imported = try LyricsImporter().parse(data) // Data or String
+let prepared = try LyricsPipeline(.standard).process(imported: imported)
+let converted = try LyricsConverter().convert(imported: imported, to: .lrc)
+```
+
+`imported.format` and the results’ `inputFormat` preserve the exact profile. For a new format the older `detectedFormat` property is `nil`, never a substitute such as LRC. To merge an additional-format side track, import it first and pass `.document(side.document)`. Input hints use the extensible `LyricsInputFormat`: pass `.init(.ttml)` for an original format and e.g. `.krc` for an additional profile.
+
+| Format | Input identifier | Syntax Pattern | Typical Extensions | `supportsWordTiming` |
 |---|---|---|---|---|
 | TTML | `.ttml` | `<tt ...><body><div ...><p ...>` (AMLL absolute & W3C relative) | `.ttml`, `.xml` | `true` |
 | LQE | `.lqe` | `[Lyricify Quick Export]` / `[lyrics: format@...]` multi-section container | `.lqe` | `true` |
+| KRC | `.krc` | `[start,dur]<relativeStart,dur,flag>text`; all times are in milliseconds | `.krc` | `true` |
+| SPL | `.spl` (explicit) | mixed timing delimiters, delayed first word, translations and end markers | `.spl`, `.lrc` | `true` |
+| SubRip | `.srt` | cue intervals with multiline text | `.srt` | `false` |
+| WebVTT | `.webVTT` | `WEBVTT` header, cue intervals and timestamp tags | `.vtt` | `true` |
 | YRC | `.yrc` | `[start,dur](wStart,wDur,0)text` (NetEase word-timed) | `.yrc` | `true` |
 | QRC | `.qrc` | `[start,dur]text(wStart,wDur)` (including `<QrcInfos>` XML wrapper) | `.qrc` | `true` |
 | LYS | `.lys` | `[prop]text(wStart,wDur)` (Lyricify Syllable with duet/background flags) | `.lys` | `true` |
 | LYL | `.lyl` | `[startMs,endMs]text` (Lyricify Lines) | `.lyl` | `false` |
-| LRC-A2 | `.lrcA2` | `[mm:ss.xxx]<mm:ss.xxx>word<mm:ss.xxx>` (angle-bracket enhanced LRC) | `.lrc` | `true` |
+| LRC-A2 | `.lrcA2` | `[mm:ss.xxx]<mm:ss.xxx>word<mm:ss.xxx>` (angle-bracket enhanced LRC) | `.lrc`, `.alrc` | `true` |
 | LRC | `.lrc` | `[mm:ss.xx]line`, multi-timestamp `[t1][t2]line`, inline bracket `[t1]w1[t2]w2[t3]` | `.lrc` | `false` |
 
 While `.lrc` reports `supportsWordTiming == false` (standard LRC does not guarantee word timing), `LRCParser` still parses inline bracket word timestamps into word-timed `LyricWord` entries. Single-span closed lines (such as `[00:03.00]Yeah[00:04.00]`) inherit `isWordTimed = true` when the file as a whole is predominantly word-timed, excluding open lines and co-timestamped secondary lines.
+
+#### Import boundaries
+
+- **KRC** accepts plain text or an authorized text export. Word tags identify the format; for line-only files, use `LyricsImporter(format: .krc)` to distinguish durations from LYL end times. The Base64 JSON `language` header can carry translations and timed romanization. Unalignable rows or words produce diagnostics instead of shifting later text. The protected `krc1` binary container returns a specific error. There is no network lookup. Offset metadata is left for the repair stage.
+- **[SPL](https://moriafly.com/standards/spl.html)** is an explicit profile (selected by Playground for `.spl` files). Ordinary LRC retains its existing semantics, including separate voices at the same timestamp. SPL attaches same-time or adjacent untagged translations, honors end markers and delayed first words, and ignores recognized standalone `awlrc` fields. Without an explicit end it uses the next line’s start; the final line remains open.
+- **SRT / [WebVTT](https://www.w3.org/TR/webvtt1/)** preserve cue times and line breaks. WebVTT also preserves whitespace-only payload lines, supports increasing timestamps inside a cue and decodes HTML character references once. Styles, comments, positioning and regions are not rendered; ruby annotations are not sung words. The new formats are import-only; check `exportResult.diagnostics` when exporting to TTML, LRC or LRC-A2.
+- Inputs, individual lines/cues and expanded repeats are bounded. Editors can use `try LyricsTextDecoder.decode(data, maximumBytes: limit)` for the same decoding and errors. Common failures such as unreadable input or the input byte limit still use `LyricsFormatError`; protected containers, malformed structures and structural limits use `LyricsImportError`.
+- **Extensions are not dialects:** following the [AMLL format list](https://amll.dev/en/guides/lyric/quickstart), the Playground treats `.alrc` as a filename alias for LRC-A2, not an additional format. Full ESLyric and unrelated historical ALRC dialects are not claimed. Host applications should extract ID3 SYLT/USLT tags; frame-based timestamps are not milliseconds. ASS/SSA, TRC/KSC and the emerging SXF are outside this import profile.
+
+The Playground input picker and examples cover every entry in `LyricsInputFormat.allCases`. This list includes explicit-only profiles and differs from detection priority.
 
 ### Output Formats (`LyricsExportFormat`)
 

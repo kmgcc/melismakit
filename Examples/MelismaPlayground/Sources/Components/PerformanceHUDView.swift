@@ -294,16 +294,25 @@ private struct PerformanceHUDGlass: ViewModifier {
     let shape: RoundedRectangle
 
     func body(content: Content) -> some View {
+        // Xcode 16's SDK has no glassEffect symbol, even behind a runtime #available.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, iOS 26.0, *) {
             content
                 .background(Color.black.opacity(0.42), in: shape)
                 .glassEffect(.clear, in: shape)
         } else {
-            content
-                .background(Color.black.opacity(0.52), in: shape)
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+            materialFallback(content)
         }
+        #else
+        materialFallback(content)
+        #endif
+    }
+
+    private func materialFallback(_ content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.52), in: shape)
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
     }
 }

@@ -18,6 +18,30 @@ public enum LyricsFormatDetector {
         return detectionOrder.first { matches($0, in: text) }
     }
 
+    /// Content detection order used by ``LyricsImporter``. Ambiguous SPL must be requested explicitly.
+    public static let inputDetectionOrder: [LyricsInputFormat] = [
+        .webVTT, .srt, .init(.ttml), .init(.lqe), .krc, .init(.yrc), .init(.qrc),
+        .init(.lys), .init(.lyl), .init(.lrcA2), .init(.lrc),
+    ]
+
+    /// Identifies a text input across all supported import formats, without relying on a filename.
+    public static func detectInputFormat(in text: String) -> LyricsInputFormat? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return inputDetectionOrder.first { format in
+            switch format.kind {
+            case .legacy(let legacy): return matches(legacy, in: text)
+            case .webVTT: return webVTTHeader.matches(text)
+            case .srt: return srtEnvelope.matches(text)
+            case .krc: return krcSignature.matches(text)
+            case .spl: return false
+            }
+        } ?? (srtSignature.matches(text) ? .srt : nil)
+    }
+
+    static func containsInputTimeTags(_ text: String) -> Bool {
+        containsTimeTags(text) || srtSignature.matches(text) || vttCueTiming.matches(text)
+    }
+
     /// Returns whether the text contains any known timestamp syntax.
     ///
     /// Distinguishes plain unsynced lyrics (`.missingTimeline`) from timed payloads
@@ -118,6 +142,17 @@ public enum LyricsFormatDetector {
     private static let lrcA2Signature = LyricsPattern(
         #"(?m)^\s*"# + lrcTag + #".*<"# + LyricsTimestamp.lrcTimePattern + #">"#
     )
+    private static let webVTTHeader = LyricsPattern(#"^(?:\uFEFF)?WEBVTT(?:[\t ]|[\r\n]|$)"#)
+    private static let vttCueTiming = LyricsPattern(#"(?m)^(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}[\t ]+-->"#)
+    // Strong outer cue syntax outranks arbitrary lyric-like labels inside the caption. A cue
+    // timestamp merely inside TTML or another container is not an SRT document signature.
+    private static let lineEnd = #"(?:\r\n|[\r\n])"#
+    private static let srtEnvelope = LyricsPattern(
+        #"\A(?:\uFEFF)?(?:[\t ]*[\r\n])*(?:[0-9]+"# + lineEnd + #")?"#
+        + SubtitleParser.srtClock + #"[\t ]+-->[\t ]+"# + SubtitleParser.srtClock + #"(?=[\t \r\n]|\z)"#
+    )
+    private static let srtSignature = LyricsPattern(#"(?m)^"# + SubtitleParser.srtClock + #"[\t ]+-->[\t ]+"# + SubtitleParser.srtClock + #"(?:[\t ]|$)"#)
+    private static let krcSignature = LyricsPattern(#"(?m)^[\t ]*\[[0-9]{1,10},[0-9]{1,10}\][\t ]*<[0-9]{1,10},[0-9]{1,10},[0-9]{1,10}>"#)
     private static let yrcSignature = LyricsPattern(#"(?m)^\s*\[\d+,\d+\]\s*\(\d+,\d+,\d+\)"#)
     private static let qrcSignature = LyricsPattern(#"(?m)^\s*\[\d+,\d+\].*\(\d+,\d+\)"#)
     private static let lysSignature = LyricsPattern(#"(?m)^\s*\[\d\].*\(\d+,\d+\)"#)
