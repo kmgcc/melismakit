@@ -7250,6 +7250,23 @@
         }
       }
     },
+    "自动识别": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect Automatically"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动识别"
+          }
+        }
+      }
+    },
     "自动输入（音频或模拟节拍）": {
       "extractionState": "manual",
       "localizations": {
@@ -7788,6 +7805,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "载入音频失败（%@）：%@"
+          }
+        }
+      }
+    },
+    "输入格式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Format"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入格式"
           }
         }
       }
