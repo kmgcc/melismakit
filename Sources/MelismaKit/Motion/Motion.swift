@@ -388,18 +388,12 @@ public struct InterludeSample: Codable, Sendable {
     public var scale: Double
     public var opacity: Double
     public var walk: [Double]
-
-    /// Shared by the indicator and paused intro layout: the dot entrance
-    /// starts at 0.5 s and reaches full opacity at 1 s.
-    static func entranceOpacity(elapsed: Double) -> Double {
-        Curves.clamp((elapsed - 0.5) / 0.5)
-    }
 }
 
 func interludeSample(elapsed: Double, duration: Double, reduceMotion: Bool = false) -> InterludeSample {
     guard duration > 0, elapsed >= 0, elapsed <= duration else { return .init(scale: 0, opacity: 0, walk: [0, 0, 0]) }
     let remaining = duration - elapsed
-    var opacity = InterludeSample.entranceOpacity(elapsed: elapsed)
+    var opacity = Curves.clamp((elapsed - 0.5) / 0.5)
     if remaining < 0.375 { opacity *= Curves.clamp(remaining / 0.375) }
 
     var scale: Double

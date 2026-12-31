@@ -256,7 +256,7 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
     public struct Layout: Equatable, Hashable, Codable, Sendable {
         /// Relative vertical focus line position (`0...1`); `nil` adapts to viewport dimensions (`0.32`).
         public var focusPosition: Double? = nil
-        /// Edge of the lyric group (including padding and secondary text), not the glyph ink, aligned to the focus line.
+        /// Vertical anchor of the focused lyric row relative to `focusPosition`.
         public var focusAnchor: LyricsFocusAnchor = .top
         /// Fixed point offset applied after focus/scroll geometry without triggering a second spring.
         public var focusOffset: Double = 64.0
@@ -892,16 +892,6 @@ extension LyricsConfiguration {
 
     var resolvedFocusOffset: Double {
         layout.focusOffset.isFinite ? layout.focusOffset : 64.0
-    }
-
-    /// Vertical focus guide in logical points from the top of the lyric viewport,
-    /// before manual scrolling, springs or glyph padding. The focused group's
-    /// configured edge (or the active interlude slot) targets this line. A
-    /// positive offset moves it up; offscreen values are intentionally not clipped.
-    /// Negative or non-finite viewport heights are treated as zero.
-    public func resolvedFocusLineY(for viewportHeight: Double) -> Double {
-        let height = viewportHeight.isFinite ? max(0, viewportHeight) : 0
-        return height * resolvedFocusPosition - resolvedFocusOffset
     }
 
     func resolvedHorizontalPadding(for viewportWidth: Double) -> Double {

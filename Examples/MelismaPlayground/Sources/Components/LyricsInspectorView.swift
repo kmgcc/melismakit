@@ -343,7 +343,7 @@ struct LyricsInspectorView: View {
                 title: "焦点锚点",
                 options: Array(LyricsFocusAnchor.allCases),
                 selection: configBinding.layout.focusAnchor,
-                info: "将歌词组（含留白、译文和伴唱）的顶部、中线或底部对齐到焦点线；间奏时由间奏占位跟随。"
+                info: "决定当前行的顶部、中线或底部对齐到焦点线。"
             ) { anchor in
                 switch anchor {
                 case .top: return String(localized: "顶部")

@@ -1139,24 +1139,13 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         var offsets = [0.0]; offsets.reserveCapacity(layoutHeights.count + 1); for height in layoutHeights { offsets.append(offsets.last! + height) }
         let gap = snapshot.interlude
         let introInterlude = gap?.anchor == -1
-        // A stopped media clock can stay at the first instant indefinitely:
-        // the transparent intro dots must not push the only visible subject
-        // (the first lyric) away from the guide. Use the same entrance curve
-        // and monotonic media sample as the dots. Keep their timeline/frame,
-        // the normal playing entrance, and the marker-free handoff unchanged.
-        let reservesIntroSlot: Bool = {
-            guard let gap, introInterlude else { return false }
-            if clock.isPlaying { return true }
-            let dotsMedia = max(media, gap == gapIdentity ? gapLastMedia : gap.range.start)
-            return InterludeSample.entranceOpacity(elapsed: dotsMedia - gap.range.start) > 0
-        }()
         let focusIndex = min(max(0, focus), groups.count)
         let focusInterludeSlot = configuration.motion.focusesInterludeSlot
         let compactSlotEnd = configuration.motion.compactsInterludeSlot ? slotRows?.upperBound : nil
         let focusInterlude = slotRows != nil
         let showsMarker = gap != nil && (!focusInterludeSlot || introInterlude || focusInterlude)
         let gapHeight: Double = {
-            guard showsMarker, !focusInterlude, !introInterlude || reservesIntroSlot else { return 0 }
+            guard showsMarker, !focusInterlude else { return 0 }
             if focusInterludeSlot, configuration.layout.focusAnchor == .top {
                 return interludeSlotHeight
             }
@@ -1170,11 +1159,12 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         if gapHeight > 0, let gap {
             for i in offsets.indices where i >= gap.anchor + 1 { offsets[i] += gapHeight }
         }
-        let focusLineY = configuration.resolvedFocusLineY(for: bounds.height)
+        let focusOffset = configuration.resolvedFocusOffset
+        let focusPosition = configuration.resolvedFocusPosition
         let effectiveAnchorIndex = slotRows?.lowerBound ?? focusIndex
         // During the intro the timeline already points at row zero. The
         // marker hands off its slot without changing that row index.
-        let markerOwnsFocus = reservesIntroSlot || focusInterlude
+        let markerOwnsFocus = introInterlude || focusInterlude
         let focusInterludeChanged = markerOwnsFocus != lastFocusedInterlude
         lastFocusedInterlude = markerOwnsFocus
         let focusTransition = focusChanged || focusInterludeChanged
@@ -1204,11 +1194,11 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             anchorOffset = offsets[focusIndex]
             anchorHeight = focusIndex < layoutHeights.count ? layoutHeights[focusIndex] : fontSize * 2
         }
-        let baseOrigin = focusLineY - anchorOffset + (introInterlude ? gapHeight : 0)
-        // Browse limits use the unshifted layout origin, independent of the guide offset.
-        let browseOrigin = baseOrigin + configuration.resolvedFocusOffset
+        let baseOrigin = bounds.height * focusPosition
+            - anchorOffset
+            + (introInterlude ? gapHeight : 0)
         scrollBoundary.min = min(0, -anchorOffset)
-        scrollBoundary.max = max(0, scrollBoundary.min, browseOrigin + (offsets.last ?? 0) - bounds.height / 2)
+        scrollBoundary.max = max(0, scrollBoundary.min, baseOrigin + (offsets.last ?? 0) - bounds.height / 2)
         // UIKit may be carrying a real overscroll past either end. Clamping
         // here would erase its rubber band on the very next Metal frame.
         #if os(iOS)
@@ -1222,7 +1212,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         var origin = baseOrigin
         if configuration.layout.focusAnchor == .center { origin -= anchorHeight / 2 }
         if configuration.layout.focusAnchor == .bottom { origin -= anchorHeight }
-        origin -= interaction.offset
+        origin -= interaction.offset + focusOffset
         let startingEntry = pendingEntryAnimation != nil
         // The first natural line change owns the position spring, even if
         // entry is still settling. Never cancel a load-time clock rebase.
@@ -1587,14 +1577,14 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let introMarkerY: Double? = {
             guard introInterlude else { return nil }
             if focusInterludeSlot, configuration.layout.focusAnchor == .top {
-                let slotTop = focusLineY - interaction.offset
+                let slotTop = bounds.height * focusPosition - interaction.offset - focusOffset
                 return slotTop + interludeMarkerMargin + interludeMarkerHeight / 2
             }
             let focusOffsetWithoutIntro = offsets[focusIndex] - gapHeight
-            var normalOrigin = focusLineY - focusOffsetWithoutIntro
+            var normalOrigin = bounds.height * focusPosition - focusOffsetWithoutIntro
             if configuration.layout.focusAnchor == .center { normalOrigin -= anchorHeight / 2 }
             if configuration.layout.focusAnchor == .bottom { normalOrigin -= anchorHeight }
-            return normalOrigin + anchorHeight / 2 - interaction.offset
+            return normalOrigin + anchorHeight / 2 - interaction.offset - focusOffset
         }()
         let interludeFrame: LyricsInterludeFrame?
         if showsMarker {
