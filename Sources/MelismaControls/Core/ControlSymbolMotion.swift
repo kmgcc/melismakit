@@ -40,35 +40,14 @@ internal enum ControlSymbolMotion {
 
         // Solve the same oscillator as the installed CASpringAnimation, with its actual
         // mass, damping and stiffness (not an estimate from perceptual duration).
-        let gamma = Double(animation.damping / (2 * animation.mass))
-        let omega2 = Double(animation.stiffness / animation.mass)
-        let d = from - to
-        let v = Double(animation.initialVelocity) * (to - from)
-        let z = omega2 - gamma * gamma
-        let x, dx: Double
-        if abs(z) < 1e-7 * max(1, omega2) {
-            let b = v + gamma * d
-            let decay = exp(-gamma * elapsed)
-            x = decay * (d + b * elapsed)
-            dx = decay * b - gamma * x
-        } else if z > 0 {
-            let w = sqrt(z)
-            let b = (v + gamma * d) / w
-            let phase = w * elapsed
-            let decay = exp(-gamma * elapsed)
-            x = decay * (d * cos(phase) + b * sin(phase))
-            dx = decay * w * (-d * sin(phase) + b * cos(phase)) - gamma * x
-        } else {
-            let w = sqrt(-z)
-            let r1 = -gamma + w, r2 = -gamma - w
-            let a = (v - r2 * d) / (r1 - r2)
-            let first = a * exp(r1 * elapsed), second = (d - a) * exp(r2 * elapsed)
-            x = first + second
-            dx = first * r1 + second * r2
-        }
-        let raw = layer.presentation().map { channel.value(of: $0) } ?? (to + x)
+        let motion = ControlSpringSample.at(
+            elapsed, from: from, to: to, velocity: Double(animation.initialVelocity) * (to - from),
+            frequencySquared: Double(animation.stiffness / animation.mass),
+            halfDamping: Double(animation.damping / (2 * animation.mass))
+        )
+        let raw = layer.presentation().map { channel.value(of: $0) } ?? motion.value
         let value = channel.bounded(raw)
-        return Sample(value: value, velocity: raw == value && dx.isFinite ? dx : 0, isMoving: true)
+        return Sample(value: value, velocity: raw == value ? motion.velocity : 0, isMoving: true)
     }
 
     @discardableResult
