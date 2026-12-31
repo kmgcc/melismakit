@@ -48,6 +48,7 @@ Type: `LyricsConfiguration.Layout`.
 | `focusAnchor` | `LyricsFocusAnchor` | `.top` | Edge of the active row aligned to `focusPosition`: `.top`, `.center`, or `.bottom` |
 | `focusOffset` | `Double` | `64.0` | Fixed vertical offset (pt) applied after focus/scroll geometry; positive values shift content upward; non-finite falls back to `64.0` |
 | `horizontalPadding` | `Double?` | `nil` | Leading/trailing inset (pt), minimum `0`; `nil` resolves to `20.0` for width `<= 500`, else `max(10, primaryFontSize)` |
+| `horizontalAlignment` | `LyricsHorizontalAlignment` | `.left` | Physical alignment of each wrapped row: `.left`, `.center`, or `.right`. Applies to main and backing vocals, translations, and romanization; ruby and timed syllables stay with their words. Does not change writing direction or timings. Duet documents keep both original singer lanes. |
 | `lineWrapping` | `LyricsLineWrapping` | `.automatic` | `.automatic` uses natural wrapping at width `<= 500` pt and balanced wrapping on wider viewports; also `.natural` and `.balanced` |
 | `hidesPassedLines` | `Bool` | `false` | Hides lines that have already finished during playback |
 | `alwaysPostpositionsBackground` | `Bool` | `true` | Always renders background vocals below the main line |
@@ -270,7 +271,7 @@ Assigning `LyricsView.configuration` diffs fields to minimize rebuild work:
 
 - Changing only `behavior.timing.highlightAdvance` shifts sweep sampling without rebuilding the timeline or interrupting active springs.
 - Other `behavior.timing` changes rebuild the timeline; `behavior.outro` changes recalculate outro eligibility only.
-- Changing `typography`, `layout.horizontalPadding`, `layout.lineWrapping`, `effects.wordFadeWidth`, `effects.isEmphasisEnabled`, `effects.groupsEmphasisByWord`, `appearance.compositing.isOpaqueSurface`, or `content` flags (other than `footerText`) triggers incremental reflow; `typography` changes also clear text-layout caches.
+- Changing `typography`, `layout.horizontalPadding`, `layout.horizontalAlignment`, `layout.lineWrapping`, `effects.wordFadeWidth`, `effects.isEmphasisEnabled`, `effects.groupsEmphasisByWord`, `appearance.compositing.isOpaqueSurface`, or `content` flags (other than `footerText`) triggers incremental reflow; `typography` changes also clear text-layout caches.
 - Changing `performance.renderScale` resets the Metal glyph atlas; other appearance or effect toggles apply on subsequent frames.
 
 Batch multiple mutations into one local copy before assigning:

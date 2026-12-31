@@ -13,6 +13,10 @@ To preview a specific language during debugging, add one of the following under 
 - English preview: `-AppleLanguages (en)`
 - Simplified Chinese preview: `-AppleLanguages (zh-Hans)`
 
+## Horizontal alignment
+
+In **Lyrics → Layout → Horizontal alignment**, switch between Left, Center, and Right. With a single-singer song, narrow the preview and show translations to compare every wrapped row with its shorter translation. Duet documents keep their original singer lanes.
+
 ## Pages
 
 1. **Lyrics** — Real-time `LyricsConfiguration` 8-group inspector (covering every public property), candidate preset comparison, save/import/export JSON, diff-only Swift code generation, viewport size simulator, whole-surface compositing mode picker (`Normal` / `Plus Lighter` / `Plus Darker` / transparent), row context menu with built-in translation / romanization toggles, local lyric/audio/artwork import, and an outro verification group (quick jumps, dynamic `mediaDuration`, live outro state).

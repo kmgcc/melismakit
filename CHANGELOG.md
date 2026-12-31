@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 歌词通过 `layout.horizontalAlignment` 可按折行左对齐、居中或右对齐。默认外观与对唱分列不变，Playground 可实时切换。
+
 ### 修复
 
 - 修复 Xcode 构建整个包时，内部像素对比工具 `MelismaKitParity` 在 macOS 上入口冲突、在 iOS 上缺少入口的问题。六个公开库的接入方式不变。

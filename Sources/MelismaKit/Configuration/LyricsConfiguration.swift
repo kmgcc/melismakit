@@ -69,6 +69,24 @@ public enum LyricsFocusAnchor: String, CaseIterable, Hashable, Codable, Sendable
     case bottom
 }
 
+/// Physical alignment of each wrapped lyric row, independent of writing direction.
+/// A duet document retains its authored left and right vocal lanes.
+public enum LyricsHorizontalAlignment: String, CaseIterable, Hashable, Codable, Sendable {
+    case left, center, right
+
+    var unitAnchor: Double {
+        switch self {
+        case .left: return 0
+        case .center: return 0.5
+        case .right: return 1
+        }
+    }
+
+    func rowOrigin(width: Double, in columnWidth: Double) -> Double {
+        max(0, columnWidth - width) * unitAnchor
+    }
+}
+
 /// Line-wrapping strategy for lyric rows.
 /// `.automatic` packs lines naturally on compact mobile widths (`<= 500pt`) and
 /// uses balanced paragraph wrapping on wider tablet/desktop layouts.
@@ -262,6 +280,9 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
         public var focusOffset: Double = 64.0
         /// Horizontal leading/trailing padding in points (`>= 0`); `nil` adapts responsively (`20pt` for `<= 500pt`, `max(10, resolvedFontSize)` otherwise).
         public var horizontalPadding: Double? = nil
+        /// Aligns main, backing, translation and romanization rows; defaults to the left edge.
+        /// Does not alter text direction, authored timing or the two vocal lanes of a duet.
+        public var horizontalAlignment: LyricsHorizontalAlignment = .left
         public var lineWrapping: LyricsLineWrapping = .automatic
         /// Hides lines that have already finished during playback.
         public var hidesPassedLines: Bool = false
@@ -288,6 +309,28 @@ public struct LyricsConfiguration: Equatable, Codable, Sendable {
             self.hidesPassedLines = hidesPassedLines
             self.alwaysPostpositionsBackground = alwaysPostpositionsBackground
             self.interludeDotScale = interludeDotScale
+        }
+
+        /// Creates a layout with a physical horizontal alignment and otherwise default settings.
+        public init(horizontalAlignment: LyricsHorizontalAlignment) {
+            self.init()
+            self.horizontalAlignment = horizontalAlignment
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                focusPosition: try values.decodeIfPresent(Double.self, forKey: .focusPosition),
+                focusAnchor: try values.decode(LyricsFocusAnchor.self, forKey: .focusAnchor),
+                focusOffset: try values.decode(Double.self, forKey: .focusOffset),
+                horizontalPadding: try values.decodeIfPresent(Double.self, forKey: .horizontalPadding),
+                lineWrapping: try values.decode(LyricsLineWrapping.self, forKey: .lineWrapping),
+                hidesPassedLines: try values.decode(Bool.self, forKey: .hidesPassedLines),
+                alwaysPostpositionsBackground: try values.decode(Bool.self, forKey: .alwaysPostpositionsBackground),
+                interludeDotScale: try values.decode(Double.self, forKey: .interludeDotScale)
+            )
+            // 1.x presets predate horizontal alignment. Other fields keep their decoding contract.
+            horizontalAlignment = try values.decodeIfPresent(LyricsHorizontalAlignment.self, forKey: .horizontalAlignment) ?? .left
         }
     }
 
@@ -816,6 +859,7 @@ extension LyricsConfiguration {
         }
         if typography != old.typography
             || layout.horizontalPadding != old.layout.horizontalPadding
+            || layout.horizontalAlignment != old.layout.horizontalAlignment
             || layout.lineWrapping != old.layout.lineWrapping
             || effects.wordFadeWidth != old.effects.wordFadeWidth
             || effects.isEmphasisEnabled != old.effects.isEmphasisEnabled
