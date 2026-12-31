@@ -58,9 +58,11 @@ final class RowTypographyCenteringTests: XCTestCase {
         let image = entry.image
         XCTAssertEqual(image.bitsPerPixel, 8)
         let data = try XCTUnwrap(image.dataProvider?.data)
-        let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
-        let rows = (0..<image.height).filter { y in
-            (0..<image.width).contains { x in bytes[y * image.bytesPerRow + x] >= 128 }
+        let rows = try withExtendedLifetime(data) {
+            let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+            return (0..<image.height).filter { y in
+                (0..<image.width).contains { x in bytes[y * image.bytesPerRow + x] >= 128 }
+            }
         }
         let top = try XCTUnwrap(rows.first), bottom = try XCTUnwrap(rows.last)
         let centerInMask = Double(top + bottom + 1) / (2 * entry.scale) - entry.padding

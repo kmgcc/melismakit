@@ -20,7 +20,7 @@ final class StageTypographyAlignmentTests: XCTestCase {
         view.automaticDisplayUpdates = false
         view.frame = stage.bounds
         let controller = LyricsController()
-        controller.install(document: doc, time: 46, playing: false)
+        controller.install(document: doc, time: 46, playing: false, hostTime: 0)
         var config = LyricsConfiguration()
         config.behavior.interaction.showsHoverBackground = true
         config.behavior.timing.isLeadInEnabled = false
