@@ -6,13 +6,13 @@
 
 ## [Unreleased]
 
-### 新增
-
-- 明文 KRC、SPL、SRT 和 WebVTT 导入。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
-
 ### 修复
 
 - 修复 Xcode 构建整个包时，内部像素对比工具 `MelismaKitParity` 在 macOS 上入口冲突、在 iOS 上缺少入口的问题。六个公开库的接入方式不变。
+
+### 歌词格式
+
+- 明文 KRC、SPL、SRT 和 WebVTT 导入。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
 
 ## [1.3.0] - 2026-12-28
 

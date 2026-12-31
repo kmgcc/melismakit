@@ -6,13 +6,13 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ## [Unreleased]
 
-### Added
-
-- Import plain-text KRC, SPL, SRT and WebVTT, including KRC translations and timed romanization, deferred SPL words and inline WebVTT timestamps. Protected binary KRC is not decoded.
-
 ### Fixed
 
 - Fixed an entry-point conflict on macOS and a missing entry point on iOS when Xcode builds the internal `MelismaKitParity` tool as part of the whole package. The six public libraries are unchanged.
+
+### Lyric formats
+
+- Import plain-text KRC, SPL, SRT and WebVTT, including KRC translations and timed romanization, deferred SPL words and inline WebVTT timestamps. Protected binary KRC is not decoded.
 
 ## [1.3.0] - 2026-12-28
 
