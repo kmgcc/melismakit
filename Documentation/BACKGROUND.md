@@ -167,6 +167,16 @@ let lowPowerConfig = BackdropConfiguration(
 
 若希望暂停播放时背景仍继续缓慢流动，将 `pauseWhenIdle` 设为 `false`。
 
+### 减少动态效果
+
+`MelismaBackdropView` 会读取 SwiftUI 环境值 `accessibilityReduceMotion`，原生 `FluidBackdropView` 自动监听系统「减少动态效果」设置（macOS `NSWorkspace.accessibilityDisplayShouldReduceMotion`、iOS `UIAccessibility.isReduceMotionEnabled`），`BackdropRenderPass` 则通过线程安全属性 `isReduceMotionEnabled` 接收该状态。策略由 `BackdropConfiguration.reduceMotionBehavior`（`BackdropReduceMotionBehavior`）控制：
+
+- `.system`（默认）：跟随系统无障碍设置（`FluidBackdropView.reduceMotionOverride` 可在主执行器上覆盖）。
+- `.forceReduced`：始终启用静态柔和背景。
+- `.ignore`：忽略系统设置，保持完整流动与音频律动。
+
+减弱动态效果生效时，背景会暂停持续旋转与音频脉冲、舒展为柔和的静态封面渐变并自动休眠停帧；更换封面时的交叉淡入淡出（`crossfadeDuration`）仍会平滑播放，过渡完成后再次休眠。低电量模式不改变背景默认行为。
+
 ### 音频律动响应
 
 音频能量由 `BackdropAudioEnergy` 表示，提供四频段构造器 `init(bass:lowMid:midHigh:presence:)` 与单标量快捷构造器 `init(level:)`。各分量期望归一化在 `0...1`，越界值与非有限浮点数会在内部自动钳位或归零。`init(level:)` 会将输入按 `1.0 / 0.85 / 0.70 / 0.55` 权重分配到四个频段。
@@ -399,6 +409,7 @@ final class CustomBackdropPipeline {
 | `preferredFramesPerSecond` | `Int` | `60` | `1...120` | `FluidBackdropView` 内部 `MTKView` 的目标帧率（赋值即钳位） |
 | `pauseWhenIdle` | `Bool` | `true` | `true` / `false` | `isPlaying == false` 且动画与能量归零后是否暂停渲染循环 |
 | `ditherStrength` | `Float` | `1.0` | `0...2.0` | 整数目标格式的 `64×64` 蓝噪声抖动强度（`1.0` 对应 `±0.5 LSB`；浮点目标自动跳过），`0` 关闭抖动 |
+| `reduceMotionBehavior` | `BackdropReduceMotionBehavior` | `.system` | `.system` / `.forceReduced` / `.ignore` | 「减少动态效果」响应策略；生效时暂停持续流动与音频脉冲，仅保留封面淡入淡出 |
 
 ### `BackdropAudioEnergy`
 

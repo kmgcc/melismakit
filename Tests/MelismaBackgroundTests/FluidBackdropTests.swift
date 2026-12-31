@@ -1273,4 +1273,121 @@ final class FluidBackdropTests: XCTestCase {
         }
         return (r / pixelCount, g / pixelCount, b / pixelCount)
     }
+
+    // MARK: - Reduce Motion
+
+    func testStaticBackdropDoesNotWakeForPushedAudioOrTransportChanges() {
+        let config = BackdropConfiguration.standard
+        var state = FluidBackdropState(isPlaying: true)
+        XCTAssertFalse(state.step(deltaTime: 0.016, configuration: config, reduceMotion: true))
+        let originalMesh = state.activeMeshVariant
+        for i in 1...120 {
+            state.setTargetAudio(.init(level: Float(i) / 120), reduceMotion: true)
+            state.setPlaying(!i.isMultiple(of: 2), reduceMotion: true)
+            XCTAssertFalse(state.shouldKeepRendering(configuration: config, reduceMotion: true))
+        }
+        XCTAssertEqual(state.activeMeshVariant, originalMesh)
+        XCTAssertEqual(state.targetAudio.bass, 1)
+        state.setPlaying(true)
+        XCTAssertTrue(state.step(deltaTime: 0.05, configuration: config))
+        XCTAssertGreaterThan(state.shapedAudio.peak, 0)
+    }
+
+    func testReduceMotionFreezesFlowAndAudioWhilePreservingCrossfade() {
+        var config = BackdropConfiguration.standard
+        config.pauseWhenIdle = false
+        var state = FluidBackdropState(isPlaying: true)
+        state.setTargetAudio(BackdropAudioEnergy(level: 0.9))
+
+        // Normal playback advances time and audio.
+        let runningNormal = state.step(deltaTime: 0.05, configuration: config, reduceMotion: false)
+        XCTAssertTrue(runningNormal)
+        XCTAssertGreaterThan(state.simulationTime, 0)
+        XCTAssertGreaterThan(state.shapedAudio.peak, 0)
+
+        let frozenTime = state.simulationTime
+        // Under Reduce Motion, flow freezes, audio zeroes out, and loop settles immediately once not crossfading.
+        let keepRunning = state.step(deltaTime: 0.05, configuration: config, reduceMotion: true)
+        XCTAssertFalse(keepRunning)
+        XCTAssertEqual(state.simulationTime, frozenTime, accuracy: 0.0001)
+        XCTAssertEqual(state.motionVelocity, 0, accuracy: 0.0001)
+        XCTAssertEqual(state.pauseRelax, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(state.shapedAudio, .zero)
+
+        // Artwork crossfade still animates smoothly under Reduce Motion, then settles again.
+        state.beginArtworkTransition(animated: true, duration: 0.2)
+        XCTAssertTrue(state.shouldKeepRendering(configuration: config, reduceMotion: true))
+        let midFade = state.step(deltaTime: 0.1, configuration: config, reduceMotion: true)
+        XCTAssertTrue(midFade)
+        XCTAssertEqual(state.simulationTime, frozenTime, accuracy: 0.0001)
+        XCTAssertGreaterThan(state.easedCrossfade, 0)
+        XCTAssertLessThan(state.easedCrossfade, 1)
+
+        let endFade = state.step(deltaTime: 0.1, configuration: config, reduceMotion: true)
+        XCTAssertFalse(endFade)
+        XCTAssertEqual(state.easedCrossfade, 1, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testBackdropReduceMotionBehaviorModes() {
+        let view = FluidBackdropView(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
+        defer { view.releaseRenderingResources() }
+
+        view.configuration.reduceMotionBehavior = .system
+        view.reduceMotionOverride = false
+        XCTAssertFalse(view.effectiveReduceMotion)
+        view.reduceMotionOverride = true
+        XCTAssertTrue(view.effectiveReduceMotion)
+
+        view.configuration.reduceMotionBehavior = .forceReduced
+        view.reduceMotionOverride = false
+        XCTAssertTrue(view.effectiveReduceMotion)
+
+        view.configuration.reduceMotionBehavior = .ignore
+        view.reduceMotionOverride = true
+        XCTAssertFalse(view.effectiveReduceMotion)
+    }
+
+    func testBackdropRenderPassHonorsReduceMotionAndBehavior() throws {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue() else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: 64,
+            height: 64,
+            mipmapped: false
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        guard let target = device.makeTexture(descriptor: descriptor) else {
+            XCTFail("Failed to create render target")
+            return
+        }
+
+        let pass = try BackdropRenderPass(device: device)
+        pass.isPlaying = true
+        pass.isReduceMotionEnabled = true
+
+        // `.system` with Reduce Motion active settles after encoding the static wash frame.
+        if let cb = queue.makeCommandBuffer() {
+            XCTAssertTrue(pass.encode(into: target, commandBuffer: cb, hostTime: 1.0))
+            cb.commit()
+            cb.waitUntilCompleted()
+        }
+        XCTAssertFalse(pass.needsFrame)
+
+        // `.ignore` keeps animating even while system Reduce Motion is active.
+        pass.configuration = .init(
+            frameStride: 1,
+            backdrop: BackdropConfiguration(reduceMotionBehavior: .ignore)
+        )
+        if let cb = queue.makeCommandBuffer() {
+            XCTAssertTrue(pass.encode(into: target, commandBuffer: cb, hostTime: 1.05))
+            cb.commit()
+            cb.waitUntilCompleted()
+        }
+        XCTAssertTrue(pass.needsFrame)
+    }
 }

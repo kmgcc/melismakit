@@ -372,6 +372,7 @@ Additional native properties and methods:
 - `visibleCanvasRect`: Defaults to `nil` (full `bounds`). Restricts drawable allocation when a view extends beyond a clip mask; see [Visible Canvas](#visible-canvas).
 - `prefersCompactDrawable`: Defaults to `true` (8-bit dithered Display P3 drawable using half the memory); set `false` for 16-bit float output; see [Compact Drawable](#compact-drawable).
 - `reduceMotionOverride`: Defaults to `nil` (follows system Reduce Motion). Override only if your host manages accessibility settings independently.
+- `lowPowerModeOverride`: Defaults to `nil` (system Low Power Mode). Set a Boolean on the main actor for host-managed policies or deterministic tests.
 - `groupIndex(at:)` and `seekTime(forGroup:)`: Hit-test a view point and resolve its source seek time.
 - `scroll(by:hostTime:)`: Programmatically adjust manual browse offset within lyric bounds.
 - `snapshotImage(scale:)`: Synchronously renders the current lyrics layer into a `CGImage` (including blur, glow, and explicit `appearance.backdropColor`; excludes `MelismaStage` artwork or host blend). Waits for pending glyph rasterization and GPU readback—do not call per frame; returns `nil` if Metal is unavailable.
@@ -607,6 +608,12 @@ SwiftUI `LyricsPlayer` forwards `@Environment(\.accessibilityReduceMotion)` into
 - Disables position springs, inactive row scaling, entrance animations, and long-syllable emphasis lift/scale.
 - Sets blur transition duration to `0` (instant) and disables interlude dot breathing scale.
 - Replaces long-outro upward drift with an in-place cross-fade capped at `min(0.25, behavior.outro.fadeDuration)`.
+
+Natural row changes, returning to playback and `.cascade` seeks hold the outgoing layout, fade it out, and fade in the new layout. `motion.reduceMotionFadeDuration` sets total duration (default 0.30 s, range 0–1.5 s). A new change during fade-in continues from the visible opacity. Manual scrolling, `.preview` and `.immediate` seeks respond immediately.
+
+### Low Power Mode
+
+`LyricsView` observes system power changes. By default it disables non-focused row blur and long-note glow and caps display updates at 60 Hz. The lower of the authored and low-power frame caps wins. These changes do not mutate the supplied configuration and lift when Low Power Mode ends. Adjust `performance.lowPowerMode` or set it to `.disabled`.
 
 ## Platform Interaction Differences
 

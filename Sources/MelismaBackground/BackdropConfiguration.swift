@@ -100,6 +100,25 @@ public struct BackdropAudioResponse: Equatable, Sendable {
     }
 }
 
+/// Controls how `MelismaBackground` responds to the system Reduce Motion accessibility setting.
+public enum BackdropReduceMotionBehavior: String, CaseIterable, Hashable, Codable, Sendable {
+    /// Follows the system Reduce Motion setting (default).
+    case system
+    /// Always applies reduced-motion rendering regardless of the system setting.
+    case forceReduced
+    /// Ignores the system Reduce Motion setting and keeps full fluid motion.
+    case ignore
+
+    /// A forced policy does not read system preferences.
+    package func isReduced(system: @autoclosure () -> Bool) -> Bool {
+        switch self {
+        case .system: return system()
+        case .forceReduced: return true
+        case .ignore: return false
+        }
+    }
+}
+
 /// Visual grading, pinch-wave motion, and power-management configuration for `FluidBackdropView`.
 public struct BackdropConfiguration: Equatable, Sendable {
     /// Rec.709 color saturation multiplier applied in perceptual sRGB space (`1.80` default).
@@ -132,6 +151,11 @@ public struct BackdropConfiguration: Equatable, Sendable {
     public var pauseWhenIdle: Bool
     /// Isotropic blue-noise dither strength for integer pixel formats (`1.0` applies `±0.5 LSB`; floating-point targets bypass dithering).
     public var ditherStrength: Float
+    /// Controls how the backdrop responds to the system Reduce Motion accessibility setting (default: `.system`).
+    ///
+    /// When reduced motion is active, continuous fluid rotation and audio-reactive pulsing pause
+    /// into a calm static artwork wash while still crossfading cleanly across artwork changes.
+    public var reduceMotionBehavior: BackdropReduceMotionBehavior = .system
 
     /// Balanced standard configuration designed to look airy, velvety, and lyric-friendly across all covers.
     public static let standard = BackdropConfiguration()
@@ -164,6 +188,40 @@ public struct BackdropConfiguration: Equatable, Sendable {
         self.preferredFramesPerSecond = Self.clampFPS(preferredFramesPerSecond)
         self.pauseWhenIdle = pauseWhenIdle
         self.ditherStrength = ditherStrength
+    }
+
+    public init(
+        saturation: Float = 1.80,
+        dimAmount: Float = 0.30,
+        shadowLift: Float = 0.08,
+        brightness: Float = 1.0,
+        blurScale: Float = 0.75,
+        foldIntensity: Float = 1.0,
+        flowSpeed: Float = 1.0,
+        audioReactivity: Float = 0.85,
+        audioResponse: BackdropAudioResponse = .init(),
+        crossfadeDuration: Double = 0.8,
+        preferredFramesPerSecond: Int = 60,
+        pauseWhenIdle: Bool = true,
+        ditherStrength: Float = 1.0,
+        reduceMotionBehavior: BackdropReduceMotionBehavior
+    ) {
+        self.init(
+            saturation: saturation,
+            dimAmount: dimAmount,
+            shadowLift: shadowLift,
+            brightness: brightness,
+            blurScale: blurScale,
+            foldIntensity: foldIntensity,
+            flowSpeed: flowSpeed,
+            audioReactivity: audioReactivity,
+            audioResponse: audioResponse,
+            crossfadeDuration: crossfadeDuration,
+            preferredFramesPerSecond: preferredFramesPerSecond,
+            pauseWhenIdle: pauseWhenIdle,
+            ditherStrength: ditherStrength
+        )
+        self.reduceMotionBehavior = reduceMotionBehavior
     }
 
     internal static func clampFPS(_ fps: Int) -> Int {

@@ -186,7 +186,8 @@ struct ControlledStageView: View {
 | `artwork` | `CGImage?` | 当前封面图；更换时按 `backdrop.crossfadeDuration` 平滑过渡 |
 | `isPlaying` | `Bool` | 读写 `stageConfiguration.isPlaying` 并同步通知 `BackdropRenderPass` |
 | `audioEnergy` | `BackdropAudioEnergy` | 直接写入当前帧的四频段音频能量（默认 `.zero`） |
-| `audioEnergyProvider` | `(@MainActor () -> BackdropAudioEnergy)?` | 绑定到 `lyricsView.willRenderFrame`，每帧渲染前在主线程按需采样并写入 `audioEnergy` |
+| `audioEnergyProvider` | `(@MainActor () -> BackdropAudioEnergy)?` | 绑定到 `lyricsView.willRenderFrame`，仅在背景未启用「减少动态效果」时按渲染帧在主线程采样并写入 `audioEnergy` |
+| `reduceMotionOverride` | `Bool?` | 默认 `nil`，跟随系统「减少动态效果」设置并同时作用于内嵌歌词与背景 pass；可在主执行器上覆盖 |
 | `releaseRenderingResources()` | `()` | 解绑合成目标、停止显示链接并释放歌词与背景的全部 GPU 资源 |
 
 以下示例展示在 macOS / iOS 原生视图控制器中托管 `MelismaStageView` 的标准流程：
@@ -596,6 +597,7 @@ MeloX 接入 MelismaKit 1.2.0 时遇到了这个问题。播放页的背景和�
 - 自动浅色墨水：当 `configuration.appearance.palette == nil` 且 `surfaceBlendMode == .plusLighter` 时，`LyricsView` 在共享舞台上会自动选用深色主题的浅色墨水，即使 macOS 窗口处于浅色外观（Aqua）也能在动态背景上保持可读性。若在浅色动态背景上改用 `surfaceBlendMode = .plusDarker`，需显式设置 `appearance.palette = .light` 以搭配深色墨水；更多组合建议见[混合模式选用建议](CONFIGURATION.md#混合模式选用建议)。
 - 纯音乐曲目：调用 `controller.clear(...)` 或声明式传入 `document: nil` 后，歌词层清空但共享合成目标保持连接，舞台会继续渲染动态背景并采样 `audioEnergyProvider`，直到背景暂停并静止后才停止显示链接。
 - 窗口移除与隐藏：`MelismaStageView` 在 macOS `viewDidMoveToWindow()` 与 iOS `didMoveToWindow()` 检测到 `window == nil` 时均会释放 `BackdropRenderPass` 中间纹理；macOS 上内嵌 `LyricsView` 还会自动监听窗口遮挡（`didChangeOcclusionStateNotification`）、最小化与 `viewDidHide`，隐藏时先等待 GPU 队列空闲再暂停渲染。
+- 减少动态效果与低电量模式：SwiftUI `MelismaStage` 会将 `@Environment(\.accessibilityReduceMotion)` 同时转发到歌词与背景，原生 `MelismaStageView` 自动监听系统设置并支持 `reduceMotionOverride`（背景可通过 `stageConfiguration.backdrop.reduceMotionBehavior` 独立选择 `.system` / `.forceReduced` / `.ignore`）。系统低电量模式时，内嵌歌词按 `configuration.performance.lowPowerMode` 自动降级模糊、辉光与帧率，背景动效策略不变，但共享画布的刷新率也受歌词上限约束。
 - iOS 场景前后台：内嵌 `LyricsView` 自动监听 `UIScene.didEnterBackgroundNotification`、`willEnterForegroundNotification` 与 `didActivateNotification`。进入后台前会调用 `waitUntilIdle()` 排空在途命令缓冲区再暂停队列，防止后台提交 Metal 工作导致系统终止进程。
 - 资源释放：SwiftUI 的 `MelismaStage` 会在 `dismantleNSView` / `dismantleUIView` 中自动解绑控制器并调用 `releaseRenderingResources()`。原生托管 `MelismaStageView` 的视图控制器在销毁或移除视图时必须手动调用 `stageView.releaseRenderingResources()`。
 

@@ -148,6 +148,7 @@ public struct MelismaStage: View {
             bindings: bindings,
             defersSurfaceBlendToHost: false
         )
+        view.reduceMotionOverride = reduceMotion ? true : nil
         view.stageConfiguration = stageConfiguration
         view.artwork = artwork
         view.audioEnergyProvider = audioEnergyProvider

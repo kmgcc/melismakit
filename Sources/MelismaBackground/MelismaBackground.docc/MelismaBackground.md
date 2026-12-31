@@ -19,5 +19,6 @@ For screens showing both a fluid backdrop and synchronized lyrics, prefer `Melis
 ### Configuration and Audio Energy
 
 - ``BackdropConfiguration``
+- ``BackdropReduceMotionBehavior``
 - ``BackdropAudioEnergy``
 - ``BackdropAudioResponse``

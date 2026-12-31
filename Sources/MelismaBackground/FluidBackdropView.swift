@@ -25,6 +25,28 @@ public final class FluidBackdropView: NSView {
     private var lastFrameTimestamp: CFTimeInterval?
     private var storedArtwork: CGImage?
     private var hasInstalledInitialArtwork = false
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting when `configuration.reduceMotionBehavior` is `.system`.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            state.markNeedsRefresh()
+            updateRenderLoopState()
+        }
+    }
+
+    private var systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+    var effectiveReduceMotion: Bool {
+        configuration.reduceMotionBehavior.isReduced(system: reduceMotionOverride ?? systemReduceMotion)
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         get { storedArtwork }
@@ -45,8 +67,9 @@ public final class FluidBackdropView: NSView {
 
     public var audioEnergy: BackdropAudioEnergy = .zero {
         didSet {
-            state.setTargetAudio(audioEnergy)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setTargetAudio(audioEnergy, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -59,8 +82,9 @@ public final class FluidBackdropView: NSView {
     public var isPlaying: Bool = true {
         didSet {
             guard isPlaying != oldValue else { return }
-            state.setPlaying(isPlaying)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setPlaying(isPlaying, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -134,6 +158,28 @@ public final class FluidBackdropView: UIView {
     private var lastFrameTimestamp: CFTimeInterval?
     private var storedArtwork: CGImage?
     private var hasInstalledInitialArtwork = false
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting when `configuration.reduceMotionBehavior` is `.system`.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            state.markNeedsRefresh()
+            updateRenderLoopState()
+        }
+    }
+
+    private var systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+
+    var effectiveReduceMotion: Bool {
+        configuration.reduceMotionBehavior.isReduced(system: reduceMotionOverride ?? systemReduceMotion)
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NotificationCenter.default.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         get { storedArtwork }
@@ -154,8 +200,9 @@ public final class FluidBackdropView: UIView {
 
     public var audioEnergy: BackdropAudioEnergy = .zero {
         didSet {
-            state.setTargetAudio(audioEnergy)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setTargetAudio(audioEnergy, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -168,8 +215,9 @@ public final class FluidBackdropView: UIView {
     public var isPlaying: Bool = true {
         didSet {
             guard isPlaying != oldValue else { return }
-            state.setPlaying(isPlaying)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setPlaying(isPlaying, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -292,6 +340,27 @@ private extension FluidBackdropView {
         self.mtkView = metalView
         self.delegateProxy = proxy
 
+        #if os(macOS)
+        reduceMotionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemReduceMotionChanged(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
+        }
+        #elseif os(iOS)
+        reduceMotionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemReduceMotionChanged(UIAccessibility.isReduceMotionEnabled) }
+        }
+        #endif
+
+        if effectiveReduceMotion {
+            state.motionVelocity = 0
+        }
         state.randomizeMeshVariant()
         ensureRendererIfPossible()
     }
@@ -310,14 +379,15 @@ private extension FluidBackdropView {
         guard size.width > 0, size.height > 0 else { return nil }
         ensureRendererIfPossible()
         guard let renderer else { return nil }
+        let reduceMotion = effectiveReduceMotion
         guard let texture = renderer.renderOffscreen(
             size: size,
             time: state.simulationTime,
             morphProgress: state.morphProgress,
             foldIntensity: configuration.foldIntensity,
-            pauseRelax: state.pauseRelax,
+            pauseRelax: reduceMotion ? 1.0 : state.pauseRelax,
             crossfadeProgress: state.easedCrossfade,
-            audioEnergy: state.shapedAudio,
+            audioEnergy: reduceMotion ? .zero : state.shapedAudio,
             configuration: configuration,
             pixelFormat: .rgba8Unorm,
             meshVariant: state.activeMeshVariant
@@ -333,6 +403,14 @@ private extension FluidBackdropView {
         updateRenderLoopState()
     }
 
+    func systemReduceMotionChanged(_ value: Bool) {
+        let previous = effectiveReduceMotion
+        systemReduceMotion = value
+        guard previous != effectiveReduceMotion else { return }
+        state.markNeedsRefresh()
+        updateRenderLoopState()
+    }
+
     func updateRenderLoopState() {
         guard let mtkView else { return }
         guard window != nil else {
@@ -341,7 +419,7 @@ private extension FluidBackdropView {
             return
         }
 
-        if state.shouldKeepRendering(configuration: configuration) {
+        if state.shouldKeepRendering(configuration: configuration, reduceMotion: effectiveReduceMotion) {
             if mtkView.isPaused {
                 lastFrameTimestamp = CACurrentMediaTime()
                 mtkView.isPaused = false
@@ -378,10 +456,11 @@ private extension FluidBackdropView {
         }
         lastFrameTimestamp = now
 
-        if let audioEnergyProvider {
+        let reduceMotion = effectiveReduceMotion
+        if !reduceMotion, let audioEnergyProvider {
             state.setTargetAudio(audioEnergyProvider())
         }
-        let keepRunning = state.step(deltaTime: dt, configuration: configuration)
+        let keepRunning = state.step(deltaTime: dt, configuration: configuration, reduceMotion: reduceMotion)
 
         renderer.render(
             to: drawable.texture,

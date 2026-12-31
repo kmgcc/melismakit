@@ -8,6 +8,8 @@ Release history begins at `0.2.0`. The format is based on Keep a Changelog, and 
 
 ### Added
 
+- In Low Power Mode, lyrics disable row blur and long-note glow and cap the refresh rate at 60 Hz by default. Customize this overlay with `performance.lowPowerMode` without changing the authored configuration.
+- With Reduce Motion, rows can fade out, change position, and fade back in. The fluid backdrop still crossfades artwork but stops sampling audio and drawing continuously once settled.
 - Align each wrapped lyric row left, center, or right using `layout.horizontalAlignment` or the live Playground control. The default layout and duet lanes are unchanged.
 
 ### Fixed

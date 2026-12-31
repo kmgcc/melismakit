@@ -101,6 +101,10 @@ let lyricFriendlyConfig = BackdropConfiguration(
 - Set `foldIntensity = 0` for a flat rotating blurred palette without mesh folding.
 - Set `flowSpeed = 0` to freeze continuous drift while preserving artwork crossfades and audio pulses.
 
+### Reduce Motion
+
+`FluidBackdropView` follows the system setting unless overridden through `reduceMotionOverride`. `MelismaBackdropView` forwards the SwiftUI accessibility preference. For a custom compositor, set `BackdropRenderPass.isReduceMotionEnabled` when system preferences change. With `.forceReduced` or system Reduce Motion, the artwork settles into a still gradient. Audio updates and playback toggles do not restart continuous rendering; new artwork crossfades and settles again. `.ignore` keeps the usual animation. Low Power Mode itself does not change the backdrop policy.
+
 ### Frame Rate and Idle Power Management
 
 ```swift
@@ -252,6 +256,7 @@ final class CustomBackdropPipeline {
 | `preferredFramesPerSecond` | `Int` | `60` | `1...120` | Target `MTKView` frame rate for `FluidBackdropView` |
 | `pauseWhenIdle` | `Bool` | `true` | `true` / `false` | Stops render loop once paused and settled |
 | `ditherStrength` | `Float` | `1.0` | `0...2.0` | 64×64 blue-noise dither strength for integer formats (`1.0` = `±0.5 LSB`; bypassed on float targets) |
+| `reduceMotionBehavior` | `BackdropReduceMotionBehavior` | `.system` | `.system` / `.forceReduced` / `.ignore` | Freeze continuous movement and audio pulses under Reduce Motion while retaining artwork crossfades. |
 
 ### `BackdropAudioResponse`
 

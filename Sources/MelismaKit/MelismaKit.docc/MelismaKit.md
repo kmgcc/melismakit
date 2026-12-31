@@ -26,6 +26,7 @@ Audio playback, lyric fetching, and persistence remain the host application's re
 ### Configuration and Appearance
 
 - ``LyricsConfiguration``
+- ``LyricsLowPowerBehavior``
 - ``LyricsPalette``
 - ``LyricsColor``
 - ``LyricsFontWeight``

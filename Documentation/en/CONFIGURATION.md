@@ -146,6 +146,7 @@ Type: `LyricsConfiguration.Motion`. System Reduce Motion automatically disables 
 | `outroExitDuration` | `Double` | `1.2` | Upward exit spring duration during long outros, clamped to `0.2...1.5 s` |
 | `catchUpMinimum` | `Double` | `0.12` | Minimum catch-up duration for unfinished words on exit, clamped to `0.01...2.0 s` |
 | `catchUpMaximum` | `Double` | `0.28` | Maximum exit catch-up duration, clamped to `catchUpMinimum...2.0 s` |
+| `reduceMotionFadeDuration` | `Double` | `0.30` | Total row fade-out/fade-in time under Reduce Motion in seconds (`0...1.5`); set to `0` for an immediate change. |
 
 ### Interlude Layout
 
@@ -264,6 +265,9 @@ Type: `LyricsConfiguration.Performance`.
 | `overscan` | `Double` | `100` | Extra preparation margin above and below the viewport (pt), clamped to `0...1200` |
 | `renderScale` | `Double` | `1.0` | Rasterization multiplier relative to display scale (`0.35...1.0`); changing resets the glyph atlas |
 | `fpsCap` | `Int` | `0` | Frame-rate cap (Hz); `0` follows native display refresh (including 120 Hz ProMotion); positive values clamp to `1...120` |
+| `lowPowerMode` | `LyricsLowPowerBehavior` | `.automatic` | Runtime-only adjustments applied while the system is in Low Power Mode. Use `.disabled` for host-managed policies. |
+
+`LyricsLowPowerBehavior` defaults to `isEnabled: true`, `disablesBlur: true`, `disablesGlow: true` and `fpsCap: 60`. A positive low-power cap is clamped to 1–120 Hz and never overrides a lower host cap. Set it to `nil` for no additional cap. Each effect can be opted out independently.
 
 ## Batched Updates and Incremental Invalidation
 

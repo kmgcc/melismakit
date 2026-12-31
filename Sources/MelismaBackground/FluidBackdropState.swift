@@ -107,8 +107,13 @@ internal struct FluidBackdropState: Equatable, Sendable {
     }
 
     /// Updates playback state, switches variant seamlessly if resuming from settled pause, and wakes rendering.
-    mutating func setPlaying(_ playing: Bool) {
+    mutating func setPlaying(_ playing: Bool, reduceMotion: Bool = false) {
         guard isPlaying != playing else { return }
+        if reduceMotion {
+            // Remember transport changes without reshuffling a static cover.
+            isPlaying = playing
+            return
+        }
         if !isPlaying && playing && motionVelocity < 0.02 {
             randomizeMeshVariant()
         }
@@ -123,10 +128,12 @@ internal struct FluidBackdropState: Equatable, Sendable {
     }
 
     /// Updates target audio energy and wakes rendering if energy changes meaningfully.
-    mutating func setTargetAudio(_ energy: BackdropAudioEnergy) {
+    mutating func setTargetAudio(_ energy: BackdropAudioEnergy, reduceMotion: Bool = false) {
         let sanitized = energy.sanitized
         guard sanitized != targetAudio else { return }
         targetAudio = sanitized
+        // Keep the latest level for resume without waking an otherwise static wash.
+        guard !reduceMotion else { return }
         if sanitized.peak >= Self.settleThreshold ||
             heldAudio.peak >= Self.settleThreshold ||
             smoothedAudio.peak >= Self.settleThreshold {
@@ -139,67 +146,76 @@ internal struct FluidBackdropState: Equatable, Sendable {
     /// Returns `true` if the display loop should remain active after rendering this frame,
     /// or `false` if this frame is the final settled idle frame and the loop can pause.
     @discardableResult
-    mutating func step(deltaTime rawDelta: Double, configuration: BackdropConfiguration) -> Bool {
+    mutating func step(deltaTime rawDelta: Double, configuration: BackdropConfiguration, reduceMotion: Bool = false) -> Bool {
         let dt = rawDelta.isFinite ? min(max(rawDelta, 0), 0.1) : 0
 
-        // 1. Frame-rate-independent motion velocity smoothing (~1s pause exhale)
-        let targetVelocity: Float = (isPlaying || !configuration.pauseWhenIdle) ? 1.0 : 0.0
-        let velocityTau = targetVelocity > motionVelocity ? Self.motionAccelerateTau : Self.motionDecelerateTau
-        motionVelocity = Self.smoothStep(current: motionVelocity, target: targetVelocity, dt: dt, tau: velocityTau)
-        if abs(motionVelocity - targetVelocity) < Self.settleThreshold {
-            motionVelocity = targetVelocity
-        }
-
-        // 2. Advance simulation time & seamlessly cycle mesh variant at every breathing trough (morphProgress == 0)
-        let safeFlowSpeed = configuration.flowSpeed.isFinite ? max(configuration.flowSpeed, 0) : 1.0
-        simulationTime += dt * Double(motionVelocity) * Double(safeFlowSpeed)
-        let cycleIndex = Self.morphCycleIndex(at: simulationTime)
-        if cycleIndex != lastMorphCycleIndex {
-            lastMorphCycleIndex = cycleIndex
-            randomizeMeshVariant()
-        }
-
-        // 3. Filter on every display tick, including sub-16 ms frames.
-        let audioActive = isPlaying || !configuration.pauseWhenIdle
-        if audioActive {
-            let alpha = Float(1 - exp(-dt / Self.inputTau))
-            filteredAudio.bass += alpha * (configuration.audioResponse.gatedBass(targetAudio.bass) - filteredAudio.bass)
-            filteredAudio.lowMid += alpha * (targetAudio.lowMid - filteredAudio.lowMid)
-            filteredAudio.midHigh += alpha * (targetAudio.midHigh - filteredAudio.midHigh)
-            filteredAudio.presence += alpha * (targetAudio.presence - filteredAudio.presence)
-        } else {
+        if reduceMotion {
+            // Freeze continuous orbital flow and audio pulsing immediately into a calm wash,
+            // while still allowing artwork crossfades to complete smoothly.
+            motionVelocity = 0
             filteredAudio = .zero
-        }
-
-        // Stage 2: Slow leaky peak-hold envelope (or faster decay while idle-paused)
-        if audioActive {
-            heldAudio = BackdropAudioEnergy(
-                bass: Self.leakyPeakHold(current: heldAudio.bass, input: filteredAudio.bass, dt: dt, decayTau: configuration.audioResponse.decaySeconds),
-                lowMid: Self.leakyPeakHold(current: heldAudio.lowMid, input: filteredAudio.lowMid, dt: dt, decayTau: Self.lowMidDecayTau),
-                midHigh: Self.leakyPeakHold(current: heldAudio.midHigh, input: filteredAudio.midHigh, dt: dt, decayTau: Self.midHighDecayTau),
-                presence: Self.leakyPeakHold(current: heldAudio.presence, input: filteredAudio.presence, dt: dt, decayTau: Self.presenceDecayTau)
-            )
-        } else {
-            heldAudio = BackdropAudioEnergy(
-                bass: Self.smoothStep(current: heldAudio.bass, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
-                lowMid: Self.smoothStep(current: heldAudio.lowMid, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
-                midHigh: Self.smoothStep(current: heldAudio.midHigh, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
-                presence: Self.smoothStep(current: heldAudio.presence, target: 0, dt: dt, tau: Self.pauseAudioDecayTau)
-            )
-            if heldAudio.peak < Self.settleThreshold {
-                heldAudio = .zero
-            }
-        }
-
-        // Stage 3: Asymmetric follower tracking held peak (fast attack, slow release)
-        smoothedAudio = BackdropAudioEnergy(
-            bass: Self.follow(current: smoothedAudio.bass, target: heldAudio.bass, dt: dt),
-            lowMid: Self.follow(current: smoothedAudio.lowMid, target: heldAudio.lowMid, dt: dt),
-            midHigh: Self.follow(current: smoothedAudio.midHigh, target: heldAudio.midHigh, dt: dt),
-            presence: Self.follow(current: smoothedAudio.presence, target: heldAudio.presence, dt: dt)
-        )
-        if heldAudio == .zero && smoothedAudio.peak < Self.settleThreshold {
+            heldAudio = .zero
             smoothedAudio = .zero
+        } else {
+            // 1. Frame-rate-independent motion velocity smoothing (~1s pause exhale)
+            let targetVelocity: Float = (isPlaying || !configuration.pauseWhenIdle) ? 1.0 : 0.0
+            let velocityTau = targetVelocity > motionVelocity ? Self.motionAccelerateTau : Self.motionDecelerateTau
+            motionVelocity = Self.smoothStep(current: motionVelocity, target: targetVelocity, dt: dt, tau: velocityTau)
+            if abs(motionVelocity - targetVelocity) < Self.settleThreshold {
+                motionVelocity = targetVelocity
+            }
+
+            // 2. Advance simulation time & seamlessly cycle mesh variant at every breathing trough (morphProgress == 0)
+            let safeFlowSpeed = configuration.flowSpeed.isFinite ? max(configuration.flowSpeed, 0) : 1.0
+            simulationTime += dt * Double(motionVelocity) * Double(safeFlowSpeed)
+            let cycleIndex = Self.morphCycleIndex(at: simulationTime)
+            if cycleIndex != lastMorphCycleIndex {
+                lastMorphCycleIndex = cycleIndex
+                randomizeMeshVariant()
+            }
+
+            // 3. Filter on every display tick, including sub-16 ms frames.
+            let audioActive = isPlaying || !configuration.pauseWhenIdle
+            if audioActive {
+                let alpha = Float(1 - exp(-dt / Self.inputTau))
+                filteredAudio.bass += alpha * (configuration.audioResponse.gatedBass(targetAudio.bass) - filteredAudio.bass)
+                filteredAudio.lowMid += alpha * (targetAudio.lowMid - filteredAudio.lowMid)
+                filteredAudio.midHigh += alpha * (targetAudio.midHigh - filteredAudio.midHigh)
+                filteredAudio.presence += alpha * (targetAudio.presence - filteredAudio.presence)
+            } else {
+                filteredAudio = .zero
+            }
+
+            // Stage 2: Slow leaky peak-hold envelope (or faster decay while idle-paused)
+            if audioActive {
+                heldAudio = BackdropAudioEnergy(
+                    bass: Self.leakyPeakHold(current: heldAudio.bass, input: filteredAudio.bass, dt: dt, decayTau: configuration.audioResponse.decaySeconds),
+                    lowMid: Self.leakyPeakHold(current: heldAudio.lowMid, input: filteredAudio.lowMid, dt: dt, decayTau: Self.lowMidDecayTau),
+                    midHigh: Self.leakyPeakHold(current: heldAudio.midHigh, input: filteredAudio.midHigh, dt: dt, decayTau: Self.midHighDecayTau),
+                    presence: Self.leakyPeakHold(current: heldAudio.presence, input: filteredAudio.presence, dt: dt, decayTau: Self.presenceDecayTau)
+                )
+            } else {
+                heldAudio = BackdropAudioEnergy(
+                    bass: Self.smoothStep(current: heldAudio.bass, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                    lowMid: Self.smoothStep(current: heldAudio.lowMid, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                    midHigh: Self.smoothStep(current: heldAudio.midHigh, target: 0, dt: dt, tau: Self.pauseAudioDecayTau),
+                    presence: Self.smoothStep(current: heldAudio.presence, target: 0, dt: dt, tau: Self.pauseAudioDecayTau)
+                )
+                if heldAudio.peak < Self.settleThreshold {
+                    heldAudio = .zero
+                }
+            }
+
+            // Stage 3: Asymmetric follower tracking held peak (fast attack, slow release)
+            smoothedAudio = BackdropAudioEnergy(
+                bass: Self.follow(current: smoothedAudio.bass, target: heldAudio.bass, dt: dt),
+                lowMid: Self.follow(current: smoothedAudio.lowMid, target: heldAudio.lowMid, dt: dt),
+                midHigh: Self.follow(current: smoothedAudio.midHigh, target: heldAudio.midHigh, dt: dt),
+                presence: Self.follow(current: smoothedAudio.presence, target: heldAudio.presence, dt: dt)
+            )
+            if heldAudio == .zero && smoothedAudio.peak < Self.settleThreshold {
+                smoothedAudio = .zero
+            }
         }
 
         // 4. Advance artwork crossfade
@@ -213,7 +229,7 @@ internal struct FluidBackdropState: Equatable, Sendable {
 
         needsVisualRefresh = false
 
-        let settled = isIdleSettled(configuration: configuration)
+        let settled = isIdleSettled(configuration: configuration, reduceMotion: reduceMotion)
         if settled {
             hasRenderedSettledFrame = true
             return false
@@ -223,10 +239,11 @@ internal struct FluidBackdropState: Equatable, Sendable {
         }
     }
 
-    /// True when playback is paused (`pauseWhenIdle == true`), crossfade has finished,
-    /// held and smoothed audio energies have decayed below `0.001`, and motion velocity has settled to zero.
-    func isIdleSettled(configuration: BackdropConfiguration) -> Bool {
-        guard !isPlaying && configuration.pauseWhenIdle else { return false }
+    /// True when playback is paused (`pauseWhenIdle == true`) or reduced motion is active,
+    /// crossfade has finished, held and smoothed audio energies have decayed below `0.001`,
+    /// and motion velocity has settled to zero.
+    func isIdleSettled(configuration: BackdropConfiguration, reduceMotion: Bool = false) -> Bool {
+        guard reduceMotion || (!isPlaying && configuration.pauseWhenIdle) else { return false }
         guard !isCrossfading else { return false }
         guard heldAudio.peak < Self.settleThreshold else { return false }
         guard smoothedAudio.peak < Self.settleThreshold else { return false }
@@ -235,9 +252,9 @@ internal struct FluidBackdropState: Equatable, Sendable {
     }
 
     /// True if the render loop should stay unpaused right now.
-    func shouldKeepRendering(configuration: BackdropConfiguration) -> Bool {
+    func shouldKeepRendering(configuration: BackdropConfiguration, reduceMotion: Bool = false) -> Bool {
         if needsVisualRefresh { return true }
-        if !isIdleSettled(configuration: configuration) { return true }
+        if !isIdleSettled(configuration: configuration, reduceMotion: reduceMotion) { return true }
         return !hasRenderedSettledFrame
     }
 

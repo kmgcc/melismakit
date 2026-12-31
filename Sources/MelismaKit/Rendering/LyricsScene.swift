@@ -147,7 +147,7 @@ final class GlyphNode {
             mode = .sweep
         }
 
-        let wantsGlow = context.config.effectiveGlowEnabled && context.glowVisible && sample.glowOpacity > 0.0001
+        let wantsGlow = context.glowVisible && sample.glowOpacity > 0.0001
         let appearance: Double = {
             guard let fadeInStart else { return 1 }
             let progress = Curves.clamp((context.now - fadeInStart) / contentToggleFadeDuration)
@@ -447,7 +447,8 @@ final class LineNode {
         seek: Bool = false,
         highlightHold: Bool = false,
         preserveHighlight: Bool = false,
-        presentationExitTime: Double? = nil
+        presentationExitTime: Double? = nil,
+        glowEnabled: Bool? = nil
     ) {
         let palette = palette ?? config.appearance.palette ?? .dark
         let sweepMedia = sweepTime ?? (media + config.effectiveSweepAdvance)
@@ -488,7 +489,7 @@ final class LineNode {
         let hasHighlightLifetime = visualActive || highlightLifetime > 0.001
         let baseVisible = !highlightOnly
         let highlightVisible = !baseOnly && (!highlightOnly || hasHighlightLifetime)
-        let glowVisible = renderPass != .base && config.effectiveGlowEnabled
+        let glowVisible = renderPass != .base && (glowEnabled ?? config.effectiveGlowEnabled)
         let firstUpdate = !hasUpdated || previousTime == nil
         let delta = max(0, now - (previousTime ?? now))
         previousTime = now

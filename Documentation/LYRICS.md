@@ -379,6 +379,7 @@ final class IOSLyricsViewController: UIViewController {
 - `visibleCanvasRect`：默认为 `nil`，按完整 `bounds` 分配画布；视图比可见区大时用它缩小 drawable，见[可见画布](#visible-canvas)。
 - `prefersCompactDrawable`：默认为 `true`，使用占用减半的 8 位 drawable；设为 `false` 切回 16 位浮点 drawable，见[紧凑 drawable](#compact-drawable)。
 - `reduceMotionOverride`：默认为 `nil`，跟随系统「减少动态效果」设置；仅在宿主自行管理无障碍偏好时覆盖。
+- `lowPowerModeOverride`：默认为 `nil`，跟随系统低电量模式（`ProcessInfo.processInfo.isLowPowerModeEnabled`）；仅在宿主自行管理省电状态或需要确定性测试/基准时覆盖（主执行器访问，macOS 15+ / iOS 18+）。
 - `groupIndex(at:)` 与 `seekTime(forGroup:)`：按视图坐标做行命中测试并换算对应源媒体时间。
 - `scroll(by:hostTime:)`：程序化触发浏览偏移，受当前歌词上下边界约束。
 - `snapshotImage(scale:)`：同步导出当前歌词层的 `CGImage`（含模糊、辉光及显式设置的 `appearance.backdropColor`，默认透明背景；不含 `MelismaStage` 封面或宿主混合）。该调用会等待待光栅化字形与 GPU 回读，不要在每帧回调中调用；Metal 不可用时返回 `nil`。
@@ -617,8 +618,19 @@ lyricsView.prefersCompactDrawable = false // 需要 16 位浮点输出时关闭
 SwiftUI `LyricsPlayer` 会读取环境值 `accessibilityReduceMotion`，并同步到 `LyricsView.reduceMotionOverride`；原生 `LyricsView` 在 `reduceMotionOverride == nil` 时直接监听系统无障碍设置（macOS `NSWorkspace.accessibilityDisplayShouldReduceMotion`、iOS `UIAccessibility.isReduceMotionEnabled`）。开启后组件自动做出以下调整：
 
 - 停用位置弹簧、非焦点行缩放、入场动画及长音字形放大上浮。
-- 景深模糊切换时长归零（立即切换），间奏点取消呼吸缩放。
+- 自然切行、恢复跟随与 `.cascade` 跳转改用原地不透明度淡出再淡入（`motion.reduceMotionFadeDuration`，默认 `0.30` 秒，设为 `0` 可恢复立即硬切）；手动拖动与 `.immediate` / `.preview` 跳转保持即时响应。
+- 景深模糊切换时长归零（在淡出中点不可见时切换），间奏点取消呼吸缩放。
 - 长尾奏退场不再整体上移，改为原地平滑淡出，淡出时长上限收敛为 `min(0.25, behavior.outro.fadeDuration)`。
+
+### 低电量模式
+
+`LyricsView` 自动读取 `ProcessInfo.processInfo.isLowPowerModeEnabled` 并监听 `.NSProcessInfoPowerStateDidChange`（macOS 15+ 与 iOS / iPadOS 18+ 均支持）。系统进入低电量模式时，按 `configuration.performance.lowPowerMode`（默认 `.automatic`）在渲染期叠加以下降级，且**不会修改调用方传入的 `configuration` 原始值**，退出低电量模式后自动恢复：
+
+- 关闭非焦点行景深模糊（`disablesBlur = true`）并释放行模糊纹理池；
+- 关闭长音节强调辉光（`disablesGlow = true`）；
+- 将刷新率封顶至 `fpsCap`（默认 `60` Hz；若 `performance.fpsCap` 已有更低的非零上限则取更低者，设为 `nil` 不额外限帧）。
+
+所有降级项均可逐项配置，设为 `configuration.performance.lowPowerMode = .disabled` 可完全关闭自动降级。原生集成还可通过 `LyricsView.lowPowerModeOverride` 覆盖系统状态。
 
 ## 平台交互差异
 

@@ -168,6 +168,7 @@ Embed `MelismaStageView` directly in AppKit (`NSView` with `isFlipped == true`, 
 | `isPlaying` | `Bool` | Mirrors `stageConfiguration.isPlaying` and updates `BackdropRenderPass` |
 | `audioEnergy` | `BackdropAudioEnergy` | Direct 4-band audio energy input (default `.zero`) |
 | `audioEnergyProvider` | `(@MainActor () -> BackdropAudioEnergy)?` | Sampled on the main thread right before each frame via `lyricsView.willRenderFrame` |
+| `reduceMotionOverride` | `Bool?` | Defaults to `nil` (system). Applies to both lyrics and backdrop; the backdrop policy can be overridden independently. |
 | `releaseRenderingResources()` | `()` | Unbinds compositing target, stops display link, and frees all lyrics & backdrop GPU resources |
 
 ```swift
@@ -497,6 +498,7 @@ If Plus Lighter still appears inactive, verify:
 
 - **Automatic light ink**: When `palette == nil` and `surfaceBlendMode == .plusLighter`, `LyricsView` on a shared stage automatically selects dark-theme light ink even inside a light macOS Aqua window. When switching to `.plusDarker` on bright backdrops, set `palette = .light` explicitly.
 - **Instrumental tracks**: Calling `controller.clear(...)` or passing `document: nil` clears lyrics while keeping the shared stage connected so the fluid backdrop keeps animating and sampling `audioEnergyProvider` until paused and settled.
+- **Accessibility and power**: `MelismaStage` forwards SwiftUI Reduce Motion to both passes. A static backdrop does not sample `audioEnergyProvider`, even while lyrics need frames. Set `stageConfiguration.backdrop.reduceMotionBehavior` to choose an independent policy. Low Power Mode affects lyric blur, glow and the shared display-link cap, not the backdrop policy itself.
 - **Window detach and occlusion**: `MelismaStageView` releases `BackdropRenderPass` intermediate textures when `window == nil`; on macOS the embedded `LyricsView` also pauses on window occlusion, miniaturization, and `viewDidHide` after draining the GPU queue.
 - **iOS backgrounding**: Observes `UIScene` background/foreground notifications, draining in-flight command buffers via `waitUntilIdle()` before pausing to avoid background GPU termination.
 - **Teardown**: SwiftUI `MelismaStage` automatically detaches and calls `releaseRenderingResources()` on dismantle; native `MelismaStageView` hosts must call `stageView.releaseRenderingResources()` manually before disposal.

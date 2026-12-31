@@ -60,8 +60,18 @@ func checkBackdropSendableAndResponseInit(_ pass: BackdropRenderPass) -> any Sen
     let response = BackdropAudioResponse(threshold: 0.12, zoom: 0.2)
     let config = BackdropRenderPass.Configuration(
         frameStride: 2,
-        backdrop: BackdropConfiguration(audioResponse: response)
+        backdrop: BackdropConfiguration(audioResponse: response, reduceMotionBehavior: .system)
     )
     pass.configuration = config
-    return (pass, config)
+    pass.isReduceMotionEnabled = false
+
+    var lyrics = LyricsConfiguration()
+    lyrics.motion.reduceMotionFadeDuration = 0.25
+    lyrics.performance.lowPowerMode = LyricsLowPowerBehavior(
+        isEnabled: true,
+        disablesBlur: true,
+        disablesGlow: true,
+        fpsCap: 60
+    )
+    return (pass, config, lyrics)
 }

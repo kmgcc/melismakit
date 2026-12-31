@@ -30,6 +30,31 @@ public final class MelismaStageView: NSView {
 
     private var backdropPass: BackdropRenderPass?
     private var configurationState = MelismaStageConfiguration()
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting for both the lyrics and backdrop passes.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            lyricsView.reduceMotionOverride = reduceMotionOverride
+            syncReduceMotion()
+        }
+    }
+
+    private var systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var effectiveReduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
+
+    private func syncReduceMotion() {
+        guard let pass = backdropPass, pass.isReduceMotionEnabled != effectiveReduceMotion else { return }
+        pass.isReduceMotionEnabled = effectiveReduceMotion
+        lyricsView.requestCompositeFrame()
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         didSet {
@@ -74,7 +99,9 @@ public final class MelismaStageView: NSView {
         didSet {
             lyricsView.willRenderFrame = audioEnergyProvider.map { provider in
                 { [weak self] in
-                    guard let self else { return }
+                    guard let self,
+                          !self.configurationState.backdrop.reduceMotionBehavior.isReduced(system: self.effectiveReduceMotion)
+                    else { return }
                     let energy = provider()
                     self.audioEnergy = energy
                 }
@@ -116,7 +143,18 @@ public final class MelismaStageView: NSView {
         )
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         backdropPass = pass
+        reduceMotionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                self?.syncReduceMotion()
+            }
+        }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
@@ -145,6 +183,7 @@ public final class MelismaStageView: NSView {
 
     /// Stops rendering and releases GPU resources. Call from `dismantleNSView`.
     public func releaseRenderingResources() {
+        lyricsView.willRenderFrame = nil
         lyricsView.detachCompositeTarget()
         lyricsView.releaseRenderingResources()
         backdropPass?.releaseResources()
@@ -161,6 +200,31 @@ public final class MelismaStageView: UIView {
 
     private var backdropPass: BackdropRenderPass?
     private var configurationState = MelismaStageConfiguration()
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    /// Overrides the system Reduce Motion setting for both the lyrics and backdrop passes.
+    public var reduceMotionOverride: Bool? {
+        didSet {
+            guard reduceMotionOverride != oldValue else { return }
+            lyricsView.reduceMotionOverride = reduceMotionOverride
+            syncReduceMotion()
+        }
+    }
+
+    private var systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+    private var effectiveReduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
+
+    private func syncReduceMotion() {
+        guard let pass = backdropPass, pass.isReduceMotionEnabled != effectiveReduceMotion else { return }
+        pass.isReduceMotionEnabled = effectiveReduceMotion
+        lyricsView.requestCompositeFrame()
+    }
+
+    deinit {
+        if let reduceMotionObserver {
+            NotificationCenter.default.removeObserver(reduceMotionObserver)
+        }
+    }
 
     public var artwork: CGImage? {
         didSet {
@@ -205,7 +269,9 @@ public final class MelismaStageView: UIView {
         didSet {
             lyricsView.willRenderFrame = audioEnergyProvider.map { provider in
                 { [weak self] in
-                    guard let self else { return }
+                    guard let self,
+                          !self.configurationState.backdrop.reduceMotionBehavior.isReduced(system: self.effectiveReduceMotion)
+                    else { return }
                     let energy = provider()
                     self.audioEnergy = energy
                 }
@@ -248,7 +314,18 @@ public final class MelismaStageView: UIView {
         )
         pass.isPlaying = configurationState.isPlaying
         pass.audioEnergy = audioEnergy
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         backdropPass = pass
+        reduceMotionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+                self?.syncReduceMotion()
+            }
+        }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
         }
@@ -283,6 +360,7 @@ public final class MelismaStageView: UIView {
 
     /// Stops rendering and releases GPU resources. Call from `dismantleUIView`.
     public func releaseRenderingResources() {
+        lyricsView.willRenderFrame = nil
         lyricsView.detachCompositeTarget()
         lyricsView.releaseRenderingResources()
         backdropPass?.releaseResources()

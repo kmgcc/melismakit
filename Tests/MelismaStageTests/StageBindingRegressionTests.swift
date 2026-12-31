@@ -86,4 +86,45 @@ final class StageBindingRegressionTests: XCTestCase {
         XCTAssertNil(stage.lyricsView.onLineTap)
         XCTAssertNil(tappedTime)
     }
+
+    @MainActor
+    func testStaticStageSkipsAudioProviderWhileLyricsContinueRendering() {
+        let stage = MelismaStageView(frame: .zero)
+        defer { stage.releaseRenderingResources() }
+        stage.lyricsView.automaticDisplayUpdates = false
+        var calls = 0
+        stage.reduceMotionOverride = true
+        stage.audioEnergyProvider = { calls += 1; return .zero }
+        for _ in 0..<60 { stage.lyricsView.willRenderFrame?() }
+        XCTAssertEqual(calls, 0)
+        stage.stageConfiguration.backdrop.reduceMotionBehavior = .ignore
+        stage.lyricsView.willRenderFrame?()
+        XCTAssertEqual(calls, 1)
+        stage.reduceMotionOverride = false
+        stage.stageConfiguration.backdrop.reduceMotionBehavior = .forceReduced
+        stage.lyricsView.willRenderFrame?()
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testStageForwardsReduceMotionToLyricsAndBackdrop() {
+        let coordinator = LyricsPlayerCoordinator()
+        let stage = MelismaStageView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        defer {
+            coordinator.detach(stage.lyricsView)
+            stage.releaseRenderingResources()
+        }
+        stage.lyricsView.automaticDisplayUpdates = false
+
+        let doc = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: LyricRange(0, 5), text: "Line one")),
+        ])
+        MelismaStage(document: doc, time: 0, isPlaying: true)
+            .apply(to: stage, coordinator: coordinator, reduceMotion: true)
+        XCTAssertEqual(stage.reduceMotionOverride, true)
+        XCTAssertEqual(stage.lyricsView.reduceMotionOverride, true)
+
+        stage.reduceMotionOverride = false
+        XCTAssertEqual(stage.lyricsView.reduceMotionOverride, false)
+    }
 }

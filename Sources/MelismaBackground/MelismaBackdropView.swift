@@ -17,6 +17,7 @@ public struct MelismaBackdropView {
     /// Optional per-frame energy source sampled by the view on every rendered frame.
     /// See `FluidBackdropView.audioEnergyProvider`.
     public var audioEnergyProvider: (@MainActor () -> BackdropAudioEnergy)?
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     public init(
         artwork: CGImage? = nil,
@@ -112,6 +113,7 @@ public struct MelismaBackdropView {
         if view.configuration != configuration {
             view.configuration = configuration
         }
+        view.reduceMotionOverride = accessibilityReduceMotion ? true : nil
         if view.isPlaying != isPlaying {
             view.isPlaying = isPlaying
         }
