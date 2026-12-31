@@ -47,7 +47,7 @@ public final class PlayPauseButtonView: ControlPlatformView {
 
     /// Synchronizes external playback state, optionally running the symbol handoff animation.
     public func setPlaying(_ isPlaying: Bool, animated: Bool) {
-        let action = syncState.applyExternalState(isPlaying, animated: animated)
+        let action = syncState.applyExternalState(isPlaying, animated: animated && isEnabled)
         switch action {
         case .ignore:
             break
@@ -92,10 +92,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
             )
         }
 
-        // If a symbol handoff transition is already running (e.g. triggered by a simultaneous
-        // `setPlaying(_:animated: true)`), avoid stomping on the active morph animation.
-        guard !syncState.isLocallyAnimating else { return }
-        let active = activeLayer(for: syncState.displayedIsPlaying)
+        // The press envelope belongs to the container and never replaces a symbol handoff.
+        let active = stageLayer
         if reduced {
             ControlButtonSupport.pulseOpacity(
                 on: active,
@@ -248,6 +246,10 @@ public final class PlayPauseButtonView: ControlPlatformView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        support.observeBackground(for: window?.windowScene) { [weak self] in
+            self?.activeTouch = nil
+            self?.cancelActiveInteraction(cancelPendingActions: true)
+        }
         if window == nil {
             activeTouch = nil
             cancelActiveInteraction(cancelPendingActions: true)
@@ -347,12 +349,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
     }
 
     internal func prepareForDismantle() {
-        support.resetHighlight()
         onToggle = nil
-        cancelSettleTimer()
-        support.cancelPendingActionCommits()
-        _ = pressStateMachine.cancel()
-        syncState.resetToExternalTruth()
+        cancelActiveInteraction(cancelPendingActions: true)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         playLayer.removeAllAnimations()
@@ -435,7 +433,8 @@ public final class PlayPauseButtonView: ControlPlatformView {
         #elseif os(iOS)
         isOpaque = false
         backgroundColor = .clear
-        isExclusiveTouch = true
+        // One finger per button; a neighbouring button may be pressed independently.
+        isExclusiveTouch = false
         isMultipleTouchEnabled = false
         layer.masksToBounds = false
         isAccessibilityElement = true
@@ -603,62 +602,33 @@ public final class PlayPauseButtonView: ControlPlatformView {
             support.setHighlighted(true, spring: configuration.motion.press, reduced: isReduceMotionActive)
         }
         cancelSettleTimer()
-        let (_, interruptedLocalAnimation) = syncState.beginPress()
-
-        let active = activeLayer(for: syncState.displayedIsPlaying)
-        let inactive = inactiveLayer(for: syncState.displayedIsPlaying)
-
+        _ = syncState.beginPress()
         let reduced = isReduceMotionActive
-        let targetScale = reduced ? Self.reducedPressScale : configuration.motion.playPausePressScale
-        let targetOpacity = Float(reduced ? Self.reducedPressOpacity : configuration.motion.pressOpacity)
-        let springParams = reduced
-            ? configuration.motion.press.reducedMotionParameters()
-            : configuration.motion.press
-        let spring = ControlSpring(parameters: springParams)
+        setPressEnvelope(
+            scale: reduced ? Self.reducedPressScale : configuration.motion.playPausePressScale,
+            opacity: reduced ? Self.reducedPressOpacity : configuration.motion.pressOpacity,
+            spring: configuration.motion.press
+        )
+    }
 
-        let rawScale = ControlButtonSupport.presentedScale(of: active)
-        let rawOpacity = ControlButtonSupport.presentedOpacity(of: active)
-
-        // Scenario B: caught during the 40ms handoff window while the incoming layer is still
-        // held invisible by `fillMode = .backwards`. Strip `.backwards` and press cleanly
-        // without jumping back to 0.05.
-        let fromScale: CGFloat
-        let fromOpacity: Float
-        if interruptedLocalAnimation && rawOpacity < 0.05 {
-            fromScale = max(rawScale, 0.35)
-            fromOpacity = targetOpacity
-        } else {
-            fromScale = rawScale
-            fromOpacity = rawOpacity
-        }
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-
-        active.removeAnimation(forKey: Self.scaleAnimationKey)
-        active.removeAnimation(forKey: Self.opacityAnimationKey)
-        inactive.removeAnimation(forKey: Self.scaleAnimationKey)
-        inactive.removeAnimation(forKey: Self.opacityAnimationKey)
-
-        inactive.transform = CATransform3DMakeScale(Self.hiddenScale, Self.hiddenScale, 1)
-        inactive.opacity = 0
-
-        active.transform = CATransform3DMakeScale(targetScale, targetScale, 1)
-        active.opacity = targetOpacity
-
+    /// Scale the whole stage, not either glyph. A fresh pointer-down during a reversal
+    /// must not hide the still-visible outgoing glyph or restart the incoming glyph.
+    private func setPressEnvelope(scale: CGFloat, opacity: CGFloat, spring parameters: ControlSpringParameters) {
+        let spring = ControlSpring(parameters: isReduceMotionActive ? parameters.reducedMotionParameters() : parameters)
         let scaleAnimation = spring.makeCoreAnimation(
-            keyPath: "transform.scale",
-            fromValue: Double(fromScale),
-            toValue: Double(targetScale)
+            keyPath: "transform.scale", fromValue: Double(ControlButtonSupport.presentedScale(of: stageLayer)),
+            toValue: Double(scale)
         )
         let opacityAnimation = spring.makeCoreAnimation(
-            keyPath: "opacity",
-            fromValue: fromOpacity,
-            toValue: targetOpacity
+            keyPath: "opacity", fromValue: ControlButtonSupport.presentedOpacity(of: stageLayer),
+            toValue: Float(opacity)
         )
-        active.add(scaleAnimation, forKey: Self.scaleAnimationKey)
-        active.add(opacityAnimation, forKey: Self.opacityAnimationKey)
-
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stageLayer.transform = CATransform3DMakeScale(scale, scale, 1)
+        stageLayer.opacity = Float(opacity)
+        stageLayer.add(scaleAnimation, forKey: Self.scaleAnimationKey)
+        stageLayer.add(opacityAnimation, forKey: Self.opacityAnimationKey)
         CATransaction.commit()
     }
 
@@ -668,53 +638,19 @@ public final class PlayPauseButtonView: ControlPlatformView {
         }
         cancelSettleTimer()
         let (targetIsPlaying, syncedToExternal) = syncState.cancelPress()
-
-        let active = activeLayer(for: targetIsPlaying)
-        let inactive = inactiveLayer(for: targetIsPlaying)
-
-        let reduced = isReduceMotionActive
-        let springParams = reduced
-            ? configuration.motion.cancel.reducedMotionParameters()
-            : configuration.motion.cancel
-        let spring = ControlSpring(parameters: springParams)
-
-        let fromScale: CGFloat = syncedToExternal ? Self.reducedPressScale : ControlButtonSupport.presentedScale(of: active)
-        let fromOpacity: Float = syncedToExternal ? Float(Self.reducedPressOpacity) : ControlButtonSupport.presentedOpacity(of: active)
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-
-        active.removeAnimation(forKey: Self.scaleAnimationKey)
-        active.removeAnimation(forKey: Self.opacityAnimationKey)
-        inactive.removeAnimation(forKey: Self.scaleAnimationKey)
-        inactive.removeAnimation(forKey: Self.opacityAnimationKey)
-
-        inactive.transform = CATransform3DMakeScale(Self.hiddenScale, Self.hiddenScale, 1)
-        inactive.opacity = 0
-
-        active.transform = CATransform3DIdentity
-        active.opacity = 1
-
-        let scaleAnimation = spring.makeCoreAnimation(
-            keyPath: "transform.scale",
-            fromValue: Double(fromScale),
-            toValue: 1.0
-        )
-        let opacityAnimation = spring.makeCoreAnimation(
-            keyPath: "opacity",
-            fromValue: fromOpacity,
-            toValue: Float(1.0)
-        )
-        active.add(scaleAnimation, forKey: Self.scaleAnimationKey)
-        active.add(opacityAnimation, forKey: Self.opacityAnimationKey)
-
-        CATransaction.commit()
+        setPressEnvelope(scale: 1, opacity: 1, spring: configuration.motion.cancel)
+        if syncedToExternal {
+            applyReconciledCrossfade(to: targetIsPlaying)
+        }
         updateAccessibility()
     }
 
     private func handleCommitRelease() {
         if configuration.style.showsPressHighlight {
             support.setHighlighted(false, spring: configuration.motion.symbolEnter, reduced: isReduceMotionActive)
+        }
+        if syncState.isPressing {
+            setPressEnvelope(scale: 1, opacity: 1, spring: configuration.motion.symbolEnter)
         }
         let (generation, fromIsPlaying, toIsPlaying) = syncState.commitLocalToggle()
 
@@ -742,109 +678,53 @@ public final class PlayPauseButtonView: ControlPlatformView {
         let exitingLayer = activeLayer(for: fromIsPlaying)
         let enteringLayer = activeLayer(for: toIsPlaying)
 
-        let exitFromScale = ControlButtonSupport.presentedScale(of: exitingLayer)
-        let exitFromOpacity = ControlButtonSupport.presentedOpacity(of: exitingLayer)
+        let now = CACurrentMediaTime()
+        let exitTime = exitingLayer.convertTime(now, from: nil)
+        let enterTime = enteringLayer.convertTime(now, from: nil)
+        let exitScale = ControlSymbolMotion.sample(.scale, on: exitingLayer, at: exitTime)
+        let exitAlpha = ControlSymbolMotion.sample(.opacity, on: exitingLayer, at: exitTime)
+        var enterScale = ControlSymbolMotion.sample(.scale, on: enteringLayer, at: enterTime)
+        let enterAlpha = ControlSymbolMotion.sample(.opacity, on: enteringLayer, at: enterTime)
+        let interrupted = exitScale.isMoving || exitAlpha.isMoving || enterScale.isMoving || enterAlpha.isMoving
 
         let reduced = isReduceMotionActive
-        let settleDelay: TimeInterval
+        let crossfade = ControlSpringParameters(duration: Self.reducedCrossfadeDuration, bounce: 0)
+        let fadeOut = ControlSpring(parameters: reduced ? crossfade : configuration.motion.symbolExit)
+        let fadeIn = ControlSpring(parameters: reduced ? crossfade : configuration.motion.symbolEnter)
+        let delay = interrupted || reduced ? 0 : configuration.motion.symbolHandoffDelay
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-
-        exitingLayer.removeAnimation(forKey: Self.scaleAnimationKey)
-        exitingLayer.removeAnimation(forKey: Self.opacityAnimationKey)
-        enteringLayer.removeAnimation(forKey: Self.scaleAnimationKey)
-        enteringLayer.removeAnimation(forKey: Self.opacityAnimationKey)
-
+        exitingLayer.opacity = 0
+        enteringLayer.opacity = 1
+        enteringLayer.transform = CATransform3DIdentity
+        var duration = max(
+            ControlSymbolMotion.animate(.opacity, on: exitingLayer, from: exitAlpha, to: 0, spring: fadeOut, at: exitTime),
+            ControlSymbolMotion.animate(.opacity, on: enteringLayer, from: enterAlpha, to: 1, spring: fadeIn, at: enterTime, delay: delay)
+        )
         if reduced {
-            // Reduce Motion: direct zero-bounce crossfade without 40ms gap or 0.05 scale pop.
-            let crossfadeSpring = ControlSpring(
-                parameters: ControlSpringParameters(duration: Self.reducedCrossfadeDuration, bounce: 0)
-            )
-
+            exitingLayer.removeAnimation(forKey: Self.scaleAnimationKey)
+            enteringLayer.removeAnimation(forKey: Self.scaleAnimationKey)
             exitingLayer.transform = CATransform3DIdentity
-            exitingLayer.opacity = 0
-            enteringLayer.transform = CATransform3DIdentity
-            enteringLayer.opacity = 1
-
-            let exitScale = crossfadeSpring.makeCoreAnimation(
-                keyPath: "transform.scale",
-                fromValue: Double(exitFromScale),
-                toValue: 1.0
-            )
-            let exitOpacity = crossfadeSpring.makeCoreAnimation(
-                keyPath: "opacity",
-                fromValue: exitFromOpacity,
-                toValue: Float(0)
-            )
-            exitingLayer.add(exitScale, forKey: Self.scaleAnimationKey)
-            exitingLayer.add(exitOpacity, forKey: Self.opacityAnimationKey)
-
-            let enterOpacity = crossfadeSpring.makeCoreAnimation(
-                keyPath: "opacity",
-                fromValue: Float(0),
-                toValue: Float(1)
-            )
-            enteringLayer.add(enterOpacity, forKey: Self.opacityAnimationKey)
-
-            settleDelay = enterOpacity.duration
         } else {
-            // Full Motion: single CATransaction handing off exiting layer -> entering layer + 40ms.
-            let exitSpring = ControlSpring(parameters: configuration.motion.symbolExit)
-            let enterSpring = ControlSpring(parameters: configuration.motion.symbolEnter)
-            let handoffDelay = configuration.motion.symbolHandoffDelay
-
-            exitingLayer.transform = CATransform3DMakeScale(Self.hiddenScale, Self.hiddenScale, 1)
-            exitingLayer.opacity = 0
-            enteringLayer.transform = CATransform3DIdentity
-            enteringLayer.opacity = 1
-
-            let exitScale = exitSpring.makeCoreAnimation(
-                keyPath: "transform.scale",
-                fromValue: Double(exitFromScale),
-                toValue: Double(Self.hiddenScale)
-            )
-            let exitOpacity = exitSpring.makeCoreAnimation(
-                keyPath: "opacity",
-                fromValue: exitFromOpacity,
-                toValue: Float(0)
-            )
-            exitingLayer.add(exitScale, forKey: Self.scaleAnimationKey)
-            exitingLayer.add(exitOpacity, forKey: Self.opacityAnimationKey)
-
-            let enterScale = enterSpring.makeCoreAnimation(
-                keyPath: "transform.scale",
-                fromValue: Double(Self.enterInitialScale),
-                toValue: 1.0
-            )
-            let enterOpacity = enterSpring.makeCoreAnimation(
-                keyPath: "opacity",
-                fromValue: Float(0),
-                toValue: Float(1)
-            )
-
-            if handoffDelay > 0 {
-                let beginTime = enteringLayer.convertTime(CACurrentMediaTime(), from: nil) + handoffDelay
-                enterScale.beginTime = beginTime
-                enterScale.fillMode = .backwards
-                enterOpacity.beginTime = beginTime
-                enterOpacity.fillMode = .backwards
+            if !interrupted && enterAlpha.value == 0 {
+                enterScale.value = Double(Self.enterInitialScale)
             }
-
-            enteringLayer.add(enterScale, forKey: Self.scaleAnimationKey)
-            enteringLayer.add(enterOpacity, forKey: Self.opacityAnimationKey)
-
-            settleDelay = handoffDelay + max(enterScale.duration, exitScale.duration)
+            exitingLayer.transform = CATransform3DMakeScale(Self.hiddenScale, Self.hiddenScale, 1)
+            duration = max(
+                duration,
+                ControlSymbolMotion.animate(.scale, on: exitingLayer, from: exitScale, to: Double(Self.hiddenScale), spring: fadeOut, at: exitTime),
+                ControlSymbolMotion.animate(.scale, on: enteringLayer, from: enterScale, to: 1, spring: fadeIn, at: enterTime, delay: delay)
+            )
         }
-
         CATransaction.commit()
-        scheduleSettleCheck(after: settleDelay, generation: generation)
+        scheduleSettleCheck(after: duration, generation: generation)
     }
 
     private func scheduleSettleCheck(after delay: TimeInterval, generation: UInt64) {
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.syncState.activeGeneration == generation else { return }
                 self.settleWorkItem = nil
                 if let reconciledIsPlaying = self.syncState.finishLocalAnimation(generation: generation) {
                     self.applyReconciledCrossfade(to: reconciledIsPlaying)
@@ -867,42 +747,46 @@ public final class PlayPauseButtonView: ControlPlatformView {
             parameters: ControlSpringParameters(duration: Self.reducedCrossfadeDuration, bounce: 0)
         )
 
-        let activeFromOpacity = ControlButtonSupport.presentedOpacity(of: active)
-        let inactiveFromOpacity = ControlButtonSupport.presentedOpacity(of: inactive)
+        let now = CACurrentMediaTime()
+        let activeTime = active.convertTime(now, from: nil)
+        let inactiveTime = inactive.convertTime(now, from: nil)
+        let activeAlpha = ControlSymbolMotion.sample(.opacity, on: active, at: activeTime)
+        let inactiveAlpha = ControlSymbolMotion.sample(.opacity, on: inactive, at: inactiveTime)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-
         active.removeAnimation(forKey: Self.scaleAnimationKey)
-        active.removeAnimation(forKey: Self.opacityAnimationKey)
         inactive.removeAnimation(forKey: Self.scaleAnimationKey)
-        inactive.removeAnimation(forKey: Self.opacityAnimationKey)
-
         active.transform = CATransform3DIdentity
+        inactive.transform = CATransform3DIdentity
         active.opacity = 1
-        inactive.transform = CATransform3DMakeScale(Self.hiddenScale, Self.hiddenScale, 1)
         inactive.opacity = 0
-
-        let fadeIn = spring.makeCoreAnimation(
-            keyPath: "opacity",
-            fromValue: activeFromOpacity,
-            toValue: Float(1)
-        )
-        let fadeOut = spring.makeCoreAnimation(
-            keyPath: "opacity",
-            fromValue: inactiveFromOpacity,
-            toValue: Float(0)
-        )
-        active.add(fadeIn, forKey: Self.opacityAnimationKey)
-        inactive.add(fadeOut, forKey: Self.opacityAnimationKey)
-
+        ControlSymbolMotion.animate(.opacity, on: active, from: activeAlpha, to: 1, spring: spring, at: activeTime)
+        ControlSymbolMotion.animate(.opacity, on: inactive, from: inactiveAlpha, to: 0, spring: spring, at: inactiveTime)
         CATransaction.commit()
         updateAccessibility()
     }
 
     private func cancelActiveInteraction(cancelPendingActions: Bool) {
         if cancelPendingActions {
+            #if os(iOS)
+            activeTouch = nil
+            #endif
             support.cancelPendingActionCommits()
+            cancelSettleTimer()
+            _ = pressStateMachine.cancel()
+            syncState.resetToExternalTruth()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            stageLayer.removeAnimation(forKey: Self.scaleAnimationKey)
+            stageLayer.removeAnimation(forKey: Self.opacityAnimationKey)
+            stageLayer.transform = CATransform3DIdentity
+            stageLayer.opacity = 1
+            support.resetHighlight()
+            applyRestPose(isPlaying: syncState.displayedIsPlaying)
+            CATransaction.commit()
+            updateAccessibility()
+            return
         }
         let effect = pressStateMachine.cancel()
         if effect == .cancelPress {
