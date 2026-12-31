@@ -22,6 +22,8 @@ internal final class ControlButtonSupport {
     private nonisolated(unsafe) var reduceMotionObserver: NSObjectProtocol?
     #if os(macOS)
     private nonisolated(unsafe) var windowResignObserver: NSObjectProtocol?
+    #elseif os(iOS)
+    private nonisolated(unsafe) var sceneBackgroundObserver: NSObjectProtocol?
     #endif
     private nonisolated(unsafe) var pendingActionCommits: [UUID: DispatchWorkItem] = [:]
 
@@ -87,6 +89,10 @@ internal final class ControlButtonSupport {
         if let observer = windowResignObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        #elseif os(iOS)
+        if let observer = sceneBackgroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         #endif
         for workItem in pendingActionCommits.values {
             workItem.cancel()
@@ -140,6 +146,19 @@ internal final class ControlButtonSupport {
             MainActor.assumeIsolated {
                 onResign()
             }
+        }
+    }
+    #elseif os(iOS)
+    func observeBackground(for scene: UIWindowScene?, onBackground: @escaping @MainActor () -> Void) {
+        if let observer = sceneBackgroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+            sceneBackgroundObserver = nil
+        }
+        guard let scene else { return }
+        sceneBackgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { onBackground() }
         }
     }
     #endif

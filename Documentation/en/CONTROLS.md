@@ -126,7 +126,7 @@ final class TransportBarController: NSViewController {
 
 ### `isPlaying` vs. `setPlaying(_:animated:)`
 
-- Assigning `view.isPlaying = newValue` is equivalent to `setPlaying(newValue, animated: false)` (instant swap outside local tap protection).
+- Assigning `view.isPlaying = newValue` is equivalent to `setPlaying(newValue, animated: false)` (a changed host value swaps immediately; repeated snapshots do not restart the handoff).
 - Call `setPlaying(newValue, animated: true)` for external events (media keys, headphone remotes, track end) to run the full morph handoff.
 - Reading `view.isPlaying` returns the external truth rather than the optimistic in-flight visual state.
 
@@ -259,8 +259,8 @@ Tune spring timing proportionally with `ControlMotionConfiguration.tuned(playPau
 ## Render Server Execution and Reconciliation
 
 - **Single-transaction handoff**: Exit and delayed enter animations commit in one `CATransaction` so the Core Animation Render Server keeps animating smoothly even if audio session startup briefly stalls the main thread.
-- **120 Hz pre-sampled skip relay**: Three `CAShapeLayer`s (`standby`, `gliding`, `exiting`) animate via 120 Hz spring-sampled `path` and `opacity` keyframes whose endpoints align without visual jumps during rapid tapping.
-- **Optimistic tap + reconciliation**: Local taps switch optimistically inside a protection window; if the host never confirms the new `isPlaying` state (for example, stream failure), the button crossfades back to external truth after settling. Set `actionCommitDelay = 0` when synchronous callback timing is required (such as unit tests).
+- **120 Hz pre-sampled skip relay**: Three `CAShapeLayer`s (`standby`, `gliding`, `exiting`) animate via 120 Hz spring-sampled `path` and `opacity` keyframes which continue from the currently visible poses on repeated input. Each button owns its own relay.
+- **Optimistic tap + reconciliation**: Local taps switch optimistically. A repeated writeback does not restart the handoff; a changed host value retargets both glyphs immediately, without a second handoff delay. The press envelope runs on a separate layer. If the host never confirms the new `isPlaying` state (for example, stream failure), the button crossfades back to external truth after settling. Set `actionCommitDelay = 0` when synchronous callback timing is required (such as unit tests).
 - **Automatic cleanup**: Window detach, `isEnabled = false`, macOS key-window resignation, and SwiftUI dismantle automatically cancel active presses and pending callbacks.
 
 ## Platform Differences and Troubleshooting

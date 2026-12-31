@@ -49,36 +49,9 @@ internal struct ControlSpring: Equatable, Hashable, Sendable {
     /// Solve towards 1 using absolute units. A quick tap may start at 1 with
     /// nonzero velocity, where a velocity relative to the travel is undefined.
     private func value(at time: TimeInterval, from start: Double, velocity v0: Double) -> Double {
-        guard time.isFinite else { return 1 }
-        if time <= 0 { return start }
-        let gap = 1 - start
-        let w0 = angularFrequency
-        let zeta = dampingRatio
-        let epsilon = 1e-6
-
-        let error: Double
-        if zeta < 1.0 - epsilon {
-            // Underdamped
-            let wd = w0 * sqrt(1.0 - zeta * zeta)
-            let decay = exp(-zeta * w0 * time)
-            let sinCoeff = (gap * zeta * w0 - v0) / wd
-            error = decay * (gap * cos(wd * time) + sinCoeff * sin(wd * time))
-        } else if abs(zeta - 1.0) <= epsilon {
-            // Critically damped
-            let decay = exp(-w0 * time)
-            error = decay * (gap + (gap * w0 - v0) * time)
-        } else {
-            // Overdamped
-            let s = w0 * sqrt(zeta * zeta - 1.0)
-            let r1 = -zeta * w0 + s
-            let r2 = -zeta * w0 - s
-            let c1 = (-v0 - gap * r2) / (2.0 * s)
-            let c2 = (r1 + v0) / (2.0 * s)
-            error = c1 * exp(r1 * time) + c2 * exp(r2 * time)
-        }
-
-        let value = 1.0 - error
-        return value.isFinite ? value : 1.0
+        ControlSpringSample.at(time, from: start, to: 1, velocity: v0,
+                               frequencySquared: angularFrequency * angularFrequency,
+                               halfDamping: dampingRatio * angularFrequency).value
     }
 
     /// Complete the untravelled part of a tap as an inward impulse while

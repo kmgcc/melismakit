@@ -13,7 +13,7 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
         XCTAssertFalse(commit.fromIsPlaying)
         XCTAssertTrue(commit.toIsPlaying)
         XCTAssertTrue(state.displayedIsPlaying)
-        XCTAssertTrue(state.isLocallyAnimating)
+        XCTAssertTrue(state.hasUnsettledHandoff)
 
         // Scenario D: host confirms matching playback state during local animation.
         XCTAssertEqual(state.applyExternalState(true, animated: false), .ignore)
@@ -21,7 +21,7 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
 
         // Settling timer completes cleanly with no reconciliation needed.
         XCTAssertNil(state.finishLocalAnimation(generation: commit.generation))
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
         XCTAssertTrue(state.displayedIsPlaying)
     }
 
@@ -64,11 +64,11 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
         // Only third generation closes the local window.
         XCTAssertNil(state.finishLocalAnimation(generation: first.generation))
         XCTAssertNil(state.finishLocalAnimation(generation: second.generation))
-        XCTAssertTrue(state.isLocallyAnimating)
+        XCTAssertTrue(state.hasUnsettledHandoff)
 
         _ = state.applyExternalState(true, animated: false)
         XCTAssertNil(state.finishLocalAnimation(generation: third.generation))
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
         XCTAssertTrue(state.displayedIsPlaying)
     }
 
@@ -85,7 +85,7 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
         let reconciled = state.finishLocalAnimation(generation: commit.generation)
         XCTAssertEqual(reconciled, false)
         XCTAssertFalse(state.displayedIsPlaying)
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
     }
 
     func testScenarioFIdleExternalUpdatesImmediateAndAnimated() {
@@ -97,7 +97,7 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
         // Immediate update.
         XCTAssertEqual(state.applyExternalState(true, animated: false), .updateImmediate(isPlaying: true))
         XCTAssertTrue(state.displayedIsPlaying)
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
 
         // Animated update.
         let action = state.applyExternalState(false, animated: true)
@@ -106,25 +106,50 @@ final class ControlPlayPauseSyncStateTests: XCTestCase {
         }
         XCTAssertTrue(from)
         XCTAssertFalse(to)
-        XCTAssertTrue(state.isLocallyAnimating)
+        XCTAssertTrue(state.hasUnsettledHandoff)
         XCTAssertNil(state.finishLocalAnimation(generation: generation))
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
     }
 
-    func testScenarioGExternalChangeWhilePressingSyncsOnCancel() {
+    func testChangedHostStateWhilePressingUpdatesImmediatelyAndCancelDoesNotUndoIt() {
         var state = ControlPlayPauseSyncState(isPlaying: false)
         _ = state.beginPress()
 
         // Host switches to playing while the user is still holding the button.
-        XCTAssertEqual(state.applyExternalState(true, animated: false), .ignore)
-        XCTAssertFalse(state.displayedIsPlaying)
+        XCTAssertEqual(state.applyExternalState(true, animated: false), .updateImmediate(isPlaying: true))
+        XCTAssertTrue(state.displayedIsPlaying)
 
         // User drags out to cancel -> reconciles to latest external truth.
         let cancelled = state.cancelPress()
-        XCTAssertTrue(cancelled.syncedToExternal)
+        XCTAssertFalse(cancelled.syncedToExternal)
         XCTAssertTrue(cancelled.displayedIsPlaying)
         XCTAssertTrue(state.displayedIsPlaying)
         XCTAssertFalse(state.isPressing)
-        XCTAssertFalse(state.isLocallyAnimating)
+        XCTAssertFalse(state.hasUnsettledHandoff)
+    }
+
+    func testRealHostEdgesRetargetBeforeSettleButEchoesDoNotRestart() {
+        var state = ControlPlayPauseSyncState(isPlaying: false)
+        _ = state.beginPress()
+        let tap = state.commitLocalToggle()
+        XCTAssertEqual(state.applyExternalState(false, animated: true), .ignore)
+        XCTAssertEqual(state.applyExternalState(true, animated: true), .ignore)
+        XCTAssertEqual(state.activeGeneration, tap.generation)
+        for target in [false, true, false] {
+            let old = state.activeGeneration
+            guard case let .transitionAnimated(from, to, generation) =
+                state.applyExternalState(target, animated: true) else {
+                return XCTFail("A changed host state must not wait for an old handoff")
+            }
+            XCTAssertEqual(from, !target)
+            XCTAssertEqual(to, target)
+            XCTAssertEqual(state.displayedIsPlaying, target)
+            XCTAssertNil(state.finishLocalAnimation(generation: old))
+            XCTAssertEqual(state.activeGeneration, generation)
+            XCTAssertTrue(state.hasUnsettledHandoff)
+        }
+        XCTAssertNil(state.finishLocalAnimation(generation: state.activeGeneration))
+        XCTAssertFalse(state.hasUnsettledHandoff)
+        XCTAssertEqual(state.displayedIsPlaying, state.externalIsPlaying)
     }
 }
