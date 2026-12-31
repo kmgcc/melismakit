@@ -35,10 +35,7 @@ struct FormatsAudit: Sendable {
     var sourceMapped: Bool = false
 
     init(_ text: String, configuration: LyricsPipelineConfiguration, formatHint: LyricsInputFormat? = nil) throws {
-        var indexed = try LyricsImporter(
-            format: formatHint ?? configuration.parse.format.map(LyricsInputFormat.init),
-            ttmlProfile: configuration.parse.ttmlProfile, maxInputBytes: configuration.parse.maxInputBytes
-        ).parse(text)
+        var indexed = try PlaygroundFormats.importText(text, hint: formatHint, options: configuration.parse)
         let original = indexed.document.groups
         // Use temporary identities on this copy only. Timestamps and text are
         // neither unique nor stable through sorting, offsets and vocal inference.

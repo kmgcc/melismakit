@@ -128,6 +128,8 @@ verify_macos() {
   run_step macos-manifest bash -c 'swift package dump-package >/dev/null'
   run_step macos-package-xcode xcodebuild build -scheme MelismaKit-Package \
     -destination "platform=macOS,arch=$arch" -quiet CODE_SIGNING_ALLOWED=NO
+  run_step macos-playground xcodebuild build -project Examples/MelismaPlayground/MelismaPlayground.xcodeproj \
+    -scheme MelismaPlayground -destination "platform=macOS,arch=$arch" -quiet CODE_SIGNING_ALLOWED=NO
   run_step macos-build swift build --configuration debug --build-tests -Xswiftc -warnings-as-errors
   run_step macos-tests swift test --configuration debug --skip-build
   run_step macos-fixtures swift run --quiet MelismaKitBench --verify-fixtures
@@ -142,6 +144,8 @@ verify_ios() {
   run_step ios-manifest bash -c 'swift package dump-package >/dev/null'
   run_step ios-package-xcode xcodebuild build -scheme MelismaKit-Package \
     -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+  run_step ios-playground xcodebuild build -project Examples/MelismaPlayground/MelismaPlayground.xcodeproj \
+    -scheme MelismaPlayground -destination 'generic/platform=iOS' -quiet CODE_SIGNING_ALLOWED=NO
   local product
   for product in MelismaModel MelismaKit MelismaFormats MelismaBackground MelismaControls MelismaStage; do
     run_step "ios-build-$product" xcodebuild build -scheme "$product" -destination 'generic/platform=iOS' \

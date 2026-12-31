@@ -29,6 +29,7 @@ let package = Package(
         .testTarget(name: "MelismaTTMLTests", dependencies: ["MelismaModel", "MelismaTTML"]),
         .testTarget(name: "MelismaKitTests", dependencies: ["MelismaKit", "MelismaKitBenchCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "MelismaFormatsTests", dependencies: ["MelismaFormats", "MelismaModel"]),
+        .testTarget(name: "PlaygroundFormatsTests", dependencies: ["MelismaFormats"], path: "Examples/MelismaPlayground/FormatCatalogue"),
         .testTarget(name: "MelismaBackgroundTests", dependencies: ["MelismaBackground"]),
         .testTarget(name: "MelismaStageTests", dependencies: ["MelismaStage", "MelismaKit", "MelismaBackground"]),
         .testTarget(name: "MelismaControlsTests", dependencies: ["MelismaControls"]),

@@ -90,6 +90,8 @@ let priority = LyricsFormatDetector.inputDetectionOrder
 - 文件过大、单行或单条字幕过大、重复标记展开过多时会停止解析。可用 `try LyricsTextDecoder.decode(data, maximumBytes: limit)` 在编辑器里预览相同的文本和错误。无法读取、超出输入大小等通用错误仍为 `LyricsFormatError`；受保护的容器、结构错误和展开超限则为 `LyricsImportError`。
 - **未列为支持**：ESLyric、ALRC 等变体只在时间语法相同时适用，未承诺完整兼容。ID3 SYLT/USLT 属于音频标签，应先在宿主读取；帧单位不可直接当作毫秒。ASS/SSA、TRC/KSC 与仍在发展的 SXF 不在当前导入范围。
 
+Playground 的输入选择器和示例覆盖 `LyricsInputFormat.allCases` 中的所有格式；该列表包含需要手动指定的格式，和自动识别优先级不同。
+
 ### 输出格式
 
 `LyricsExportFormat` 支持 3 种导出格式：

@@ -75,6 +75,8 @@ While `.lrc` reports `supportsWordTiming == false` (standard LRC does not guaran
 - Inputs, individual lines/cues and expanded repeats are bounded. Editors can use `try LyricsTextDecoder.decode(data, maximumBytes: limit)` for the same decoding and errors. Common failures such as unreadable input or the input byte limit still use `LyricsFormatError`; protected containers, malformed structures and structural limits use `LyricsImportError`.
 - **Not advertised as supported:** ESLyric/ALRC variants only work where their timing syntax overlaps. Host applications should extract ID3 SYLT/USLT tags; frame-based timestamps are not milliseconds. ASS/SSA, TRC/KSC and the emerging SXF are outside this import profile.
 
+The Playground input picker and examples cover every entry in `LyricsInputFormat.allCases`. This list includes explicit-only profiles and differs from detection priority.
+
 ### Output Formats (`LyricsExportFormat`)
 
 | Format | Capabilities |

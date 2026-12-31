@@ -2,7 +2,7 @@ import Foundation
 
 /// A supported input for ``LyricsImporter``. Unlike the original ``LyricsFormat`` enum,
 /// this value can gain formats without invalidating a client's exhaustive switch.
-public struct LyricsInputFormat: Hashable, Sendable {
+public struct LyricsInputFormat: Hashable, Sendable, CaseIterable {
     enum Kind: Hashable, Sendable {
         case legacy(LyricsFormat), krc, spl, srt, webVTT
     }
@@ -21,6 +21,19 @@ public struct LyricsInputFormat: Hashable, Sendable {
     public static let srt = Self(kind: .srt)
     /// WebVTT cues, including inline timestamps but not display styling.
     public static let webVTT = Self(kind: .webVTT)
+
+    /// Every format accepted by the importer, including profiles that require a hint.
+    /// Use this list for an input picker, not the detector's content-matching priority.
+    public static let allCases: [Self] = LyricsFormat.allCases.map(Self.init) + [.krc, .spl, .srt, .webVTT]
+
+    /// Conventional spelling for an input badge or menu; use ``identifier`` for metadata.
+    public var displayName: String {
+        switch kind {
+        case .legacy(.lrcA2): return "LRC-A2"
+        case .webVTT: return "WebVTT"
+        default: return identifier.uppercased()
+        }
+    }
 
     /// The corresponding 1.x format, or `nil` for an additional import profile.
     public var legacyFormat: LyricsFormat? {

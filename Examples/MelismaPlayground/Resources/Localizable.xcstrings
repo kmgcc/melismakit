@@ -560,6 +560,23 @@
         }
       }
     },
+    "SPL 与 LRC 的语法有重叠；请保留 SPL 选项。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SPL shares syntax with LRC. Keep SPL selected for this input."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SPL 与 LRC 的语法有重叠；请保留 SPL 选项。"
+          }
+        }
+      }
+    },
     "Saturation（饱和度）": {
       "extractionState": "manual",
       "localizations": {
@@ -1239,6 +1256,23 @@
         }
       }
     },
+    "仅支持明文 KRC。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only plain-text KRC is supported."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅支持明文 KRC。"
+          }
+        }
+      }
+    },
     "仅解析，保留原始时间与内容。": {
       "extractionState": "manual",
       "localizations": {
@@ -1557,6 +1591,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "保持完整动效"
+          }
+        }
+      }
+    },
+    "修复与清洗示例": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repair and cleanup examples"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复与清洗示例"
           }
         }
       }
@@ -5598,6 +5649,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "格式"
+          }
+        }
+      }
+    },
+    "格式示例": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format examples"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "格式示例"
           }
         }
       }

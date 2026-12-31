@@ -16,7 +16,7 @@
 ## 五个功能页面
 
 1. **歌词（Lyrics）** — 实时调节 `LyricsConfiguration` 全部 8 组公开参数，包含候选预设对比、JSON 存取、仅输出差异项的 Swift 代码生成、视口尺寸模拟、表面混合模式（`Normal` / `Plus Lighter` / `Plus Darker` / 透明）、右键或长按行菜单（含译文/罗马音开关）、本地歌词/音频/封面导入，以及尾奏验证区（快速跳转、动态 `mediaDuration` 与实时尾奏状态）。
-2. **格式（Formats）** — 8 种格式自动检测（`TTML`、`LRC`、`LRC-A2`、`YRC`、`QRC`、`LYS`、`LYL`、`LQE`）、交互式修复/清洗开关、`isOpen` / `isEndEstimated` 审计检查器、无损/有损导出诊断，并可直接把转换结果送入歌词页播放。
+2. **格式（Formats）** — 默认自动识别；可手动指定 12 种输入（TTML、LRC、LRC-A2、YRC、QRC、LYS、LYL、LQE、明文 KRC、SPL、SRT、WebVTT），每种都有可运行的示例。SPL、仅含行时间的 KRC 在文本有歧义时请手动指定。导出仍为 TTML、LRC、LRC-A2 三种。另提供交互式修复/清洗开关、`isOpen` / `isEndEstimated` 审计检查器、无损/有损导出诊断，并可直接把转换结果送入歌词页播放。
 3. **播控（Controls）** — `TransportControls`、`PlayPauseButton` 与 `SkipButton` 交互舞台，支持 `ControlMetrics`、`ControlBlendMode`、着色与外部媒体反馈测试、减弱动态效果覆写、100 ms 快速反转压力测试与 80 ms 主线程卡顿模拟。
 4. **背景（Background）** — `MelismaBackdropView` 实时调色分级、4 组对比度封面预设（含纯白封面）、本地封面导入，以及四频段 `BackdropAudioEnergy` 测试（经 `audioEnergyProvider` 每帧采样）。
 5. **正在播放（Now Playing）** — 组合 `MelismaStage` 单画布背景与歌词（或独立 `LyricsPlayer(controller:)`）、`TransportControls`、实时歌词参数面板、长按歌词预览卡片与 `onOutroStateChange` 尾奏呈现。

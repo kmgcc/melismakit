@@ -282,7 +282,7 @@ final class PlaygroundState {
         if let lyricsURL = item.lyricsURL {
             do {
                 let data = try Data(contentsOf: lyricsURL, options: .mappedIfSafe)
-                let imported = try LyricsImporter(format: PlaygroundSongFolderLoader.lyricHint(for: lyricsURL)).parse(data)
+                let imported = try LyricsImporter(format: PlaygroundFormats.fileHint(for: lyricsURL)).parse(data)
                 if let result = try? LyricsPipeline(.standard).process(imported: imported) {
                     loadedDoc = result.document
                 } else {
@@ -411,12 +411,12 @@ final class PlaygroundState {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let imported = try LyricsImporter(format: PlaygroundSongFolderLoader.lyricHint(for: url)).parse(data)
+            let imported = try LyricsImporter(format: PlaygroundFormats.fileHint(for: url)).parse(data)
             let result = try LyricsPipeline(.standard).process(imported: imported)
             let title = result.document.resolvedTitle ?? url.deletingPathExtension().lastPathComponent
             let duration = result.document.mediaDuration ?? ((result.document.lastKnownLyricTime ?? 30) + 5)
             installDocument(result.document, title: title, mediaDuration: duration, initialTime: 0)
-            let formatLabel = result.detectedFormat?.rawValue.uppercased() ?? "LYRICS"
+            let formatLabel = imported.format.displayName
             statusBanner = String(localized: "已导入 \(url.lastPathComponent)（\(formatLabel)）")
         } catch {
             statusBanner = String(localized: "导入歌词失败：\(error.localizedDescription)")
