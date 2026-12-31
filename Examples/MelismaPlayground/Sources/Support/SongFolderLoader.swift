@@ -9,7 +9,7 @@ import MelismaFormats
 ///   <SongSubfolder>/
 ///     audio.mp3 (or .m4a / .flac / .wav / .aac)
 ///     cover.jpg (or .png / .webp / .heic)
-///     lyrics.ttml (or .lrc / .yrc / .qrc / .lys / .lyl / .lqe / .krc / .spl / .srt / .vtt)
+///     lyrics.ttml (or .lrc / .alrc / .yrc / .qrc / .lys / .lyl / .lqe / .krc / .spl / .srt / .vtt)
 /// ```
 struct PlaygroundSongFolderItem: Identifiable, Hashable {
     let id: String

@@ -55,6 +55,7 @@ public struct LyricsInputFormat: Hashable, Sendable, CaseIterable {
     /// Common filename extensions. Content detection does not use these hints.
     public var fileExtensions: [String] {
         switch kind {
+        case .legacy(.lrcA2): return ["lrc", "alrc"]
         case .legacy(let format): return format.fileExtensions
         case .krc: return ["krc"]
         case .spl: return ["spl", "lrc"]

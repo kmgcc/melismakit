@@ -54,10 +54,11 @@ enum PlaygroundFormats {
         return LyricsInputFormat.allCases.flatMap(\.fileExtensions).filter { seen.insert($0).inserted }
     }()
 
-    /// Only disambiguate when the filename tells us something content alone cannot.
+    /// Honor specific file types, but never force a parser for a shared .lrc extension.
     /// In particular, a generic .lrc may contain plain LRC, LRC-A2 or a Salt Player export.
     static func fileHint(for url: URL) -> LyricsInputFormat? {
         switch url.pathExtension.lowercased() {
+        case "alrc": .init(.lrcA2)
         case "spl": .spl
         case "krc": .krc
         default: nil

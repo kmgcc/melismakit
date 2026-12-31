@@ -63,6 +63,20 @@ final class PlaygroundFormatsTests: XCTestCase {
         XCTAssertEqual(try LyricsImporter().parse(lineOnlyKRC).document.groups.first?.main.range.end, 2)
     }
 
+    func testALRCIsAnInputAliasNotAnotherFormatOrAnOverrideForGenericLRC() throws {
+        let format = LyricsInputFormat(.lrcA2)
+        XCTAssertEqual(format.fileExtensions, ["lrc", "alrc"])
+        XCTAssertEqual(LyricsFormat.lrcA2.fileExtensions, ["lrc"]) // Keep original 1.x API behavior.
+        XCTAssertTrue(PlaygroundFormats.fileExtensions.contains("alrc"))
+        let hint = PlaygroundFormats.fileHint(for: URL(fileURLWithPath: "/test.ALRC"))
+        XCTAssertEqual(hint, format)
+        XCTAssertNil(PlaygroundFormats.fileHint(for: URL(fileURLWithPath: "/test.lrc")))
+        let sample = try XCTUnwrap(PlaygroundFormats.samples.first { $0.format == format })
+        let result = try LyricsImporter(format: hint).parse(Data(sample.content.utf8))
+        XCTAssertEqual(result.format, format)
+        XCTAssertEqual(result.document.groups.first?.main.words.map(\.range), [.init(start: 1, end: 2), .init(start: 2, end: 3)])
+    }
+
     func testProcessingExamplesRemainAvailableAndHaveCorrectLabels() throws {
         XCTAssertFalse(PlaygroundFormats.processingSamples.isEmpty)
         for sample in PlaygroundFormats.processingSamples {

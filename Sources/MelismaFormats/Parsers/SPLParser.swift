@@ -30,21 +30,12 @@ internal enum SPLParser {
             guard groups[i].main.range.end == nil, time >= groups[i].main.range.start else { return }
             groups[i].main.range.end = time
             groups[i].main.isEndEstimated = implicit
-            // A later row/terminator can establish an end that was unknown while reading inline
-            // markers. Discard timing beyond that end but keep *all* of the lyric text.
-            var words = groups[i].main.words
-            if let invalid = words.firstIndex(where: { $0.range.start >= time }) {
-                let tail = words[invalid...].map(\.text).joined()
-                words.removeLast(words.count - invalid)
-                if words.isEmpty {
-                    words.append(.init(text: tail, range: groups[i].main.range))
-                } else {
-                    words[words.count - 1].text += tail
-                }
-                groups[i].main.isWordTimed = words.count > 1 || words[0].range.start > groups[i].main.range.start
+            let range = groups[i].main.range
+            let clipped = fit(groups[i].main.words, to: range)
+            groups[i].main.words = clipped.words
+            if clipped.droppedMarker {
+                groups[i].main.isWordTimed = clipped.words.count > 1 || (clipped.words.first?.range.start ?? range.start) > range.start
             }
-            if !words.isEmpty { words[words.count - 1].range.end = time }
-            groups[i].main.words = words
         }
         try ImportText.eachLine(text) { source in
             try ImportText.checkLine(source, .spl)
@@ -109,7 +100,39 @@ internal enum SPLParser {
         for (start, next) in zip(starts, starts.dropFirst()) {
             if let index = byStart[start] { close(index, at: next, implicit: true) }
         }
+        // A translation can follow its main row, even after that row has already closed.
+        // Wait until all explicit and implicit ends are known; fit each layer exactly once.
+        for i in groups.indices {
+            try Task.checkCancellation()
+            let range = groups[i].main.range
+            guard range.end != nil else { continue }
+            for j in groups[i].main.translations.indices {
+                if case .timed(let words) = groups[i].main.translations[j].content {
+                    groups[i].main.translations[j].content = .timed(fit(words, to: range).words)
+                }
+            }
+        }
         return LyricsDocument(groups: groups, metadata: metadata)
+    }
+
+    /// Ignore out-of-line word *markers*, never the text that followed them. Preserve an
+    /// authored shorter layer end, and close an open last word at the main line's boundary.
+    private static func fit(_ source: [LyricWord], to range: LyricRange) -> (words: [LyricWord], droppedMarker: Bool) {
+        guard let end = range.end, !source.isEmpty else { return (source, false) }
+        var words = source
+        let cutoff = words.firstIndex { $0.range.start >= end }
+        if let cutoff {
+            let tail = words[cutoff...].map(\.text).joined()
+            words.removeSubrange(cutoff...)
+            if words.isEmpty {
+                words.append(.init(text: tail, range: range))
+            } else {
+                words[words.count - 1].text += tail
+            }
+        }
+        let last = words.count - 1
+        words[last].range.end = min(words[last].range.end ?? end, end)
+        return (words, cutoff != nil)
     }
 
     private static func makeLine(start: Double, body: ArraySlice<LyricsPattern.Token>) -> LyricLine? {

@@ -40,7 +40,8 @@ final class ImportCompatibilityTests: XCTestCase {
             XCTAssertEqual(profile.legacyFormat, format)
             XCTAssertEqual(profile.identifier, format.rawValue)
             XCTAssertEqual(profile.supportsWordTiming, format.supportsWordTiming)
-            XCTAssertEqual(profile.fileExtensions, format.fileExtensions)
+            // The additive input profile knows an extra filename; the 1.x enum must not change.
+            XCTAssertEqual(profile.fileExtensions, format.fileExtensions + (format == .lrcA2 ? ["alrc"] : []))
         }
     }
 
