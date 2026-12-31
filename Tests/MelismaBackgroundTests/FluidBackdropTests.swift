@@ -1276,6 +1276,23 @@ final class FluidBackdropTests: XCTestCase {
 
     // MARK: - Reduce Motion
 
+    func testStaticBackdropDoesNotWakeForPushedAudioOrTransportChanges() {
+        let config = BackdropConfiguration.standard
+        var state = FluidBackdropState(isPlaying: true)
+        XCTAssertFalse(state.step(deltaTime: 0.016, configuration: config, reduceMotion: true))
+        let originalMesh = state.activeMeshVariant
+        for i in 1...120 {
+            state.setTargetAudio(.init(level: Float(i) / 120), reduceMotion: true)
+            state.setPlaying(!i.isMultiple(of: 2), reduceMotion: true)
+            XCTAssertFalse(state.shouldKeepRendering(configuration: config, reduceMotion: true))
+        }
+        XCTAssertEqual(state.activeMeshVariant, originalMesh)
+        XCTAssertEqual(state.targetAudio.bass, 1)
+        state.setPlaying(true)
+        XCTAssertTrue(state.step(deltaTime: 0.05, configuration: config))
+        XCTAssertGreaterThan(state.shapedAudio.peak, 0)
+    }
+
     func testReduceMotionFreezesFlowAndAudioWhilePreservingCrossfade() {
         var config = BackdropConfiguration.standard
         config.pauseWhenIdle = false

@@ -1,3 +1,5 @@
+[简体中文](LYRICS.md) | [English](en/LYRICS.md)
+
 # 歌词组件指南
 
 `MelismaKit` 是面向 macOS 15+、iOS 18+ 和 iPadOS 18+（Swift 6.1+ 工具链）的原生歌词呈现模块，面向需要在 SwiftUI、AppKit 或 UIKit 应用中展示逐字或逐行同步歌词的开发者。

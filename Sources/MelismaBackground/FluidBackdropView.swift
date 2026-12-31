@@ -9,13 +9,13 @@ import Metal
 import MetalKit
 import QuartzCore
 
+#if os(macOS)
 /// Native Metal silk-fold fluid artwork backdrop view.
 ///
 /// Hosts an internal `MTKView` so callers do not need to import `MetalKit`.
 /// Automatically smooths audio energy frame-rate-independently, crossfades between artworks,
 /// pauses rendering when detached from a window, and sleeps cleanly once idle (`isPlaying == false`
 /// and `configuration.pauseWhenIdle == true`).
-#if os(macOS)
 @MainActor
 public final class FluidBackdropView: NSView {
     private var mtkView: MTKView?
@@ -36,16 +36,10 @@ public final class FluidBackdropView: NSView {
         }
     }
 
+    private var systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
     var effectiveReduceMotion: Bool {
-        switch configuration.reduceMotionBehavior {
-        case .system:
-            if let reduceMotionOverride { return reduceMotionOverride }
-            return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        case .forceReduced:
-            return true
-        case .ignore:
-            return false
-        }
+        configuration.reduceMotionBehavior.isReduced(system: reduceMotionOverride ?? systemReduceMotion)
     }
 
     deinit {
@@ -73,8 +67,9 @@ public final class FluidBackdropView: NSView {
 
     public var audioEnergy: BackdropAudioEnergy = .zero {
         didSet {
-            state.setTargetAudio(audioEnergy)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setTargetAudio(audioEnergy, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -87,8 +82,9 @@ public final class FluidBackdropView: NSView {
     public var isPlaying: Bool = true {
         didSet {
             guard isPlaying != oldValue else { return }
-            state.setPlaying(isPlaying)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setPlaying(isPlaying, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -147,6 +143,12 @@ public final class FluidBackdropView: NSView {
     }
 }
 #elseif os(iOS)
+/// Native Metal silk-fold fluid artwork backdrop view.
+///
+/// Hosts an internal `MTKView` so callers do not need to import `MetalKit`.
+/// Automatically smooths audio energy frame-rate-independently, crossfades between artworks,
+/// pauses rendering when detached from a window, and sleeps cleanly once idle (`isPlaying == false`
+/// and `configuration.pauseWhenIdle == true`).
 @MainActor
 public final class FluidBackdropView: UIView {
     private var mtkView: MTKView?
@@ -167,16 +169,10 @@ public final class FluidBackdropView: UIView {
         }
     }
 
+    private var systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+
     var effectiveReduceMotion: Bool {
-        switch configuration.reduceMotionBehavior {
-        case .system:
-            if let reduceMotionOverride { return reduceMotionOverride }
-            return UIAccessibility.isReduceMotionEnabled
-        case .forceReduced:
-            return true
-        case .ignore:
-            return false
-        }
+        configuration.reduceMotionBehavior.isReduced(system: reduceMotionOverride ?? systemReduceMotion)
     }
 
     deinit {
@@ -204,8 +200,9 @@ public final class FluidBackdropView: UIView {
 
     public var audioEnergy: BackdropAudioEnergy = .zero {
         didSet {
-            state.setTargetAudio(audioEnergy)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setTargetAudio(audioEnergy, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -218,8 +215,9 @@ public final class FluidBackdropView: UIView {
     public var isPlaying: Bool = true {
         didSet {
             guard isPlaying != oldValue else { return }
-            state.setPlaying(isPlaying)
-            updateRenderLoopState()
+            let reduced = effectiveReduceMotion
+            state.setPlaying(isPlaying, reduceMotion: reduced)
+            if !reduced { updateRenderLoopState() }
         }
     }
 
@@ -348,10 +346,7 @@ private extension FluidBackdropView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.state.markNeedsRefresh()
-                self?.updateRenderLoopState()
-            }
+            MainActor.assumeIsolated { self?.systemReduceMotionChanged(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
         }
         #elseif os(iOS)
         reduceMotionObserver = NotificationCenter.default.addObserver(
@@ -359,10 +354,7 @@ private extension FluidBackdropView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.state.markNeedsRefresh()
-                self?.updateRenderLoopState()
-            }
+            MainActor.assumeIsolated { self?.systemReduceMotionChanged(UIAccessibility.isReduceMotionEnabled) }
         }
         #endif
 
@@ -407,6 +399,14 @@ private extension FluidBackdropView {
 
     func handleDrawableSizeChange(_ size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
+        state.markNeedsRefresh()
+        updateRenderLoopState()
+    }
+
+    func systemReduceMotionChanged(_ value: Bool) {
+        let previous = effectiveReduceMotion
+        systemReduceMotion = value
+        guard previous != effectiveReduceMotion else { return }
         state.markNeedsRefresh()
         updateRenderLoopState()
     }

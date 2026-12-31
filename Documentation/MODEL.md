@@ -1,3 +1,5 @@
+[简体中文](MODEL.md) | [English](en/MODEL.md)
+
 # MelismaModel
 
 `MelismaModel` 是格式无关的歌词核心数据模型模块，面向需要传递、缓存、索引或跨模块共享歌词数据的 Swift 工程。所有核心类型均为严格遵循 `Sendable`、`Codable`、`Equatable`、`Hashable` 的值类型，仅依赖 Foundation，不依赖 XML 解析器、UI 框架、Metal 或 AVFoundation。

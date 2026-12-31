@@ -1,3 +1,5 @@
+[简体中文](BACKGROUND.md) | [English](en/BACKGROUND.md)
+
 # MelismaBackground 使用指南
 
 `MelismaBackground` 是基于 Metal 的专辑封面动态折皱背景库，面向需要在播放页、媒体卡片或自定义 Metal 管线中呈现封面动态背景的 Apple 平台开发者。它将封面下采样为 `256×256` 纹理，经三层旋转合成、四分之一分辨率可分离高斯模糊与 `64×64` 单调折皱网格渲染为全屏动态背景，支持封面交叉淡入淡出、音频能量驱动和空闲休眠。
@@ -122,7 +124,7 @@ macOS 构造器内部通过 `cgImage(forProposedRect: nil, context: nil, hints: 
 
 ### 色彩分级与动态调优
 
-渲染管线按固定顺序处理画面：先压暗（`dimAmount`）并按 Rec.709 亮度拉升饱和度（`saturation`），经四分之一分辨率模糊（`blurScale`）与 `64×64` 折皱网格（`foldIntensity`、`flowSpeed`）变形后，再执行暗部雾化抬升（`shadowLift`）、高饱和色域收敛与近白软限幅，最后乘以整体亮度（`brightness`）并施加全分辨率三角分布抖动（`ditherStrength`）消除 8-bit 色带。
+渲染管线按固定顺序处理画面：先压暗（`dimAmount`）并按 Rec.709 亮度拉升饱和度（`saturation`），经四分之一分辨率模糊（`blurScale`）与 `64×64` 折皱网格（`foldIntensity`、`flowSpeed`）变形后，再执行暗部雾化抬升（`shadowLift`）、高饱和色域收敛与近白软限幅，最后乘以整体亮度（`brightness`）；写入整数像素格式时施加全分辨率 `64×64` 蓝噪声抖动（`ditherStrength`）消除色带（浮点目标如 `.rgba16Float` 自动跳过抖动）。
 
 当背景上叠加浅色文字或控制栏时，可提高 `dimAmount` 并适度收敛饱和度与亮度：
 
@@ -342,7 +344,7 @@ final class BackdropViewController: UIViewController {
 
 1. **初始播放状态**：`BackdropRenderPass` 创建后 `isPlaying` 默认为 `false`（与 `FluidBackdropView` 默认 `true` 不同），需要显式置为 `true` 才会持续推进动画。
 2. **线程安全**：`configuration`、`artwork`、`isPlaying`、`audioEnergy`、`frameStride` 均通过内部锁发布，可在主线程更新、在渲染线程调用 `encode(into:commandBuffer:hostTime:)`。
-3. **帧步长缓存（`frameStride`）**：默认值为 `2`，即每 2 帧完整执行一次折皱渲染并写入内部 `.bgra8Unorm` 缓存纹理，中间帧仅用一次全屏三角形 pass 回放缓存，从而在 60/120 Hz 显示刷新下将背景渲染降至 30/60 Hz。设为 `1` 可禁用缓存。若配置、封面、目标尺寸、网格变体变化或到达空闲静止尾帧，会自动强制重绘缓存。
+3. **帧步长缓存（`frameStride`）**：默认值为 `2`，即每 2 帧完整执行一次折皱渲染并写入内部 `.rgba16Float` 缓存纹理（保留完整浮点渐变避免色带），中间帧仅用一次全屏三角形 pass 回放缓存，从而在 60/120 Hz 显示刷新下将背景渲染降至 30/60 Hz。设为 `1` 可禁用缓存。若配置、封面、目标尺寸、网格变体变化或到达空闲静止尾帧，会自动强制重绘缓存。
 4. **目标纹理要求**：`target` 必须与构造 `BackdropRenderPass` 时传入的 `MTLDevice` 一致、`sampleCount == 1` 且宽高大于 0，否则 `encode` 返回 `false`。最终呈现 pass 会对缓存的 sRGB 色彩执行 sRGB 到线性空间转换，因此目标纹理应为线性扩展 sRGB 渲染目标（例如 `.rgba16Float` 或硬件自动转 sRGB 的 `.bgra8Unorm_srgb`）。直接写入非 sRGB 的 `.bgra8Unorm` 纹理会导致画面偏暗。
 
 ```swift
@@ -406,7 +408,7 @@ final class CustomBackdropPipeline {
 | `crossfadeDuration` | `Double` | `0.8` | `>= 0`（秒） | 封面切换的 ease-out cubic 过渡时长，`<= 0.001` 立即切换 |
 | `preferredFramesPerSecond` | `Int` | `60` | `1...120` | `FluidBackdropView` 内部 `MTKView` 的目标帧率（赋值即钳位） |
 | `pauseWhenIdle` | `Bool` | `true` | `true` / `false` | `isPlaying == false` 且动画与能量归零后是否暂停渲染循环 |
-| `ditherStrength` | `Float` | `1.0` | `0...2.0` | 全分辨率三角分布抖动强度（`1.0` 对应 `±0.5/255`），`0` 关闭抖动 |
+| `ditherStrength` | `Float` | `1.0` | `0...2.0` | 整数目标格式的 `64×64` 蓝噪声抖动强度（`1.0` 对应 `±0.5 LSB`；浮点目标自动跳过），`0` 关闭抖动 |
 | `reduceMotionBehavior` | `BackdropReduceMotionBehavior` | `.system` | `.system` / `.forceReduced` / `.ignore` | 「减少动态效果」响应策略；生效时暂停持续流动与音频脉冲，仅保留封面淡入淡出 |
 
 ### `BackdropAudioEnergy`
@@ -447,7 +449,7 @@ final class CustomBackdropPipeline {
 2. **SwiftUI 卸载释放**：`MelismaBackdropView` 在 `dismantleNSView` / `dismantleUIView` 中自动调用 `releaseRenderingResources()`，销毁底层渲染器及所有封面纹理和四分之一分辨率中间纹理。
 3. **手动释放显存**：
    - `FluidBackdropView.releaseRenderingResources()` 会暂停渲染循环并释放全部纹理与 `renderer` 实例；之后若重新挂入窗口、调用 `setArtwork` 或 `renderSnapshot`，会按需重建渲染器并重新上传已保存的 `artwork`。
-   - `BackdropRenderPass.releaseResources()` 会释放 `.bgra8Unorm` 帧缓存纹理与四分之一分辨率中间纹理、重置 `lastHostTime` 并标记强制重绘，但保留管线状态与已上传封面纹理，适合应用退后台或收到内存警告时调用。
+   - `BackdropRenderPass.releaseResources()` 会释放 `.rgba16Float` 帧缓存纹理与四分之一分辨率中间纹理、重置 `lastHostTime` 并标记强制重绘，但保留管线状态与已上传封面纹理，适合应用退后台或收到内存警告时调用。
 4. **空闲恢复换形**：在 `isPlaying` 从已收敛的暂停状态（`motionVelocity < 0.02`）切回 `true` 时，或每经过一次约 22 秒的形变波谷时，状态机都会在 6 套折皱网格变体中无跳变切换下一套构图。
 5. **显存与分辨率上限**：四分之一分辨率中间纹理（`.rgba16Float`）的最长边会被限制在 `64...256` 像素之间，封面纹理固定下采样为 `256×256`（`.rgba8Unorm`），大屏或高分屏下中间 pass 的纹理开销保持有界。
 

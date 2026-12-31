@@ -1,14 +1,20 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 快速开始（中文）
+  - name: 快速开始（简体中文）
     url: https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md
     about: 系统要求、SPM / Xcode 安装、模块选择与最小接入示例
   - name: Getting Started (English)
-    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/en/GETTING_STARTED.md
     about: Requirements, installation, product selection, and minimal examples
-  - name: 文档索引
+  - name: 文档索引 / Documentation Index
     url: https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md
-    about: 六个公开模块、配置、性能、测试与贡献文档入口
-  - name: 私密报告安全问题
+    about: 六个公开模块与工程指南索引（英文索引见 Documentation/en/README.md）
+  - name: English Documentation Index
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/en/README.md
+    about: Full English guides for all six public products, configuration, architecture, and testing
+  - name: 公开路线图 / Roadmap
+    url: https://github.com/kmgcc/melismakit/blob/main/Documentation/ROADMAP.md
+    about: 近期维护重点、中期探索与非目标范围（English: Documentation/en/ROADMAP.md）
+  - name: 私密报告安全问题 / Report a Security Vulnerability
     url: https://github.com/kmgcc/melismakit/security/advisories/new
-    about: 不要通过公开 Issue 披露漏洞、密钥或用户隐私
+    about: 请勿在公开 Issue 中披露漏洞、密钥或用户隐私 / Do not disclose vulnerabilities or secrets in public issues

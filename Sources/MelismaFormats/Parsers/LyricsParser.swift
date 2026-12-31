@@ -106,7 +106,7 @@ public struct LyricsParser: Sendable {
         return result
     }
 
-    private func parseNormalized(
+    internal func parseNormalized(
         _ text: String,
         options: LyricsParseOptions
     ) throws -> LyricsParseResult {
@@ -155,17 +155,24 @@ public struct LyricsParser: Sendable {
             document = try LQEParser.parse(text)
         }
 
-        if format != .ttml, document.isEmpty {
+        return LyricsParseResult(
+            document: try Self.finalize(document, format: LyricsInputFormat(format)),
+            detectedFormat: format
+        )
+    }
+
+    /// Apply the same document-level invariants to both import entry points.
+    static func finalize(_ parsed: LyricsDocument, format: LyricsInputFormat) throws -> LyricsDocument {
+        var document = parsed
+        if format.legacyFormat != .ttml, document.isEmpty {
             throw LyricsFormatError.emptyLyrics
         }
-
         if document.metadata[LyricsMetadataKey.sourceFormat]?.isEmpty ?? true {
-            document.metadata[LyricsMetadataKey.sourceFormat] = [format.rawValue]
+            document.metadata[LyricsMetadataKey.sourceFormat] = [format.identifier]
         }
         if document.title == nil, let metaTitle = document.metadata[LyricsMetadataKey.title]?.first {
             document.title = metaTitle
         }
-
-        return LyricsParseResult(document: document, detectedFormat: format)
+        return document
     }
 }

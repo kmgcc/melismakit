@@ -5,8 +5,7 @@ import MelismaKitBenchCore
 
 /// Compare the same deterministic playback with and without GPU row reuse.
 /// Only the current pair of frames is retained.
-@main
-struct MelismaKitParity {
+private enum MelismaKitParity {
     enum Failure: Error { case capture, missingInk }
 
     @MainActor
@@ -39,7 +38,7 @@ struct MelismaKitParity {
     }
 
     @MainActor
-    static func main() throws {
+    static func run() throws {
         _ = NSApplication.shared
         let transition = CommandLine.arguments.dropFirst().first == "transition"
         let data = Data(SyntheticTTML.scaled(lines: 14, mode: .word).utf8)
@@ -79,4 +78,14 @@ struct MelismaKitParity {
         if changed > 0 || hits == 0 || (transition && focus.count < 2) { exit(1) }
     }
 }
+
+try MainActor.assumeIsolated {
+    try MelismaKitParity.run()
+}
+#else
+import Foundation
+
+// Xcode also links the package's executables when building the iOS package scheme.
+FileHandle.standardError.write(Data("MelismaKitParity requires macOS.\n".utf8))
+exit(EXIT_FAILURE)
 #endif

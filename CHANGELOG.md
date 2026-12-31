@@ -1,3 +1,5 @@
+[简体中文](CHANGELOG.md) | [English](Documentation/en/CHANGELOG.md)
+
 # 变更记录
 
 本项目的版本记录从 `0.2.0` 开始。格式参考 Keep a Changelog，版本号遵循语义化版本。
@@ -6,17 +8,35 @@
 
 ### 新增
 
-- **歌词低电量模式自动降级（全参数可配置）**：`LyricsView` 自动响应系统低电量模式（`ProcessInfo.processInfo.isLowPowerModeEnabled` / `.NSProcessInfoPowerStateDidChange`，支持 macOS 15+ 与 iOS / iPadOS 18+），并在渲染期按 `LyricsConfiguration.performance.lowPowerMode`（`LyricsLowPowerBehavior`，默认 `.automatic`）关闭非焦点行模糊、长音节辉光并将刷新率封顶至 `60` Hz，不修改原始配置、退出后自动恢复；支持逐项开关、自定义帧率上限、`.disabled` 及 `LyricsView.lowPowerModeOverride`。背景在低电量模式下保持原有行为不变。
-- **歌词「减少动态效果」切行淡入淡出**：开启「减少动态效果」时，自然切行、恢复跟随与 `.cascade` 跳转改用原地不透明度淡出再淡入，不再单帧硬切；总时长可通过 `LyricsConfiguration.motion.reduceMotionFadeDuration` 配置（默认 `0.30` 秒，设为 `0` 立即切换）。
-- **流体背景与舞台「减少动态效果」支持**：`MelismaBackground` 新增 `BackdropReduceMotionBehavior`（`BackdropConfiguration.reduceMotionBehavior`，默认 `.system`）、`FluidBackdropView.reduceMotionOverride` 与 `BackdropRenderPass.isReduceMotionEnabled`，`MelismaBackdropView`、`MelismaStage` 与 `MelismaStageView` 均同步响应系统设置。生效时背景暂停持续流动与音频脉冲并休眠停帧，仅保留封面切换的淡入淡出。
+- 低电量模式默认关闭歌词行模糊与长音辉光，刷新率上限为 60 Hz；可在 `performance.lowPowerMode` 单独调整，不改变原配置。
+- 开启「减少动态效果」时，歌词可原地淡出、换行再淡入；流体背景保留封面过渡，静止时不再采样音频或持续绘制。
+- 歌词通过 `layout.horizontalAlignment` 可按折行左对齐、居中或右对齐。默认外观与对唱分列不变，Playground 可实时切换。
+
+### 修复
+
+- 修复 Xcode 构建整个包时，内部像素对比工具 `MelismaKitParity` 在 macOS 上入口冲突、在 iOS 上缺少入口的问题。六个公开库的接入方式不变。
+- 在歌词行的圆角高亮框内，上下均分文字排版留白；不改变焦点锚点、命中区域或前奏间奏的占位。
+
+### 歌词格式
+
+- 新增 `LyricsImporter`，支持明文 KRC、SPL、SRT 和 WebVTT。原有格式与错误枚举保持不变。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
+
+## [1.3.0] - 2026-12-28
+
+### 新增
+
 - **跨行括号转背景人声**：开启 `inferBracketBackground` 后，左右括号分处相邻两行的歌词会合并为一条背景行，挂到所伴随的主行下，并保留逐字时间与两行译文。该选项仍默认关闭。
 - **三行歌词合并**：同一时间戳的原文、音译、译文三行会合并为一句，后两行顺序不限。仅用于中文、日文、韩文原文，普通的多人同唱保持原样。`LyricsCleanReport.foldedRomanizationLineCount` 记录合并的音译行数。
 - **平台声明清理**：移除制作人员时，一并移除“本歌词由…AI生成”“歌词仅供参考”“10亿现金激励，千亿流量扶持！”“本歌曲来自〖网易音乐人〗”一类的声明，以及只写联系邮箱的行。
 - **自定义清理规则**：`LyricsCreditRules` 可增加或排除制作人员关键词，并添加自定义声明文字与正则。通过 `LyricsCleanOptions.creditRules` 与 `LyricsTrackMergeOptions.creditRules` 设置。
 - **`content` 结果枚举**：`LyricsPipelineResult` 与 `LyricsConversionResult` 新增 `content`，区分歌词、纯音乐占位和空结果，避免漏判占位歌词。原有的 `isInstrumentalPlaceholder` 保留。
+- **隐私清单与 DocC / SPI 就绪**：六个公开模块均附带 `PrivacyInfo.xcprivacy`（声明不追踪、不采集数据、不调用 Required Reason API）与 `.docc` 文档目录，并在根目录提供 `.spi.yml` 以便 Swift Package Index 收录与构建文档。
+- **确定性解析模糊测试与供应链静态检查**：在 `MelismaFormatsTests` 与 `MelismaTTMLTests` 中新增跨 8 种格式与 XML 变异的确定性模糊测试；`script/check-architecture.sh --strict` 同步校验零第三方依赖、零网络框架导入、Required Reason API、`PrivacyInfo.xcprivacy`、`.spi.yml` 与 GitHub Actions commit SHA 锁定。
+- **单页官网与品牌图标**：新增基于 GitHub Pages 的静态单页项目主页与自动部署工作流，并将网页与应用图标更新为单字母 `M` 标识。
 
 ### 变更
 
+- **统一 `GlyphAtlas` 计时接口**：`GlyphAtlas.drain(budget:)` 改用 `CACurrentMediaTime()` 替代 `ProcessInfo.processInfo.systemUptime`，与模块内其余计时路径保持一致并移除直接的 Required Reason API 调用。
 - **默认保留延长音**：`fixOverlaps` 不再截短格式自带、延续到下一行的词尾，只处理行内重叠和估算的结尾。需要旧行为时设置 `LyricsRepairOptions.clipAuthoredTails = true`。
 - **声部标签更少误删**：“主唱：…”“歌手甲：…”“和声：…”位于歌词之间时予以保留；位于片头、片尾，或与其他制作人员行相连时仍会移除。
 - **按文本长度估算结尾**：没有结束时间的末行由固定 4 秒改为 2.5–8 秒，末词由固定 0.5 秒改为按音节估算、最长 3 秒，`fallbackLastWordDuration` 成为最短时长。间奏前的行也改按字数估算含空格的中日韩歌词，不再过早结束。
@@ -260,7 +280,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/kmgcc/melismakit/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/kmgcc/melismakit/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/kmgcc/melismakit/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/kmgcc/melismakit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/kmgcc/melismakit/compare/v1.0.0...v1.1.0

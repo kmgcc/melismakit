@@ -16,8 +16,8 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
     private(set) var externalIsPlaying: Bool
     /// Monotonically increasing generation counter invalidating stale settling timers.
     private(set) var activeGeneration: UInt64 = 0
-    /// Whether the control is inside a local handoff protection window.
-    private(set) var isLocallyAnimating: Bool = false
+    /// A press or animated handoff is unsettled; this must never gate a new host transition.
+    private(set) var hasUnsettledHandoff: Bool = false
     /// Whether a pointer or touch press is currently active.
     private(set) var isPressing: Bool = false
 
@@ -28,10 +28,10 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
 
     /// Begins a user press, taking ownership and invalidating any pending handoff completion.
     mutating func beginPress() -> (generation: UInt64, interruptedLocalAnimation: Bool) {
-        let interrupted = isLocallyAnimating
+        let interrupted = hasUnsettledHandoff
         activeGeneration &+= 1
         isPressing = true
-        isLocallyAnimating = true
+        hasUnsettledHandoff = true
         return (activeGeneration, interrupted)
     }
 
@@ -39,7 +39,7 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
     mutating func cancelPress() -> (displayedIsPlaying: Bool, syncedToExternal: Bool) {
         activeGeneration &+= 1
         isPressing = false
-        isLocallyAnimating = false
+        hasUnsettledHandoff = false
         if displayedIsPlaying != externalIsPlaying {
             displayedIsPlaying = externalIsPlaying
             return (displayedIsPlaying, true)
@@ -53,7 +53,7 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
         displayedIsPlaying.toggle()
         activeGeneration &+= 1
         isPressing = false
-        isLocallyAnimating = true
+        hasUnsettledHandoff = true
         return (activeGeneration, from, displayedIsPlaying)
     }
 
@@ -65,7 +65,7 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
         guard generation == activeGeneration, !isPressing else {
             return nil
         }
-        isLocallyAnimating = false
+        hasUnsettledHandoff = false
         if displayedIsPlaying != externalIsPlaying {
             displayedIsPlaying = externalIsPlaying
             return externalIsPlaying
@@ -78,13 +78,12 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
         _ newValue: Bool,
         animated: Bool
     ) -> PlayPauseExternalSyncAction {
+        let changedAtHost = externalIsPlaying != newValue
         externalIsPlaying = newValue
 
-        guard !isPressing && !isLocallyAnimating else {
-            return .ignore
-        }
-
-        guard newValue != displayedIsPlaying else {
+        // A repeated host snapshot (including the old value during an optimistic tap) is
+        // not a new command. A *changed* value is authoritative even mid-spring/mid-press.
+        guard changedAtHost, newValue != displayedIsPlaying else {
             return .ignore
         }
 
@@ -93,13 +92,14 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
         activeGeneration &+= 1
 
         if animated {
-            isLocallyAnimating = true
+            hasUnsettledHandoff = true
             return .transitionAnimated(
                 fromIsPlaying: from,
                 toIsPlaying: newValue,
                 generation: activeGeneration
             )
         } else {
+            hasUnsettledHandoff = false
             return .updateImmediate(isPlaying: newValue)
         }
     }
@@ -108,7 +108,7 @@ internal struct ControlPlayPauseSyncState: Equatable, Sendable {
     mutating func resetToExternalTruth() {
         activeGeneration &+= 1
         isPressing = false
-        isLocallyAnimating = false
+        hasUnsettledHandoff = false
         displayedIsPlaying = externalIsPlaying
     }
 }

@@ -41,13 +41,12 @@ public final class MelismaStageView: NSView {
         }
     }
 
-    private var effectiveReduceMotion: Bool {
-        if let reduceMotionOverride { return reduceMotionOverride }
-        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
+    private var systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var effectiveReduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     private func syncReduceMotion() {
-        backdropPass?.isReduceMotionEnabled = effectiveReduceMotion
+        guard let pass = backdropPass, pass.isReduceMotionEnabled != effectiveReduceMotion else { return }
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         lyricsView.requestCompositeFrame()
     }
 
@@ -100,7 +99,9 @@ public final class MelismaStageView: NSView {
         didSet {
             lyricsView.willRenderFrame = audioEnergyProvider.map { provider in
                 { [weak self] in
-                    guard let self else { return }
+                    guard let self,
+                          !self.configurationState.backdrop.reduceMotionBehavior.isReduced(system: self.effectiveReduceMotion)
+                    else { return }
                     let energy = provider()
                     self.audioEnergy = energy
                 }
@@ -149,7 +150,10 @@ public final class MelismaStageView: NSView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncReduceMotion() }
+            MainActor.assumeIsolated {
+                self?.systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                self?.syncReduceMotion()
+            }
         }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
@@ -179,6 +183,7 @@ public final class MelismaStageView: NSView {
 
     /// Stops rendering and releases GPU resources. Call from `dismantleNSView`.
     public func releaseRenderingResources() {
+        lyricsView.willRenderFrame = nil
         lyricsView.detachCompositeTarget()
         lyricsView.releaseRenderingResources()
         backdropPass?.releaseResources()
@@ -206,13 +211,12 @@ public final class MelismaStageView: UIView {
         }
     }
 
-    private var effectiveReduceMotion: Bool {
-        if let reduceMotionOverride { return reduceMotionOverride }
-        return UIAccessibility.isReduceMotionEnabled
-    }
+    private var systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+    private var effectiveReduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     private func syncReduceMotion() {
-        backdropPass?.isReduceMotionEnabled = effectiveReduceMotion
+        guard let pass = backdropPass, pass.isReduceMotionEnabled != effectiveReduceMotion else { return }
+        pass.isReduceMotionEnabled = effectiveReduceMotion
         lyricsView.requestCompositeFrame()
     }
 
@@ -265,7 +269,9 @@ public final class MelismaStageView: UIView {
         didSet {
             lyricsView.willRenderFrame = audioEnergyProvider.map { provider in
                 { [weak self] in
-                    guard let self else { return }
+                    guard let self,
+                          !self.configurationState.backdrop.reduceMotionBehavior.isReduced(system: self.effectiveReduceMotion)
+                    else { return }
                     let energy = provider()
                     self.audioEnergy = energy
                 }
@@ -315,7 +321,10 @@ public final class MelismaStageView: UIView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncReduceMotion() }
+            MainActor.assumeIsolated {
+                self?.systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+                self?.syncReduceMotion()
+            }
         }
         lyricsView.attachCheckedCompositeTarget(layer: layer, needsFrame: { pass.needsFrame }) { commandBuffer, texture, hostTime in
             pass.encode(into: texture, commandBuffer: commandBuffer, hostTime: hostTime)
@@ -351,6 +360,7 @@ public final class MelismaStageView: UIView {
 
     /// Stops rendering and releases GPU resources. Call from `dismantleUIView`.
     public func releaseRenderingResources() {
+        lyricsView.willRenderFrame = nil
         lyricsView.detachCompositeTarget()
         lyricsView.releaseRenderingResources()
         backdropPass?.releaseResources()

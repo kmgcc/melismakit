@@ -22,7 +22,7 @@ struct SwiftCodeExportSheet: View {
                 Text("Swift 配置代码")
                     .font(.headline)
                 Spacer()
-                Button(copied ? "已复制" : "复制代码") {
+                Button(copied ? LocalizedStringKey("已复制") : LocalizedStringKey("复制代码")) {
                     copyToClipboard(swiftCode)
                     copied = true
                 }

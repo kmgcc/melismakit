@@ -108,6 +108,15 @@ public enum BackdropReduceMotionBehavior: String, CaseIterable, Hashable, Codabl
     case forceReduced
     /// Ignores the system Reduce Motion setting and keeps full fluid motion.
     case ignore
+
+    /// A forced policy does not read system preferences.
+    package func isReduced(system: @autoclosure () -> Bool) -> Bool {
+        switch self {
+        case .system: return system()
+        case .forceReduced: return true
+        case .ignore: return false
+        }
+    }
 }
 
 /// Visual grading, pinch-wave motion, and power-management configuration for `FluidBackdropView`.

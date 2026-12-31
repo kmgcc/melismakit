@@ -1,3 +1,5 @@
+[简体中文](CONTROLS.md) | [English](en/CONTROLS.md)
+
 # MelismaControls
 
 `MelismaControls` 是面向 macOS 15+、iOS 18+ 与 iPadOS 18+ 媒体播放器的纯矢量播控组件模块，提供播放/暂停形变按钮、三箭头接力切歌按钮和三键横向播控条。所有矢量路径与弹簧动效基于 Core Graphics 与 Core Animation `CAShapeLayer` 构建，不依赖 SwiftUI `@State` 动画驱动，也不依赖 Metal 或 `MelismaKit` 中的其他模块。
@@ -226,7 +228,7 @@ final class PlayerControlsViewController: UIViewController {
 
 ### `isPlaying` 与 `setPlaying(_:animated:)` 行为差异
 
-1. 直接写入 `view.isPlaying = newValue` 等价于调用 `view.setPlaying(newValue, animated: false)`，在非本地点击动画窗口内会立即切换图标。
+1. 直接写入 `view.isPlaying = newValue` 等价于调用 `view.setPlaying(newValue, animated: false)`，新的宿主状态会立即切换图标；重复写入旧快照或确认同一目标不会重启动画。
 2. 当播放状态因外部事件（例如耳机线控、键盘空格、曲目自然结束）变化时，调用 `view.setPlaying(newValue, animated: true)` 可触发完整的播放/暂停交接动画。
 3. 读取 `view.isPlaying` 返回的是外部传入的真值，而非本地点击后的乐观展示状态。
 4. 清理方面，SwiftUI 包装器会在视图拆卸时通过 `dismantleNSView` / `dismantleUIView` 自动调用内部清理流程 `prepareForDismantle()`（该方法为模块内部接口，不向外部暴露）。原生 AppKit / UIKit 视图在移出窗口、`isEnabled` 置为 `false` 以及 `deinit` 时会自动取消进行中的按压与挂起的延时回调；业务侧应在闭包中使用 `[weak self]`，或在提前释放前将 `onToggle` / `onTrigger` / `onPrevious` / `onPlayPause` / `onNext` 置为 `nil`。
@@ -578,13 +580,13 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 ### Render Server 离主线程执行
 
 - **播放/暂停单事务交接**：松手切态时，退场符号的缩放/淡出与入场符号的延时缩放/淡入（设置 `beginTime = currentTime + symbolHandoffDelay` 与 `fillMode = .backwards`）在同一次 `CATransaction` 内提交给 Core Animation Render Server。动画一旦提交，即使主线程因音频解码器初始化或 UI 刷新发生短时阻塞，交接动画仍以显示刷新率继续推进。
-- **切歌 120 Hz 预采样路径动画**：`SkipButtonView` 内部维护 `[standby, gliding, exiting]` 三个 `CAShapeLayer`，按 `skipRelay` 解析弹簧在 120 Hz 采样网格上生成 `CAKeyframeAnimation(keyPath: "path")` 与 `opacity` 关键帧。在进度 `0` 与 `1` 处可见的两个箭头几何重合，连续快点时重启接力不会跳帧或错位。
+- **切歌 120 Hz 预采样路径动画**：`SkipButtonView` 内部维护 `[standby, gliding, exiting]` 三个 `CAShapeLayer`，按 `skipRelay` 解析弹簧在 120 Hz 采样网格上生成 `CAKeyframeAnimation(keyPath: "path")` 与 `opacity` 关键帧。连续快点时，从当前三支箭头的位置、大小和透明度开始下一次接力，独立于其他按钮。
 - **独立按压容器**：切歌按钮的按压与松手回弹作用在父层 `containerLayer` 上，与三个子箭头的路径动画解耦；快速点按未完全压到底时，松手回弹会按剩余行程计算向内初速度脉冲，保证手感连贯。
 
 ### 快速连点与状态对账
 
-- **乐观切换与保护窗口**：点击播放/暂停后，视图立刻乐观切换到目标图标并开启本地动画保护窗口；窗口内到达的外部 `isPlaying` 写入仅更新外部真值，不打断正在播放的弹簧。
-- **40 ms 交接中断处理**：若用户在 `symbolHandoffDelay` 期间再次按下按钮（此时入场图层仍因 `.backwards` 保持不可见），视图会直接从可见状态平滑衔接按压动画，不会闪回到 `0.05` 极小尺寸。
+- **乐观切换与保护窗口**：点击播放/暂停后，视图立刻乐观切换到目标图标并开启本地动画保护窗口；相同状态的写回不会重启动画；宿主状态再次改变时，立即从两层图标的当前姿态转向最新目标，不等待结算。
+- **40 ms 交接中断处理**：按压及抬起回弹作用在符号外层，不覆盖符号的进退场动画。交接尚未完成就反向时不再附加 `symbolHandoffDelay`。
 - **自动对账回滚**：本地动画结算计时器到期后，若宿主未采纳此次切换（例如网络流加载失败或业务回调未更新 `isPlaying`），视图会以 `0.16` s 无回弹交叉淡化自动回滚到外部真值。
 - **16 ms 动作延迟提交**：`actionCommitDelay` 默认为 `0.016` s，让 Core Animation 事务先冲刷到 Render Server 再执行 `onToggle` / `onTrigger`，减少音频会话启动对首帧动画的抢占。若业务要求同步触发（例如单元测试或严格时序控制），可将其设为 `0`。
 
@@ -598,7 +600,7 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 
 | 维度 | macOS 15+ | iOS / iPadOS 18+ |
 | --- | --- | --- |
-| 原生基类（`ControlPlatformView`） | `NSView`（`isFlipped = true`，`isOpaque = false`） | `UIView`（`isOpaque = false`，`isExclusiveTouch = true`） |
+| 原生基类（`ControlPlatformView`） | `NSView`（`isFlipped = true`，`isOpaque = false`） | `UIView`（`isOpaque = false`，每个按钮独立接收一次触摸） |
 | `.regular` 默认指标 | `36 / 20 / 35 / 12` pt | `44 / 22 / 38 / 16` pt |
 | 指针与触控交互 | `mouseDown` / `mouseDragged` / `mouseUp`；`acceptsFirstMouse` 返回 `true`（非活跃窗口可直接点按）；无悬停底纹；窗口失焦取消按压 | 单指 `touchesBegan` / `Moved` / `Ended` / `Cancelled`；接入 `UIPointerInteraction`，iPadOS 外接鼠标/触控板悬停时提供系统 `.highlight` 指针效果 |
 | 混合模式（原生视图） | 16 种模式映射到 `CALayer.compositingFilter` 的公开 `CIFilter`；`.plusDarker` 回退 `.normal` | 不使用 `CALayer.compositingFilter`；需配合 `UIVisualEffectView` vibrancy 或改用 SwiftUI 视图 |
@@ -651,6 +653,6 @@ let config = ControlConfiguration(accessibilityLabels: localizedLabels)
 
 ### SwiftUI 中外部变更 `isPlaying` 是否播放形变动画
 
-**行为**：`ControlMotionConfiguration.animatesExternalStateChanges` 默认为 `true`。当键盘空格、媒体键或系统控制中心等外部事件修改 `@State var isPlaying` 时，`PlayPauseButton` 与 `TransportControls` 会默认播放形变交接动画；本地鼠标/触控点击后的状态写回会被保护窗口吸收，不会重复动画。
+**行为**：`ControlMotionConfiguration.animatesExternalStateChanges` 默认为 `true`。当键盘空格、媒体键或系统控制中心等外部事件修改 `@State var isPlaying` 时，`PlayPauseButton` 与 `TransportControls` 会默认播放形变交接动画；本地点击后的同目标写回不会重复动画；新的播放状态不受先前动画时长限制。
 
 **关闭方式**：若希望外部变更立即无动画切换，将 `configuration.motion.animatesExternalStateChanges` 设为 `false`，或在单次更新时通过 SwiftUI `Transaction` 设置 `disablesAnimations = true`。若需要在外部切歌时播放回弹与三箭头接力动画，请配合 `.controlFeedback(.previous())` / `.controlFeedback(.next())` 使用；曲目自然播完自动切歌时不更新该事件即可。

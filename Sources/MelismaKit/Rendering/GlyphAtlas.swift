@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import Metal
+import QuartzCore
 
 /// Packs rasterised glyph masks into single-channel `.r8Unorm` pages.
 ///
@@ -152,8 +153,8 @@ final class GlyphAtlas: @unchecked Sendable {
 
     /// Rasterises queued masks on the calling thread until `budget` seconds elapse.
     func drain(budget: Double) {
-        let deadline = ProcessInfo.processInfo.systemUptime + max(0, budget)
-        while ProcessInfo.processInfo.systemUptime < deadline {
+        let deadline = CACurrentMediaTime() + max(0, budget)
+        while CACurrentMediaTime() < deadline {
             guard processOneJob() else { return }
         }
     }

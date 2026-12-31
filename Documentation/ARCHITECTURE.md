@@ -1,3 +1,5 @@
+[简体中文](ARCHITECTURE.md) | [English](en/ARCHITECTURE.md)
+
 # 架构
 
 MelismaKit 是面向 macOS、iOS 和 iPadOS 的原生音乐界面工具包。核心歌词引擎把 TTML 歌词折叠成每帧一份不可变的绘制快照，交给一条共享的 Metal 管线绘制，同时把音频播放与时钟控制权保留给宿主。本文说明模块划分、数据流、渲染管线及关键状态契约。
@@ -139,3 +141,14 @@ GroupNode
 - **退场补齐与离散模式**：平滑模式在 `catchUpMinimum...catchUpMaximum` 内按实际单词遮罩终点收尾；离散模式跳过补齐，保留退场时刻的点亮状态后淡出。
 
 上述契约由 `BehaviorRegressionTests`、`TimelineTests`、`MotionTests`、`LayoutTests`、`IncrementalInstallationTests`、`OutroControllerTests` 与 `IOSRenderingTests` 共同验证。
+
+## 7. 关键设计取舍与演进
+
+以下是 MelismaKit 架构定型过程中的几项核心取舍，方便维护者和贡献者在评估改动时理解约束来源：
+
+- **从 Core Animation 图层树转向统一 Metal 管线（0.x → 1.0）**：早期版本依赖多层 `CALayer` 与 `CIGaussianBlur` / `vImage` 模糊，macOS 与 iOS 管线分叉大且高分屏合成开销偏高。1.0 改为单通道 `.r8Unorm` 字形图集与单一 Metal 管线，使双端共享着色器、排版与动效状态机。代价是失去无 Metal 环境的 CPU 绘制回退。
+- **单画布舞台（`MelismaStage`）**：将 `BackdropRenderPass` 与歌词合成到同一个 `CAMetalLayer` 与命令缓冲中，一方面通过 `backdropFrameStride` 降低背景重绘频率，另一方面允许片元着色器在支持 framebuffer fetch 的 Apple GPU 上直接读取背景像素做显示空间混色，避开 iOS 双图层 `Plus Lighter` 合成失效的问题。代价是背景与歌词之间无法插入任意 SwiftUI 视图。
+- **`LyricsController` 不采用 `ObservableObject` / `@Observable`**：播放时间每秒需要多次同步，若将其挂入 SwiftUI 状态树会反复触发父视图重算。控制器将时钟与文档更新直接写入底层 `LyricsView`，把 UI 刷新留给真正需要重绘的低频状态。
+- **纯 Foundation 模型与格式层**：`MelismaModel` 与 `MelismaFormats` 刻意不引入 UI、Metal 或媒体框架，确保命令行工具、后台曲库任务和系统扩展可以独立链接。
+- **显存与带宽收敛（1.2）**：歌词输出默认切换为带抖动的 8 位 Display P3 drawable（内部混合与模糊仍保持 16 位浮点），流动背景宽幅模糊从计算 pass 改为两次绘制 pass，在不增加明显观感差异的前提下降低常驻显存占用。
+- **零第三方依赖与隐私边界**：全包仅链接 Apple 系统框架，不引入外部 SwiftPM 依赖，不发起网络请求或遥测，不直接调用 `ProcessInfo.systemUptime` 等 Required Reason API，六个公开模块均附带 `PrivacyInfo.xcprivacy`，并由 `script/check-architecture.sh --strict` 持续校验。

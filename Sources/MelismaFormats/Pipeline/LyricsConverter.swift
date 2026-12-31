@@ -26,6 +26,9 @@ public struct LyricsConversionResult: Equatable, Hashable, Sendable {
         pipelineResult.detectedFormat
     }
 
+    /// Exact input profile, including additional formats imported with ``LyricsImporter``.
+    public var inputFormat: LyricsInputFormat? { pipelineResult.inputFormat }
+
     /// Intermediate document produced by the pipeline before export.
     public var document: LyricsDocument {
         pipelineResult.document
@@ -82,13 +85,7 @@ public struct LyricsConverter: Sendable {
         sideTracks: [LyricsSideTrackInput] = []
     ) throws -> LyricsConversionResult {
         let pipelineResult = try LyricsPipeline(configuration).process(text, sideTracks: sideTracks)
-        try Task.checkCancellation()
-        let exportResult = try LyricsExporter().export(
-            pipelineResult.document,
-            as: format,
-            options: exportOptions
-        )
-        return LyricsConversionResult(pipelineResult: pipelineResult, exportResult: exportResult)
+        return try export(pipelineResult, to: format)
     }
 
     /// Converts raw lyric bytes into the requested export format synchronously.
@@ -98,6 +95,21 @@ public struct LyricsConverter: Sendable {
         sideTracks: [LyricsSideTrackInput] = []
     ) throws -> LyricsConversionResult {
         let pipelineResult = try LyricsPipeline(configuration).process(data, sideTracks: sideTracks)
+        return try export(pipelineResult, to: format)
+    }
+
+    /// Converts an existing import, preserving its detected profile and applying the configured
+    /// repair, clean, side-track merge and export options without parsing the input again.
+    public func convert(
+        imported input: LyricsImportResult,
+        to format: LyricsExportFormat,
+        sideTracks: [LyricsSideTrackInput] = []
+    ) throws -> LyricsConversionResult {
+        let result = try LyricsPipeline(configuration).process(imported: input, sideTracks: sideTracks)
+        return try export(result, to: format)
+    }
+
+    private func export(_ pipelineResult: LyricsPipelineResult, to format: LyricsExportFormat) throws -> LyricsConversionResult {
         try Task.checkCancellation()
         let exportResult = try LyricsExporter().export(
             pipelineResult.document,

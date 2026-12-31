@@ -2,8 +2,11 @@ import Foundation
 
 /// Structured non-fatal diagnostic emitted during lyric decoding or processing.
 public struct LyricsDiagnostic: Equatable, Hashable, Codable, Sendable {
+    /// Severity level of a non-fatal lyric diagnostic.
     public enum Severity: String, CaseIterable, Hashable, Codable, Sendable {
+        /// Informational notice about a benign normalization or structural adjustment.
         case info
+        /// Recoverable issue that may reflect imperfect source data.
         case warning
     }
 

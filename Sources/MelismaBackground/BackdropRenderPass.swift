@@ -11,6 +11,7 @@ import Metal
 /// what lets `MelismaStage` run lyrics at the display rate while the backdrop
 /// follows at half rate (60 → 30 fps, 120 → 60 fps).
 public final class BackdropRenderPass: @unchecked Sendable {
+    /// Rendering stride and visual grading options for `BackdropRenderPass`.
     public struct Configuration: Equatable, Sendable {
         /// Re-render the backdrop every `n`-th encoded frame. `1` disables the cache.
         public var frameStride: Int
@@ -133,8 +134,9 @@ public final class BackdropRenderPass: @unchecked Sendable {
             artworkInstalled = artworkInstalled || next.artwork != nil
             forceRedraw = true
         }
-        state.setPlaying(next.playing)
-        state.setTargetAudio(next.audio)
+        let reduced = next.configuration.backdrop.reduceMotionBehavior.isReduced(system: next.reduceMotion)
+        state.setPlaying(next.playing, reduceMotion: reduced)
+        state.setTargetAudio(next.audio, reduceMotion: reduced)
         applied = next
     }
 
@@ -169,15 +171,7 @@ public final class BackdropRenderPass: @unchecked Sendable {
         lastHostTime = hostTime
 
         let wasSettled = state.hasRenderedSettledFrame
-        let effectiveReduceMotion: Bool
-        switch configuration.backdrop.reduceMotionBehavior {
-        case .system:
-            effectiveReduceMotion = applied.reduceMotion
-        case .forceReduced:
-            effectiveReduceMotion = true
-        case .ignore:
-            effectiveReduceMotion = false
-        }
+        let effectiveReduceMotion = configuration.backdrop.reduceMotionBehavior.isReduced(system: applied.reduceMotion)
         let keepRunning = state.step(deltaTime: dt, configuration: configuration.backdrop, reduceMotion: effectiveReduceMotion)
         defer { inputLock.withLock { animating = keepRunning } }
         let size = CGSize(width: target.width, height: target.height)

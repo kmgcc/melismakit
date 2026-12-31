@@ -107,8 +107,13 @@ internal struct FluidBackdropState: Equatable, Sendable {
     }
 
     /// Updates playback state, switches variant seamlessly if resuming from settled pause, and wakes rendering.
-    mutating func setPlaying(_ playing: Bool) {
+    mutating func setPlaying(_ playing: Bool, reduceMotion: Bool = false) {
         guard isPlaying != playing else { return }
+        if reduceMotion {
+            // Remember transport changes without reshuffling a static cover.
+            isPlaying = playing
+            return
+        }
         if !isPlaying && playing && motionVelocity < 0.02 {
             randomizeMeshVariant()
         }
@@ -123,10 +128,12 @@ internal struct FluidBackdropState: Equatable, Sendable {
     }
 
     /// Updates target audio energy and wakes rendering if energy changes meaningfully.
-    mutating func setTargetAudio(_ energy: BackdropAudioEnergy) {
+    mutating func setTargetAudio(_ energy: BackdropAudioEnergy, reduceMotion: Bool = false) {
         let sanitized = energy.sanitized
         guard sanitized != targetAudio else { return }
         targetAudio = sanitized
+        // Keep the latest level for resume without waking an otherwise static wash.
+        guard !reduceMotion else { return }
         if sanitized.peak >= Self.settleThreshold ||
             heldAudio.peak >= Self.settleThreshold ||
             smoothedAudio.peak >= Self.settleThreshold {

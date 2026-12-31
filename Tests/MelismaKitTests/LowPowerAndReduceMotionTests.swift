@@ -250,10 +250,10 @@ final class LowPowerAndReduceMotionTests: XCTestCase {
         // Partway through fade-in at t = 3.80, jump to line 2 via cascade.
         let partialIn = view.render(at: 3.80)
         XCTAssertGreaterThan(partialIn.contentOpacity, 0.1)
-        view.synchronize(time: 8.5, playing: true, seek: true, motion: .cascade, hostTime: 3.801)
-        let reversed = view.render(at: 3.801)
+        view.synchronize(time: 8.5, playing: true, seek: true, motion: .cascade, hostTime: 3.80)
+        let reversed = view.render(at: 3.80)
         // Must not jump back to full opacity or hard-cut to line 2 immediately.
-        XCTAssertLessThanOrEqual(reversed.contentOpacity, partialIn.contentOpacity + 0.05)
+        XCTAssertEqual(reversed.contentOpacity, partialIn.contentOpacity, accuracy: 0.0001)
         XCTAssertEqual(reversed.groups[0].y, yLine1, accuracy: 0.01)
 
         // After the full dissolve completes, settles cleanly at line 2 with full opacity.
@@ -261,4 +261,49 @@ final class LowPowerAndReduceMotionTests: XCTestCase {
         XCTAssertEqual(settled.contentOpacity, 0.8, accuracy: 0.001)
         XCTAssertLessThan(settled.groups[0].y, yLine1 - 10)
     }
+    @MainActor
+    func testReducedInterludeHoldsActualRowPositionsUntilTheMidpoint() throws {
+        // The new marker takes up a slot between two rows, so holding just the old
+        // origin would displace row 1 even while the outgoing layout is fully visible.
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
+        view.reduceMotionOverride = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.configuration.behavior.timing.preservesCompletedParallelHighlight = false
+        view.configuration.layout.focusAnchor = .top
+        view.configuration.motion.focusesInterludeSlot = true
+        view.configuration.motion.compactsInterludeSlot = false
+        view.configuration.motion.reduceMotionFadeDuration = 0.30
+        let document = LyricsDocument(groups: [
+            LyricGroup(main: LyricLine(range: .init(0, 2), text: "A row before an instrumental break")),
+            LyricGroup(main: LyricLine(range: .init(9, 12), text: "Next row")),
+        ])
+        view.install(document: document, time: 0.5, playing: true, hostTime: 0)
+        view.finishLayout(at: 0)
+        let before = view.render(at: 0.5)
+        let hold = view.render(at: 4.0)
+        XCTAssertNotNil(hold.interlude)
+        for index in before.groups.indices {
+            XCTAssertEqual(hold.groups[index].y, before.groups[index].y, accuracy: 0.001)
+        }
+        let switched = view.render(at: 4.15)
+        XCTAssertEqual(switched.contentOpacity, 0, accuracy: 0.001)
+        XCTAssertLessThan(switched.groups[0].y, before.groups[0].y - 1)
+    }
+
+    @MainActor
+    func testBrowsingAndDocumentReplacementDoNotInheritAHiddenTransition() {
+        let view = makeMotionTestView(frame: CGRect(x: 0, y: 0, width: 400, height: 320))
+        view.reduceMotionOverride = true
+        view.configuration.behavior.timing.isLeadInEnabled = false
+        view.install(document: makeDocument(), time: 0.5, playing: true, hostTime: 0)
+        view.finishLayout(at: 0)
+        _ = view.render(at: 3.5)
+        XCTAssertLessThan(view.render(at: 3.60).contentOpacity, view.configuration.appearance.contentOpacity)
+        view.scroll(by: 40, hostTime: 3.6)
+        XCTAssertEqual(view.render(at: 3.6).contentOpacity, view.configuration.appearance.contentOpacity, accuracy: 0.001)
+        view.install(document: makeDocument(), time: 8.5, playing: true, hostTime: 3.7)
+        view.finishLayout(at: 3.7)
+        XCTAssertEqual(view.render(at: 3.7).contentOpacity, view.configuration.appearance.contentOpacity, accuracy: 0.001)
+    }
+
 }

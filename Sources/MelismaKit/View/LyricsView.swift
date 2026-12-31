@@ -35,9 +35,17 @@ private enum LyricsEntryAnimation: Equatable {
 private struct ReduceMotionTransition {
     var startTime: Double
     var duration: Double
+    var fadeOutStartOpacity: Double = 1
     var heldOrigin: Double
     var heldFocus: Int
     var snapped: Bool
+
+    var halfDuration: Double { duration * 0.5 }
+    var fadeOutDuration: Double { halfDuration * fadeOutStartOpacity }
+
+    func fadeInOpacity(at now: Double) -> Double {
+        Curves.ease.value(at: Curves.clamp((now - startTime - fadeOutDuration) / halfDuration))
+    }
 }
 
 /// Only lines with real word/ruby boundaries — or isolated single-word lines
@@ -92,7 +100,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                     updatingTypography = true
                 }
                 layoutDirty = true
-                contentToggleReflowPending = dirty.contains(.contentToggle)
+                animatedContentReflowPending = dirty.contains(.contentToggle)
+                    || configuration.layout.horizontalAlignment != oldValue.layout.horizontalAlignment
             }
             if dirty.contains(.rasterReset) {
                 // A full atlas reset is only needed when the rasterisation
@@ -202,10 +211,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             wake()
         }
     }
-    var effectiveLowPowerMode: Bool {
-        if let lowPowerModeOverride { return lowPowerModeOverride }
-        return ProcessInfo.processInfo.isLowPowerModeEnabled
-    }
+    private var systemLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    var effectiveLowPowerMode: Bool { lowPowerModeOverride ?? systemLowPowerMode }
     var effectiveFPSCap: Int {
         configuration.effectiveFPSCap(lowPowerMode: effectiveLowPowerMode)
     }
@@ -305,7 +312,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var hostMediaDuration: Double?
     private var outroController = OutroController()
     private var prepared: [PreparedGroup] = []
-    private var preparedIsDuet: [Bool] = []
     private var preparedBackgroundFirst: [Bool] = []
     private var timeline = LyricsTimeline(bounds: [], advanceStrategy: .adaptive)
     private var clock = LyricsClock()
@@ -333,7 +339,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private var pendingReflowIndices: [Int] = []
     private var pendingReflowCursor = 0
     private var reflowInProgress = false
-    private var contentToggleReflowPending = false
+    private var animatedContentReflowPending = false
     private var reflowAnimatesContent = false
     private let reflowBatchLimit = 4
     private let reflowFrameBudget: Double = 0.004
@@ -454,7 +460,12 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.wake() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let oldState = self.effectiveLowPowerMode
+                self.systemLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+                if oldState != self.effectiveLowPowerMode { self.wake() }
+            }
         }
     }
 
@@ -554,7 +565,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let previousOutro = outroController.state
         outroController.reset()
         prepared.removeAll()
-        preparedIsDuet.removeAll()
         preparedBackgroundFirst.removeAll()
         timeline = LyricsTimeline(
             bounds: [],
@@ -746,7 +756,6 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
     private func rebuildTimeline(invalidateLayout: Bool = true) {
         guard let document else { return }
         prepared = TimingPolicy.prepare(document, configuration, mediaDurationOverride: hostMediaDuration)
-        preparedIsDuet = prepared.map(\.main.isDuet)
         preparedBackgroundFirst = prepared.map(\.backgroundFirst)
         timeline = LyricsTimeline(prepared: prepared, configuration: configuration)
         seekPending = true
@@ -1107,9 +1116,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let liveResizeReflow = platformInLiveResize
         var reflowed = false
         if needsReflow {
-            reflowAnimatesContent = contentToggleReflowPending && springEnabled
+            reflowAnimatesContent = animatedContentReflowPending && springEnabled
                 && groups.count == prepared.count && !widthChanged && scale == lastScale
-            contentToggleReflowPending = false
+            animatedContentReflowPending = false
             if groups.count != prepared.count {
                 prepareGroupShells(now: now)
                 beginIncrementalReflow(focus: snapshot.focus)
@@ -1282,14 +1291,11 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             if let current = reduceMotionTransition {
                 if current.snapped {
                     // Interrupted mid fade-in: reverse smoothly from current alpha back toward 0.
-                    let oldHalf = max(0.0001, current.duration * 0.5)
-                    let inProgress = Curves.clamp((now - current.startTime - oldHalf) / oldHalf)
-                    let currentAlpha = Curves.ease.value(at: inProgress)
-                    let newHalf = max(0.0001, reduceMotionFadeDuration * 0.5)
-                    let outElapsed = (1 - currentAlpha) * newHalf
+                    // Begin at the *rendered* opacity, not a linear-time approximation.
                     reduceMotionTransition = ReduceMotionTransition(
-                        startTime: now - outElapsed,
+                        startTime: now,
                         duration: reduceMotionFadeDuration,
+                        fadeOutStartOpacity: current.fadeInOpacity(at: now),
                         heldOrigin: previousOrigin,
                         heldFocus: previousFocus,
                         snapped: false
@@ -1311,20 +1317,19 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         var reduceMotionFadeOpacity = 1.0
         var holdingReduceMotionFadeOut = false
         if var transition = reduceMotionTransition {
-            let half = max(0.0001, transition.duration * 0.5)
+            let outgoing = transition.fadeOutDuration
             let elapsed = max(0, now - transition.startTime)
             let epsilon = 1e-9
-            if elapsed + epsilon < half {
-                let progress = Curves.clamp(elapsed / half)
-                reduceMotionFadeOpacity = 1 - Curves.ease.value(at: progress)
+            if elapsed + epsilon < outgoing {
+                let progress = Curves.clamp(elapsed / outgoing)
+                reduceMotionFadeOpacity = transition.fadeOutStartOpacity * (1 - Curves.ease.value(at: progress))
                 effectiveOrigin = transition.heldOrigin
                 effectiveBlurFocus = transition.heldFocus
                 holdingReduceMotionFadeOut = true
                 reduceMotionTransition = transition
-            } else if elapsed + epsilon < transition.duration {
+            } else if elapsed + epsilon < outgoing + transition.halfDuration {
                 transition.snapped = true
-                let progress = Curves.clamp((elapsed - half) / half)
-                reduceMotionFadeOpacity = Curves.ease.value(at: progress)
+                reduceMotionFadeOpacity = transition.fadeInOpacity(at: now)
                 effectiveOrigin = origin
                 effectiveBlurFocus = focus
                 reduceMotionTransition = transition
@@ -1428,7 +1433,9 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         leadingXs.reserveCapacity(groups.count)
         let visibleFocus = min(max(0, focus), max(0, groups.count - 1))
         for (i, group) in groups.enumerated() {
-            let target = effectiveOrigin + offsets[i]
+            // Interludes and backing vocals can also change the intervening offsets.
+            // Hold the real on-screen positions, not just the old anchor origin.
+            let target = holdingReduceMotionFadeOut ? group.y.value(now) : effectiveOrigin + offsets[i]
             let resizeTargetChanged = group.reflowTarget.map { abs($0 - target) > 0.5 } ?? false
             let entryMotionActive = runningEntryAnimation != nil || now < entryAnimationHandoffUntil
             if startingEntry || seek || returning || interaction.suspended || !springEnabled {
@@ -1557,8 +1564,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
             let groupOpacity = group.opacity.value(now)
             let groupBounds = CGRect(x: 0, y: 0, width: bounds.width, height: heights[i])
             let blur = group.blur.value(now)
-            let duet = i < preparedIsDuet.count ? preparedIsDuet[i] : false
-            let x = duet ? bounds.width - pad - group.layout.main.width : pad
+            let anchorX = Curves.clamp(group.horizontalAnchor.value(now))
+            let x = pad + (bounds.width - 2 * pad - group.layout.main.width) * anchorX
             leadingXs.append(x)
             let bgFirst = (i < preparedBackgroundFirst.count ? preparedBackgroundFirst[i] : false) && !configuration.layout.alwaysPostpositionsBackground
             let alphaTarget = Curves.clamp(group.focus.value(now))
@@ -1581,8 +1588,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 || (y + heights[i] >= -overscan && y <= bounds.height + overscan)
             group.blurRadius = blur
             if group.isVisible {
-                let mainAnchorInRoot = CGPoint(x: x + (duet ? group.layout.main.width : 0), y: mainY + group.layout.main.height / 2)
-                group.main.presentationAnchor = CGPoint(x: duet ? 1 : 0, y: 0.5)
+                let mainAnchorInRoot = CGPoint(x: x + group.layout.main.width * anchorX, y: mainY + group.layout.main.height / 2)
+                group.main.presentationAnchor = CGPoint(x: anchorX, y: 0.5)
                 group.main.presentationPosition = mainAnchorInRoot
                 group.main.presentationScale = ms
             }
@@ -1651,8 +1658,8 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                         ? mainTop - group.layout.gap - background.layout.height * backingScale
                         : mainBottom + group.layout.gap
                     group.backgroundPosition = CGPoint(x: x, y: by + slide)
-                    background.presentationAnchor = CGPoint(x: duet ? 1 : 0, y: 0)
-                    background.presentationPosition = CGPoint(x: duet ? background.layout.width : 0, y: 0)
+                    background.presentationAnchor = CGPoint(x: anchorX, y: 0)
+                    background.presentationPosition = CGPoint(x: background.layout.width * anchorX, y: 0)
                     background.presentationScale = backingScale
                     group.backgroundOpacity = min(group.backgroundOpacity, alphaTarget * alphaTarget)
                     background.opacity = 1
@@ -2129,16 +2136,13 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         let leadingX = leadingXs.indices.contains(nextIndex)
             ? leadingXs[nextIndex]
             : configuration.resolvedHorizontalPadding(for: bounds.width)
-        let nextLineIsDuet = prepared.indices.contains(nextIndex)
-            && prepared[nextIndex].main.isDuet
+        let nextGroup = groups[nextIndex]
+        let anchorX = Curves.clamp(nextGroup.horizontalAnchor.value(now))
         let dotWidth = size + step * 2
         let dotHeight = interludeMarkerHeight
         let peakScale = 0.7 * 1.05
-        let pad = configuration.resolvedHorizontalPadding(for: bounds.width)
-        let alignmentEdgeX = nextLineIsDuet ? bounds.width - pad : leadingX
-        let dotX = nextLineIsDuet
-            ? alignmentEdgeX - dotWidth * (1 + peakScale) / 2
-            : alignmentEdgeX + dotWidth * (peakScale - 1) / 2
+        let lineAnchorX = leadingX + nextGroup.layout.main.width * anchorX
+        let dotCenterX = lineAnchorX + (0.5 - anchorX) * dotWidth * peakScale
 
         let nextTop = frames[nextIndex].y
         let centerY: Double
@@ -2151,7 +2155,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         } else {
             centerY = introMarkerY ?? (nextTop - interludeSlotHeight / 2)
         }
-        let layerPosition = CGPoint(x: dotX + dotWidth / 2, y: centerY)
+        let layerPosition = CGPoint(x: dotCenterX, y: centerY)
         let layerAnchor = CGPoint(x: dotWidth / 2, y: dotHeight / 2)
 
         var draws: [ShapeDraw] = []
@@ -2188,7 +2192,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
         return LyricsInterludeFrame(
             anchor: gap.anchor,
             range: gap.range,
-            x: dotX,
+            x: dotCenterX - dotWidth / 2,
             y: centerY,
             width: dotWidth,
             height: dotHeight,

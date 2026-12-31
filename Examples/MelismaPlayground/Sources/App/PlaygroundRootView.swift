@@ -115,7 +115,7 @@ private struct PlaygroundWorkspace: View {
                 )
             ) {
                 ForEach([PlaygroundPage.lyrics, .formats, .controls, .background]) { page in
-                    Label(page.rawValue, systemImage: page.systemImage)
+                    Label(page.localizedTitle, systemImage: page.systemImage)
                         .tag(page)
                 }
 
@@ -123,7 +123,7 @@ private struct PlaygroundWorkspace: View {
                     .padding(.vertical, 6)
                     .listRowSeparator(.hidden)
 
-                Label(PlaygroundPage.nowPlaying.rawValue, systemImage: PlaygroundPage.nowPlaying.systemImage)
+                Label(PlaygroundPage.nowPlaying.localizedTitle, systemImage: PlaygroundPage.nowPlaying.systemImage)
                     .tag(PlaygroundPage.nowPlaying)
             }
             .listStyle(.sidebar)
@@ -144,7 +144,7 @@ private struct PlaygroundWorkspace: View {
                     selection: $state.windowAppearance,
                     horizontalPadding: 6,
                     expandsToFill: true
-                ) { $0.rawValue }
+                ) { $0.localizedTitle }
             }
             .padding(10)
         }
@@ -161,7 +161,7 @@ private struct PlaygroundWorkspace: View {
         } detail: {
             pageContent(for: state.selectedPage)
                 #if os(macOS)
-                .navigationTitle(state.selectedPage.rawValue)
+                .navigationTitle(state.selectedPage.localizedTitle)
                 .frame(minWidth: 450, maxWidth: .infinity, maxHeight: .infinity)
                 #else
                 .toolbar { inspectorToolbar }
@@ -195,7 +195,7 @@ private struct PlaygroundWorkspace: View {
                 } label: {
                     Label("参数面板", systemImage: "sidebar.right")
                 }
-                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
+                .help(showInspector ? LocalizedStringKey("隐藏参数面板") : LocalizedStringKey("显示参数面板"))
             }
         }
     }
@@ -204,29 +204,36 @@ private struct PlaygroundWorkspace: View {
         TabView(selection: $state.selectedPage) {
             ForEach(PlaygroundPage.allCases) { page in
                 NavigationStack {
-                    pageContent(for: page)
-                        .inspector(
-                            isPresented: Binding(
-                                get: { pageHasInspector(page) && state.selectedPage == page && showInspector },
-                                set: { showInspector = $0 }
-                            )
-                        ) {
-                            inspectorContent(for: page)
-                        }
-                        .toolbar {
-                            if pageHasInspector(page) {
-                                ToolbarItem(placement: .primaryAction) {
-                                    Button {
-                                        showInspector.toggle()
-                                    } label: {
-                                        Image(systemName: "sidebar.right")
+                    if page == .nowPlaying {
+                        // NowPlayingPage is presented full-screen at the root;
+                        // avoid mounting a second MelismaStage inside TabView
+                        // that would steal LyricsController and clear the visible view.
+                        Color.clear
+                    } else {
+                        pageContent(for: page)
+                            .inspector(
+                                isPresented: Binding(
+                                    get: { pageHasInspector(page) && state.selectedPage == page && showInspector },
+                                    set: { showInspector = $0 }
+                                )
+                            ) {
+                                inspectorContent(for: page)
+                            }
+                            .toolbar {
+                                if pageHasInspector(page) {
+                                    ToolbarItem(placement: .primaryAction) {
+                                        Button {
+                                            showInspector.toggle()
+                                        } label: {
+                                            Image(systemName: "sidebar.right")
+                                        }
                                     }
                                 }
                             }
-                        }
+                    }
                 }
                 .tabItem {
-                    Label(page.rawValue, systemImage: page.systemImage)
+                    Label(page.localizedTitle, systemImage: page.systemImage)
                 }
                 .tag(page)
             }

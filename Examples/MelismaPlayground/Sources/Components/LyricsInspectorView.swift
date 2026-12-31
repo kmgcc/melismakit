@@ -111,9 +111,9 @@ struct LyricsInspectorView: View {
             defaultFilename: "MelismaLyricsConfig"
         ) { result in
             if case .failure(let err) = result {
-                state.statusBanner = "导出失败：\(err.localizedDescription)"
+                state.statusBanner = String(localized: "导出失败：\(err.localizedDescription)")
             } else {
-                state.statusBanner = "已导出 JSON 配置"
+                state.statusBanner = String(localized: "已导出 JSON 配置")
             }
         }
         .fileImporter(
@@ -143,7 +143,7 @@ struct LyricsInspectorView: View {
                     Button {
                         state.applyComparisonPreset(preset)
                     } label: {
-                        Text(preset.rawValue)
+                        Text(preset.localizedTitle)
                             .font(.caption)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -192,7 +192,7 @@ struct LyricsInspectorView: View {
                         HStack {
                             Button(preset.name) {
                                 state.lyricsConfiguration = preset.configuration
-                                state.statusBanner = "已载入预设「\(preset.name)」"
+                                state.statusBanner = String(localized: "已载入预设「\(preset.name)」")
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.tint)
@@ -271,7 +271,7 @@ struct LyricsInspectorView: View {
                     unit: "pt"
                 )
                 weightRow(configBinding.typography.secondaryFontWeight, weight: config.resolvedSecondaryFontWeight)
-                labeledTextField("字体", placeholder: "跟随主歌词", value: Binding(
+                labeledTextField("字体", placeholder: String(localized: "跟随主歌词"), value: Binding(
                     get: { state.lyricsConfiguration.typography.secondaryFontFamily ?? "" },
                     set: { state.lyricsConfiguration.typography.secondaryFontFamily = $0.isEmpty ? nil : $0 }
                 ))
@@ -291,7 +291,7 @@ struct LyricsInspectorView: View {
                     unit: "pt"
                 )
                 weightRow(configBinding.typography.backgroundFontWeight, weight: config.resolvedBackgroundFontWeight)
-                labeledTextField("字体", placeholder: "跟随主歌词", value: Binding(
+                labeledTextField("字体", placeholder: String(localized: "跟随主歌词"), value: Binding(
                     get: { state.lyricsConfiguration.typography.backgroundFontFamily ?? "" },
                     set: { state.lyricsConfiguration.typography.backgroundFontFamily = $0.isEmpty ? nil : $0 }
                 ))
@@ -299,7 +299,7 @@ struct LyricsInspectorView: View {
         }
     }
 
-    private func typographyRoleHeader(_ title: String, note: String? = nil) -> some View {
+    private func typographyRoleHeader(_ title: LocalizedStringKey, note: LocalizedStringKey? = nil) -> some View {
         HStack(spacing: 6) {
             Text(title)
                 .font(.caption.weight(.semibold))
@@ -346,9 +346,9 @@ struct LyricsInspectorView: View {
                 info: "决定当前行的顶部、中线或底部对齐到焦点线。"
             ) { anchor in
                 switch anchor {
-                case .top: return "顶部"
-                case .center: return "居中"
-                case .bottom: return "底部"
+                case .top: return String(localized: "顶部")
+                case .center: return String(localized: "居中")
+                case .bottom: return String(localized: "底部")
                 }
             }
             .onChange(of: state.lyricsConfiguration.layout.focusAnchor) { _, _ in
@@ -380,15 +380,28 @@ struct LyricsInspectorView: View {
             )
 
             CapsulePickerRow(
+                title: "水平对齐",
+                options: Array(LyricsHorizontalAlignment.allCases),
+                selection: configBinding.layout.horizontalAlignment,
+                info: "分别对齐每一行歌词、译文和音译。对唱保留原来的左右位置。"
+            ) { alignment in
+                switch alignment {
+                case .left: return String(localized: "左对齐")
+                case .center: return String(localized: "居中")
+                case .right: return String(localized: "右对齐")
+                }
+            }
+
+            CapsulePickerRow(
                 title: "折行策略",
                 options: Array(LyricsLineWrapping.allCases),
                 selection: configBinding.layout.lineWrapping,
                 info: "长句换行方式；自动模式窄屏自然折行、宽屏尽量均衡各行长度。"
             ) { wrapping in
                 switch wrapping {
-                case .automatic: return "自动"
-                case .natural: return "自然"
-                case .balanced: return "均衡"
+                case .automatic: return String(localized: "自动")
+                case .natural: return String(localized: "自然")
+                case .balanced: return String(localized: "均衡")
                 }
             }
 
@@ -451,7 +464,7 @@ struct LyricsInspectorView: View {
                 options: InterludeLayout.allCases,
                 selection: configBinding.motion.interludeLayout,
                 info: "下推后句：前句不动，三点从下方出现。上移前句：后句不动，三点占据前句的位置。紧凑跟随：三点最多占一行，后句跟着上移填补多余留白。"
-            ) { $0.rawValue }
+            ) { $0.localizedTitle }
             SnapSliderRow(
                 title: "跳转波浪间隔",
                 value: configBinding.motion.clickStagger,
@@ -506,7 +519,7 @@ struct LyricsInspectorView: View {
 
     // MARK: - 5. Effects
 
-    private func edgeFadeRow(_ title: String, value: Binding<Double>, reset: Double) -> some View {
+    private func edgeFadeRow(_ title: LocalizedStringKey, value: Binding<Double>, reset: Double) -> some View {
         SnapSliderRow(
             title: title,
             value: Binding(get: { value.wrappedValue * 100 }, set: { value.wrappedValue = $0 / 100 }),
@@ -534,7 +547,7 @@ struct LyricsInspectorView: View {
                 options: [LyricsHighlightMode.smooth, .discrete],
                 selection: configBinding.effects.highlightMode
             ) { mode in
-                mode == .smooth ? "平滑扫亮" : "逐词点亮"
+                mode == .smooth ? String(localized: "平滑扫亮") : String(localized: "逐词点亮")
             }
 
             switchRow(
@@ -828,17 +841,17 @@ struct LyricsInspectorView: View {
                 selection: configBinding.content.obscenityFilter
             ) { filter in
                 switch filter {
-                case .disabled: return "关闭"
-                case .full: return "全部遮蔽"
-                case .partial: return "部分遮蔽"
+                case .disabled: return String(localized: "关闭")
+                case .full: return String(localized: "全部遮蔽")
+                case .partial: return String(localized: "部分遮蔽")
                 }
             }
 
-            labeledTextField("优先译文语言", placeholder: "跟随系统", value: Binding(
+            labeledTextField("优先译文语言", placeholder: String(localized: "跟随系统"), value: Binding(
                 get: { state.lyricsConfiguration.content.preferredTranslationLanguage ?? "" },
                 set: { state.lyricsConfiguration.content.preferredTranslationLanguage = $0.isEmpty ? nil : $0 }
             ))
-            labeledTextField("页脚文案", placeholder: "留空隐藏", value: Binding(
+            labeledTextField("页脚文案", placeholder: String(localized: "留空隐藏"), value: Binding(
                 get: { state.lyricsConfiguration.content.footerText ?? "" },
                 set: { state.lyricsConfiguration.content.footerText = $0.isEmpty ? nil : $0 }
             ))
@@ -857,6 +870,16 @@ struct LyricsInspectorView: View {
 
     private enum PaletteChoice: String, CaseIterable {
         case automatic = "自动", dark = "深色", light = "浅色", gold = "暖金", custom = "自定义"
+
+        var localizedTitle: String {
+            switch self {
+            case .automatic: return String(localized: "自动")
+            case .dark: return String(localized: "深色")
+            case .light: return String(localized: "浅色")
+            case .gold: return String(localized: "暖金")
+            case .custom: return String(localized: "自定义")
+            }
+        }
 
         static let warmGold: LyricsPalette = {
             var palette = LyricsPalette.dark
@@ -886,7 +909,7 @@ struct LyricsInspectorView: View {
         }
     }
 
-    private func colorRow(_ label: String, _ key: WritableKeyPath<LyricsPalette, LyricsColor>) -> some View {
+    private func colorRow(_ label: LocalizedStringKey, _ key: WritableKeyPath<LyricsPalette, LyricsColor>) -> some View {
         ColorPicker(label, selection: Binding<CGColor>(
             get: {
                 let c = resolvedCurrentPalette[keyPath: key]
@@ -920,7 +943,7 @@ struct LyricsInspectorView: View {
                 selection: Binding(get: { paletteChoice }, set: selectPalette),
                 horizontalPadding: 3,
                 expandsToFill: true
-            ) { $0.rawValue }
+            ) { $0.localizedTitle }
             if paletteChoice == .custom {
                 colorRow("主歌词高亮", \.mainActive)
                 colorRow("主歌词未高亮", \.mainInactive)
@@ -984,8 +1007,8 @@ struct LyricsInspectorView: View {
                 info: "自适应策略自动规避句间重叠；保守策略按固定规则向前提前。"
             ) { strategy in
                 switch strategy {
-                case .adaptive: return "自适应"
-                case .conservative: return "保守"
+                case .adaptive: return String(localized: "自适应")
+                case .conservative: return String(localized: "保守")
                 }
             }
 
@@ -1244,9 +1267,9 @@ struct LyricsInspectorView: View {
                 info: "双层合成时选择输出全部、仅底层歌词或仅高亮层，供外部叠层使用。"
             ) { pass in
                 switch pass {
-                case .all: return "全部"
-                case .base: return "底层"
-                case .highlight: return "高亮层"
+                case .all: return String(localized: "全部")
+                case .base: return String(localized: "底层")
+                case .highlight: return String(localized: "高亮层")
                 }
             }
 
@@ -1255,16 +1278,16 @@ struct LyricsInspectorView: View {
 
     private func blendModeDisplayName(_ mode: LyricsBlendMode) -> String {
         switch mode {
-        case .normal: return "Normal（正常）"
-        case .plusLighter: return "Plus Lighter（提亮叠色）"
-        case .plusDarker: return "Plus Darker（压暗叠色）"
-        case .screen: return "Screen（滤色）"
-        case .overlay: return "Overlay（叠加）"
-        case .lighten: return "Lighten（变亮）"
-        case .darken: return "Darken（变暗）"
-        case .multiply: return "Multiply（正片叠底）"
-        case .colorDodge: return "Color Dodge（颜色减淡）"
-        case .saturation: return "Saturation（饱和度）"
+        case .normal: return String(localized: "Normal（正常）")
+        case .plusLighter: return String(localized: "Plus Lighter（提亮叠色）")
+        case .plusDarker: return String(localized: "Plus Darker（压暗叠色）")
+        case .screen: return String(localized: "Screen（滤色）")
+        case .overlay: return String(localized: "Overlay（叠加）")
+        case .lighten: return String(localized: "Lighten（变亮）")
+        case .darken: return String(localized: "Darken（变暗）")
+        case .multiply: return String(localized: "Multiply（正片叠底）")
+        case .colorDodge: return String(localized: "Color Dodge（颜色减淡）")
+        case .saturation: return String(localized: "Saturation（饱和度）")
         }
     }
 
@@ -1296,7 +1319,7 @@ struct LyricsInspectorView: View {
                 options: [0, 30, 60, 120],
                 selection: configBinding.performance.fpsCap
             ) { cap in
-                cap == 0 ? "原生" : "\(cap)"
+                cap == 0 ? String(localized: "原生") : "\(cap)"
             }
         }
     }
@@ -1304,7 +1327,7 @@ struct LyricsInspectorView: View {
     // MARK: - Unified Control Helpers
 
     private func collapsibleSection<Content: View>(
-        title: String,
+        title: LocalizedStringKey,
         icon: String,
         isExpanded: Binding<Bool>,
         isModified: Bool,
@@ -1351,7 +1374,7 @@ struct LyricsInspectorView: View {
         }
     }
 
-    private func sectionHeader(_ title: String, icon: String, isModified: Bool, onReset: @escaping () -> Void) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey, icon: String, isModified: Bool, onReset: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             sectionIconBadge(icon)
             Text(title)
@@ -1380,7 +1403,7 @@ struct LyricsInspectorView: View {
             )
     }
 
-    private func switchRow(_ title: String, isOn: Binding<Bool>, info: String? = nil) -> some View {
+    private func switchRow(_ title: LocalizedStringKey, isOn: Binding<Bool>, info: LocalizedStringKey? = nil) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
                 Text(title)
@@ -1400,7 +1423,7 @@ struct LyricsInspectorView: View {
         .frame(minHeight: 22)
     }
 
-    private func labeledTextField(_ title: String, placeholder: String, value: Binding<String>) -> some View {
+    private func labeledTextField(_ title: LocalizedStringKey, placeholder: String, value: Binding<String>) -> some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.caption)
@@ -1415,15 +1438,15 @@ struct LyricsInspectorView: View {
     }
 
     private func optionalSliderRow(
-        title: String,
-        automaticLabel: String? = nil,
+        title: LocalizedStringKey,
+        automaticLabel: LocalizedStringKey? = nil,
         value: Binding<Double?>,
         defaultFallback: Double,
         range: ClosedRange<Double>,
         step: Double,
         fractionDigits: Int,
         unit: String,
-        info: String? = nil,
+        info: LocalizedStringKey? = nil,
         onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) -> some View {
         Group {
@@ -1500,7 +1523,7 @@ private struct LyricsWeightRow: View {
         let name: String
         switch family {
         case ".AppleSystemUIFont", ".SF NS", ".SF UI Text", ".SF UI Display": name = "SF Pro"
-        case ".PingFang UI SC": name = "苹方 UI SC"
+        case ".PingFang UI SC": name = String(localized: "苹方 UI SC")
         default: name = family
         }
         return name
@@ -1517,7 +1540,7 @@ private struct LyricsWeightRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("字重").font(.caption)
-                Text(Self.stops.firstIndex(of: value).map { Self.labels[$0] } ?? "自定义")
+                Text(Self.stops.firstIndex(of: value).map { Self.labels[$0] } ?? String(localized: "自定义"))
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(maxWidth: SnapSliderRow.labelWidth, alignment: .leading)
@@ -1609,6 +1632,14 @@ private enum InterludeLayout: String, CaseIterable {
     case pushDown = "下推后句"
     case moveUp = "上移前句"
     case compact = "紧凑跟随"
+
+    var localizedTitle: String {
+        switch self {
+        case .pushDown: return String(localized: "下推后句")
+        case .moveUp: return String(localized: "上移前句")
+        case .compact: return String(localized: "紧凑跟随")
+        }
+    }
 }
 
 private extension LyricsConfiguration.Motion {

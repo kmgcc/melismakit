@@ -638,6 +638,9 @@ final class GroupNode {
     var isVisible = true
     let index: Int
 
+    /// The column, scaled line and interlude marker share one pivot during a live alignment change.
+    private(set) var horizontalAnchor: SpringTrack
+
     /// Per-frame presentation resolved by `LyricsView`.
     var presentationPosition = CGPoint.zero
     var presentationOpacity = 1.0
@@ -655,6 +658,7 @@ final class GroupNode {
     init(index: Int, layout: GroupTextLayout, initialY: Double, config: LyricsConfiguration, now: Double) {
         self.index = index
         self.layout = layout
+        horizontalAnchor = SpringTrack(layout.main.horizontalAlignment.unitAnchor, config.motion.resizeSpring)
         y = SpringTrack(initialY, .position)
         main = LineNode(layout.main, config: config, previous: nil, now: now, buildContent: false)
         background = layout.background.map { LineNode($0, config: config, previous: nil, now: now, buildContent: false) }
@@ -705,6 +709,12 @@ final class GroupNode {
     func reflow(_ layout: GroupTextLayout, config: LyricsConfiguration, now: Double, preserveWordMotion: Bool = false) {
         let oldMain = main
         let oldBackground = background
+        let anchor = layout.main.horizontalAlignment.unitAnchor
+        if preserveWordMotion && oldMain.hasContent {
+            horizontalAnchor.retarget(anchor, at: now, parameters: config.motion.resizeSpring)
+        } else {
+            horizontalAnchor.snap(anchor, at: now)
+        }
         main = LineNode(layout.main, config: config, previous: oldMain, now: now, buildContent: !oldMain.words.isEmpty, preserveWordMotion: preserveWordMotion)
         background = layout.background.map {
             LineNode($0, config: config, previous: oldBackground, now: now, buildContent: !(oldBackground?.words.isEmpty ?? true), preserveWordMotion: preserveWordMotion)
@@ -723,6 +733,11 @@ final class GroupNode {
     }
 
     func settled(_ time: Double) -> Bool {
-        y.settled(time) && scale.settled(time) && focus.settled(time) && opacity.settled(time) && blur.settled(time) && !pillFade.animating
+        // The normalized pivot can travel hundreds of points. Do not let a paused
+        // display link settle when the pivot is “close” in units but visibly off.
+        let dx = abs(horizontalAnchor.value(time) - horizontalAnchor.target) * layout.main.width
+        let vx = abs(horizontalAnchor.velocity(time)) * layout.main.width
+        return dx < 0.1 && vx < 0.1 && y.settled(time) && scale.settled(time)
+            && focus.settled(time) && opacity.settled(time) && blur.settled(time) && !pillFade.animating
     }
 }
