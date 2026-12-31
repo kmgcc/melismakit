@@ -26,10 +26,10 @@ config.performance.fpsCap = 60
 | `fontFamily` | `String?` | `nil` | 主歌词字体族名；`nil`、空字符串或 `"system-ui"` 使用系统字体（SF Pro） |
 | `cjkFontFamily` | `String?` | `nil` | 主歌词 CJK 字体族名；`nil` 委托系统脚本回退链，不硬编码区域字体名单 |
 | `fontSize` | `Double?` | `nil` | 主歌词字号（pt）；显式值钳位至 `10...160`。为 `nil` 时按视口宽度解析：宽度 `<= 500` 为 `30`，`500 < 宽度 < 900` 为 `36`，`>= 900` 为 `44`（无效宽度按 `760` 处理得 `36`） |
-| `fontWeight` | `LyricsFontWeight?` | `nil` | 主歌词字重；`nil` 解析为 `.semibold` |
+| `fontWeight` | `LyricsFontWeight?` | `nil` | 主歌词字重；`nil` 在 macOS 解析为 `.semibold`，在 iOS 解析为 `.bold` |
 | `secondaryFontFamily` | `String?` | `nil` | 翻译与罗马音副行字体族名；`nil` 跟随主歌词字体设置 |
 | `secondaryFontSize` | `Double?` | `nil` | 副行字号（pt）；显式值钳位至 `8...120`。为 `nil` 时取 `max(8, 主字号 × 0.55)` |
-| `secondaryFontWeight` | `LyricsFontWeight?` | `nil` | 副行字重；`nil` 解析为 `.regular` |
+| `secondaryFontWeight` | `LyricsFontWeight?` | `nil` | 副行字重；`nil` 在 macOS 解析为 `.regular`，在 iOS 解析为 `.semibold` |
 | `backgroundFontFamily` | `String?` | `nil` | 伴唱行字体族名；`nil` 跟随主歌词字体设置 |
 | `backgroundFontSize` | `Double?` | `nil` | 伴唱行字号（pt）；显式值钳位至 `8...120`。为 `nil` 时取 `max(10, 主字号 × 0.7)` |
 | `backgroundFontWeight` | `LyricsFontWeight?` | `nil` | 伴唱行字重；`nil` 跟随 `resolvedFontWeight` |

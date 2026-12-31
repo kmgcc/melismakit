@@ -26,10 +26,10 @@ Type: `LyricsConfiguration.Typography`.
 | `fontFamily` | `String?` | `nil` | Primary lyric font family; `nil`, empty string, or `"system-ui"` resolves to the system font (SF Pro) |
 | `cjkFontFamily` | `String?` | `nil` | Primary CJK font family; `nil` delegates to the OS script fallback chain without hardcoded regional lists |
 | `fontSize` | `Double?` | `nil` | Primary font size (pt), clamped to `10...160`. When `nil`: `30` for width `<= 500`, `36` for `500 < width < 900`, `44` for `>= 900` (invalid widths resolve as `760` -> `36`) |
-| `fontWeight` | `LyricsFontWeight?` | `nil` | Primary font weight; `nil` resolves to `.semibold` |
+| `fontWeight` | `LyricsFontWeight?` | `nil` | Primary font weight; `nil` resolves to `.bold` on iOS and `.semibold` on macOS |
 | `secondaryFontFamily` | `String?` | `nil` | Font family for translations and romanizations; `nil` inherits primary |
 | `secondaryFontSize` | `Double?` | `nil` | Secondary font size (pt), clamped to `8...120`; `nil` resolves to `max(8, primaryFontSize * 0.55)` |
-| `secondaryFontWeight` | `LyricsFontWeight?` | `nil` | Secondary font weight; `nil` resolves to `.regular` |
+| `secondaryFontWeight` | `LyricsFontWeight?` | `nil` | Secondary font weight; `nil` resolves to `.semibold` on iOS and `.regular` on macOS |
 | `backgroundFontFamily` | `String?` | `nil` | Background vocal font family; `nil` inherits primary |
 | `backgroundFontSize` | `Double?` | `nil` | Background vocal font size (pt), clamped to `8...120`; `nil` resolves to `max(10, primaryFontSize * 0.7)` |
 | `backgroundFontWeight` | `LyricsFontWeight?` | `nil` | Background vocal weight; `nil` follows `resolvedFontWeight` |

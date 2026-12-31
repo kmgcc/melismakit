@@ -15,6 +15,10 @@
 - 修复 Xcode 构建整个包时，内部像素对比工具 `MelismaKitParity` 在 macOS 上入口冲突、在 iOS 上缺少入口的问题。六个公开库的接入方式不变。
 - 在歌词行的圆角高亮框内，上下均分文字排版留白；不改变焦点锚点、命中区域或前奏间奏的占位。
 
+### 变更
+
+- iOS 主歌词和伴唱的默认字重从 `.semibold` 调整为 `.bold`，翻译和罗马音副行从 `.regular` 调整为 `.semibold`。macOS 默认字重不变；显式设置的字重仍然优先。
+
 ### 歌词格式
 
 - 新增 `LyricsImporter`，支持明文 KRC、SPL、SRT 和 WebVTT。原有格式与错误枚举保持不变。支持 KRC 翻译与逐词音译、SPL 延迟首词和 WebVTT 行内时间戳；不解包受保护的二进制 KRC。
