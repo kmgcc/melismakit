@@ -154,6 +154,7 @@ dependencies: [
 ## 相关项目
 
 - **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**：参考 Apple 系统动效实现的音频频谱可视化组件，支持 Swift 与 Web，可与 MelismaKit 搭配构建完整的音乐播放界面。
+- **[AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)**：由社区共同维护的逐字歌词库。欢迎通过 [AMLL Hub](https://hub.amll.dev/) 查找歌词、参与制作与贡献，共同丰富逐字歌词生态。
 
 ## 致谢与许可证
 
