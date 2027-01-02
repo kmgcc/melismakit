@@ -144,6 +144,9 @@ dependencies: [
 
 - **[Muci](https://player.kmgccc.cn)**（[GitHub](https://github.com/kmgcc/Muci)）：面向 macOS 的原生本地音乐播放器，使用 MelismaKit 驱动逐字歌词、流动封面背景与播放控件。
 - **[MeloX](https://melox.luoxe.cn)**（[GitHub](https://github.com/youshen2/MeloX)）：面向 iOS 与 macOS 的原生第三方网易云音乐客户端，使用 MelismaKit 渲染双端逐字歌词。
+- **[Melody](https://github.com/ili098/Melody)**：基于 Kumone 开发的第三方网易云音乐 iOS 播放器，使用 MelismaKit 的逐字歌词与播放控件。
+- **[EchoNest](https://github.com/lauranthao/EchoNest)**：支持本地与远程音乐库的 iOS 音乐播放器。
+- **[Cyanic](https://github.com/AuqarX/Cyanic)**：接入 MelismaKit 的多平台音乐播放器（iOS 端）。
 
 如果你的应用接入了 MelismaKit，欢迎通过 Pull Request 或 Issue 补充项目名称、链接与使用场景；实际接入中遇到的边界问题也能帮助我们更早发现并修复缺陷。
 
