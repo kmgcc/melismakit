@@ -147,6 +147,7 @@ Installation, module guides, references, and complete integration examples are a
 - **[Melody](https://github.com/ili098/Melody)**: Third-party NetEase Cloud Music player for iOS based on Kumone, using MelismaKit for word-timed lyrics and transport controls.
 - **[EchoNest](https://github.com/lauranthao/EchoNest)**: iOS music player supporting local and remote music libraries.
 - **[Cyanic](https://github.com/AuqarX/Cyanic)**: Multiplatform music player using MelismaKit on iOS.
+- **[LyricKt](https://github.com/Zennmn/LyricKt)**: Native Android lyrics component written in Kotlin, adapting selected lyric animations from MelismaKit.
 
 If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and integration notes—real-world feedback also helps prioritize fixes and edge cases.
 
