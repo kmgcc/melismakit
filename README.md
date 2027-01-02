@@ -147,6 +147,7 @@ dependencies: [
 - **[Melody](https://github.com/ili098/Melody)**：基于 Kumone 开发的第三方网易云音乐 iOS 播放器，使用 MelismaKit 的逐字歌词与播放控件。
 - **[EchoNest](https://github.com/lauranthao/EchoNest)**：支持本地与远程音乐库的 iOS 音乐播放器。
 - **[Cyanic](https://github.com/AuqarX/Cyanic)**：接入 MelismaKit 的多平台音乐播放器（iOS 端）。
+- **[LyricKt](https://github.com/Zennmn/LyricKt)**：以 Kotlin 实现的 Android 原生歌词组件，移植了 MelismaKit 的部分歌词动效。
 
 如果你的应用接入了 MelismaKit，欢迎通过 Pull Request 或 Issue 补充项目名称、链接与使用场景；实际接入中遇到的边界问题也能帮助我们更早发现并修复缺陷。
 
