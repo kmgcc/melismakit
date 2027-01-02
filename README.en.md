@@ -144,6 +144,9 @@ Installation, module guides, references, and complete integration examples are a
 
 - **[Muci](https://player.kmgccc.cn)** ([GitHub](https://github.com/kmgcc/Muci)): Native local music player for macOS powered by MelismaKit for word-timed lyrics, fluid cover backdrops, and transport controls.
 - **[MeloX](https://melox.luoxe.cn)** ([GitHub](https://github.com/youshen2/MeloX)): Native third-party NetEase Cloud Music client for iOS and macOS using MelismaKit for word-timed lyrics rendering.
+- **[Melody](https://github.com/ili098/Melody)**: Third-party NetEase Cloud Music player for iOS based on Kumone, using MelismaKit for word-timed lyrics and transport controls.
+- **[EchoNest](https://github.com/lauranthao/EchoNest)**: iOS music player supporting local and remote music libraries.
+- **[Cyanic](https://github.com/AuqarX/Cyanic)**: Multiplatform music player using MelismaKit on iOS.
 
 If your app ships with MelismaKit, feel free to open a pull request or issue with your project name, link, and integration notes—real-world feedback also helps prioritize fixes and edge cases.
 
