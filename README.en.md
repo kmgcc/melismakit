@@ -154,6 +154,7 @@ If your app ships with MelismaKit, feel free to open a pull request or issue wit
 ## Related Projects
 
 - **[apple-like-waves](https://github.com/kmgcc/apple-like-waves)**: Audio spectrum visualizer inspired by Apple's system animations, available for Swift and the web, designed to complement music player interfaces alongside MelismaKit.
+- **[AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)**: A community-maintained database of word-timed lyrics. Explore lyrics and contribute through [AMLL Hub](https://hub.amll.dev/) to help grow the word-timed lyrics ecosystem.
 
 ## Acknowledgments and License
 
